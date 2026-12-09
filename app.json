@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Trip Planner",
+    "slug": "trip-planner",
+    "version": "0.1.0",
+    "orientation": "default",
+    "icon": "./assets/images/icon.png",
+    "scheme": "tripplanner",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#174A4F",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "output": "single",
+      "bundler": "metro",
+      "favicon": "./assets/images/favicon.png",
+      "name": "Trip Planner",
+      "themeColor": "#174A4F"
+    },
+    "plugins": ["expo-router"],
+    "experiments": {
+      "baseUrl": "/trip-planner"
+    }
+  }
+}

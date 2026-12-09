@@ -1,0 +1,179 @@
+// Row shapes returned by the data layer (mirrors supabase/migrations).
+import type { BookingStatus, Stage } from '@/domain/entryTypes';
+import type { AiFields } from '@/domain/review';
+import type { TimeFormat } from '@/domain/time';
+import type { ApproximateTiming } from '@/domain/trips';
+
+export type Profile = {
+  id: string;
+  display_name: string | null;
+  time_format: TimeFormat;
+  map_app: 'google' | 'apple';
+};
+
+export type Place = {
+  id: string;
+  trip_id: string;
+  place_key: string;
+  run_index: number;
+  name: string;
+  country: string | null;
+  first_day: string;
+  last_day: string;
+  night_count: number;
+  sort_order: number;
+};
+
+export type TripDay = {
+  id: string;
+  trip_id: string;
+  date: string;
+  place_id: string | null;
+  night_covered: boolean | null;
+};
+
+export type Trip = {
+  id: string;
+  name: string;
+  exact_start_date: string | null;
+  exact_end_date: string | null;
+  approximate_timing: ApproximateTiming | null;
+  interests: string[];
+  home_time_zone: string;
+  home_currency: string;
+  default_time_format: TimeFormat;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type TripWithPlaces = Trip & {
+  places: Pick<Place, 'id' | 'name' | 'sort_order'>[];
+  summary: { to_book_count: number; missing_nights: number; entry_count: number } | null;
+};
+
+export type Stay = {
+  check_in_day: string;
+  check_in_time: string | null;
+  nights: number;
+  check_out_day?: string;
+  check_out_time: string | null;
+  accommodation_name: string | null;
+  place_name: string;
+  country: string | null;
+};
+
+export type TransportMode = 'flight' | 'train' | 'ride' | 'rental_car';
+export const TRANSPORT_MODES: { value: TransportMode; label: string }[] = [
+  { value: 'flight', label: 'Flight' },
+  { value: 'train', label: 'Train' },
+  { value: 'ride', label: 'Ride' },
+  { value: 'rental_car', label: 'Rental car' },
+];
+
+export type Transport = {
+  transport_mode: TransportMode;
+  origin: string | null;
+  destination: string | null;
+  departure_at: string | null;
+  departure_time_zone: string | null;
+  arrival_at: string | null;
+  arrival_time_zone: string | null;
+  provider_number: string | null;
+  seats: string | null;
+  route_reference: string | null;
+};
+
+export type Booking = {
+  confirmation_number: string | null;
+  total: number | null;
+  currency: string | null;
+  unit: string | null;
+  booked_through: string | null;
+  booked_on: string | null;
+  terms: string | null;
+  book_by: string | null;
+  booking_phone: string | null;
+};
+
+export type Payment = {
+  label: string | null;
+  amount: number | null;
+  currency: string | null;
+  due_at: string | null;
+  due_time_zone: string | null;
+  paid_at: string | null;
+};
+
+export type Deadline = {
+  deadline_at: string;
+  deadline_time_zone: string;
+  description: string | null;
+  penalty_text: string | null;
+};
+
+export type Entry = {
+  id: string;
+  trip_id: string;
+  title: string;
+  description: string | null;
+  type: string;
+  stage: Stage;
+  booking_status: BookingStatus;
+  place_id: string | null;
+  day_id: string | null;
+  start_at: string | null;
+  end_at: string | null;
+  start_time_zone: string | null;
+  end_time_zone: string | null;
+  address: string | null;
+  local_address: string | null;
+  local_name: string | null;
+  phone: string | null;
+  website: string | null;
+  email: string | null;
+  reserve_url: string | null;
+  notes: string | null;
+  source: string | null;
+  source_url: string | null;
+  checked_at: string | null;
+  pin_status: 'verified' | 'approximate' | 'missing';
+  latitude: number | null;
+  longitude: number | null;
+  ai_fields: AiFields;
+  parent_entry_id: string | null;
+  custom_metadata: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  stay: Stay | null;
+  transport: Transport | null;
+  booking: Booking | null;
+  payments: Payment[];
+  deadlines: Deadline[];
+};
+
+/** Payload for public.save_entry: the entry plus optional parts (see migration). */
+export type EntryPayload = Omit<
+  Entry,
+  'id' | 'created_at' | 'updated_at' | 'archived_at' | 'stay' | 'transport' | 'booking' | 'payments' | 'deadlines'
+> & {
+  id?: string;
+  stay?: Omit<Stay, 'check_out_day'> | null;
+  transport?: Transport | null;
+  booking?: Booking | null;
+  payments?: Payment[];
+  deadlines?: Deadline[];
+};
+
+export type TripPayload = {
+  id?: string;
+  name: string;
+  exact_start_date: string | null;
+  exact_end_date: string | null;
+  approximate_timing: ApproximateTiming | null;
+  interests: string[];
+  home_time_zone: string;
+  home_currency: string;
+  default_time_format: TimeFormat;
+};
