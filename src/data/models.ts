@@ -143,6 +143,8 @@ export type Entry = {
   ai_fields: AiFields;
   parent_entry_id: string | null;
   custom_metadata: Record<string, unknown>;
+  /** 'claude' when created through the V1.1 connector; set by the database, never by the client. */
+  created_via: 'app' | 'claude';
   created_at: string;
   updated_at: string;
   archived_at: string | null;
@@ -156,7 +158,7 @@ export type Entry = {
 /** Payload for public.save_entry: the entry plus optional parts (see migration). */
 export type EntryPayload = Omit<
   Entry,
-  'id' | 'created_at' | 'updated_at' | 'archived_at' | 'stay' | 'transport' | 'booking' | 'payments' | 'deadlines'
+  'id' | 'created_via' | 'created_at' | 'updated_at' | 'archived_at' | 'stay' | 'transport' | 'booking' | 'payments' | 'deadlines'
 > & {
   id?: string;
   stay?: Omit<Stay, 'check_out_day'> | null;

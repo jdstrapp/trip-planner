@@ -1,0 +1,722 @@
+// Pure rules for the Claude connector (docs/13-claude-connector.md). No I/O here: index.ts
+// fetches rows and calls the database; this module validates input, converts local times with
+// the app's own deterministic code, builds save_entry/save_trip payloads, marks every field
+// Claude sets as needing review, and formats results. Unit-tested by tests/connector.test.ts.
+
+import { addDays, daysBetween, isIsoDate } from '../../../src/domain/dates.ts';
+import { defaultBookingStatus, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
+import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
+
+// ---------------------------------------------------------------------------------------------
+// Row shapes (subset of the database columns this module reads)
+// ---------------------------------------------------------------------------------------------
+
+export type TripRow = {
+  id: string;
+  name: string;
+  exact_start_date: string | null;
+  exact_end_date: string | null;
+  approximate_timing: unknown;
+  interests: string[];
+  home_time_zone: string;
+  home_currency: string;
+  default_time_format: '12h' | '24h';
+  archived_at: string | null;
+};
+
+export type PlaceRow = { id: string; name: string; country: string | null; first_day: string; last_day: string; night_count: number; sort_order: number };
+export type DayRow = { id: string; date: string; place_id: string | null; night_covered: boolean | null };
+
+export type StayRow = {
+  check_in_day: string;
+  check_in_time: string | null;
+  nights: number;
+  check_out_day?: string;
+  check_out_time: string | null;
+  accommodation_name: string | null;
+  place_name: string;
+  country: string | null;
+};
+export type TransportRow = {
+  transport_mode: TransportMode;
+  origin: string | null;
+  destination: string | null;
+  departure_at: string | null;
+  departure_time_zone: string | null;
+  arrival_at: string | null;
+  arrival_time_zone: string | null;
+  provider_number: string | null;
+  seats: string | null;
+  route_reference: string | null;
+};
+export type BookingRow = {
+  confirmation_number: string | null;
+  total: number | null;
+  currency: string | null;
+  unit: string | null;
+  booked_through: string | null;
+  booked_on: string | null;
+  terms: string | null;
+  book_by: string | null;
+  booking_phone: string | null;
+};
+
+export type EntryRow = {
+  id: string;
+  trip_id: string;
+  title: string;
+  description: string | null;
+  type: string;
+  stage: Stage;
+  booking_status: BookingStatus;
+  place_id: string | null;
+  day_id: string | null;
+  start_at: string | null;
+  end_at: string | null;
+  start_time_zone: string | null;
+  end_time_zone: string | null;
+  address: string | null;
+  local_address: string | null;
+  local_name: string | null;
+  phone: string | null;
+  website: string | null;
+  email: string | null;
+  reserve_url: string | null;
+  notes: string | null;
+  source: string | null;
+  source_url: string | null;
+  checked_at: string | null;
+  pin_status: 'verified' | 'approximate' | 'missing';
+  latitude: number | null;
+  longitude: number | null;
+  ai_fields: Record<string, string>;
+  parent_entry_id: string | null;
+  custom_metadata: Record<string, unknown>;
+  created_via?: 'app' | 'claude';
+  archived_at: string | null;
+  stay?: StayRow | null;
+  transport?: TransportRow | null;
+  booking?: BookingRow | null;
+};
+
+export type TransportMode = 'flight' | 'train' | 'ride' | 'rental_car';
+export const TRANSPORT_MODES: readonly TransportMode[] = ['flight', 'train', 'ride', 'rental_car'];
+export const STAGES: readonly Stage[] = ['idea', 'shortlisted', 'planned', 'done'];
+export const BOOKING_STATUSES: readonly BookingStatus[] = ['not_needed', 'to_book', 'booked'];
+
+// ---------------------------------------------------------------------------------------------
+// Tool inputs (null clears a field on update; absent leaves it unchanged)
+// ---------------------------------------------------------------------------------------------
+
+type Opt<T> = T | null | undefined;
+
+export type StayInput = {
+  place_name?: string;
+  country?: Opt<string>;
+  check_in_date?: string;
+  nights?: number;
+  check_out_date?: string;
+  check_in_time?: Opt<string>;
+  check_out_time?: Opt<string>;
+  accommodation_name?: Opt<string>;
+};
+
+export type TransportInput = {
+  mode?: TransportMode;
+  origin?: Opt<string>;
+  destination?: Opt<string>;
+  departure_date?: Opt<string>;
+  departure_time?: Opt<string>;
+  departure_time_zone?: Opt<string>;
+  arrival_date?: Opt<string>;
+  arrival_time?: Opt<string>;
+  arrival_time_zone?: Opt<string>;
+  provider_number?: Opt<string>;
+  seats?: Opt<string>;
+  route_reference?: Opt<string>;
+};
+
+export type BookingInput = {
+  confirmation_number?: Opt<string>;
+  total?: Opt<number>;
+  currency?: Opt<string>;
+  unit?: Opt<string>;
+  booked_through?: Opt<string>;
+  booked_on?: Opt<string>;
+  terms?: Opt<string>;
+  book_by?: Opt<string>;
+  booking_phone?: Opt<string>;
+};
+
+export type EntryFieldsInput = {
+  title?: string;
+  type?: string;
+  stage?: Stage;
+  booking_status?: BookingStatus;
+  description?: Opt<string>;
+  notes?: Opt<string>;
+  address?: Opt<string>;
+  local_name?: Opt<string>;
+  local_address?: Opt<string>;
+  phone?: Opt<string>;
+  website?: Opt<string>;
+  email?: Opt<string>;
+  reserve_url?: Opt<string>;
+  source_url?: Opt<string>;
+  /** Local date (YYYY-MM-DD) for entries other than stays and transport. */
+  date?: Opt<string>;
+  start_time?: Opt<string>;
+  end_time?: Opt<string>;
+  /** Only with times, when the entry ends on a later day. */
+  end_date?: Opt<string>;
+  /** IANA zone such as Europe/Lisbon, or an explicit offset such as +01:00. */
+  time_zone?: Opt<string>;
+  /** Name of one of the trip's places, for an idea not yet on a day. */
+  place?: Opt<string>;
+  stay?: StayInput | null;
+  transport?: TransportInput | null;
+  booking?: BookingInput | null;
+};
+
+export type AddEntryInput = EntryFieldsInput & { trip_id: string; title: string; type: string };
+export type UpdateEntryInput = EntryFieldsInput & { entry_id: string };
+
+export type TripContext = { trip: TripRow; places: PlaceRow[]; days: DayRow[] };
+
+export type BuildResult =
+  | { ok: true; payload: Record<string, unknown>; marked: string[] }
+  | { ok: false; errors: string[] };
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
+const URL_RE = /^https?:\/\/\S+$/i;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CURRENCY_RE = /^[A-Z]{3}$/;
+
+const has = (o: object | null | undefined, k: string) => !!o && Object.prototype.hasOwnProperty.call(o, k) && (o as Record<string, unknown>)[k] !== undefined;
+const clean = (v: Opt<string>): string | null => (v == null || v.trim() === '' ? null : v.trim());
+
+export function normalizeName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function tripRange(ctx: TripContext): string {
+  const { exact_start_date: s, exact_end_date: e } = ctx.trip;
+  return s && e ? `${s} to ${e}` : 'no exact dates yet';
+}
+
+/** "HH:MM" from a typed time; error text on failure. */
+function time(v: string, label: string, errors: string[]): string | null {
+  const t = parseTypedTime(v);
+  if (!t) {
+    errors.push(`${label}: enter a time such as 19:00 or 7 pm.`);
+    return null;
+  }
+  return t;
+}
+
+function zone(v: Opt<string>, label: string, errors: string[]): string | null {
+  const z = clean(v);
+  if (!z) {
+    errors.push(`${label}: give the local time zone, e.g. Europe/Lisbon or +01:00.`);
+    return null;
+  }
+  if (!isValidTimeZone(z)) {
+    errors.push(`${label}: "${z}" is not a time zone. Use an IANA name such as Asia/Tokyo, or an offset such as +09:00.`);
+    return null;
+  }
+  return z;
+}
+
+function findPlace(ctx: TripContext, name: string): PlaceRow | undefined {
+  const key = normalizeName(name);
+  return ctx.places.find((p) => normalizeName(p.name) === key);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Entry payloads
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Builds a complete save_entry payload. For updates, `existing` supplies every unchanged value
+ * (save_entry replaces the whole entry row; absent sub-objects stay unchanged).
+ */
+export function buildEntryPayload(
+  input: EntryFieldsInput & { trip_id?: string },
+  ctx: TripContext,
+  existing?: EntryRow,
+  now: Date = new Date(),
+): BuildResult {
+  const errors: string[] = [];
+  const marked: string[] = [];
+  const mark = (...keys: string[]) => marked.push(...keys);
+
+  const type = (has(input, 'type') ? input.type?.trim() : existing?.type) ?? '';
+  const title = (has(input, 'title') ? input.title?.trim() : existing?.title) ?? '';
+  if (!title) errors.push('title: give the entry a name.');
+  if (!type) errors.push('type: choose a type, e.g. Restaurants or Sites.');
+  if (has(input, 'title')) mark('title');
+  if (has(input, 'type')) mark('type');
+
+  const isStay = type === 'Stay';
+  const isTransport = type === 'Getting around';
+  if (input.stay && !isStay) errors.push('stay: only entries of type "Stay" have stay details.');
+  if (input.transport && !isTransport) errors.push('transport: only entries of type "Getting around" have transport details.');
+
+  const base: Record<string, unknown> = existing
+    ? {
+        id: existing.id,
+        trip_id: existing.trip_id,
+        title: existing.title,
+        description: existing.description,
+        type: existing.type,
+        stage: existing.stage,
+        booking_status: existing.booking_status,
+        place_id: existing.place_id,
+        day_id: existing.day_id,
+        start_at: existing.start_at,
+        end_at: existing.end_at,
+        start_time_zone: existing.start_time_zone,
+        end_time_zone: existing.end_time_zone,
+        address: existing.address,
+        local_address: existing.local_address,
+        local_name: existing.local_name,
+        phone: existing.phone,
+        website: existing.website,
+        email: existing.email,
+        reserve_url: existing.reserve_url,
+        notes: existing.notes,
+        source: existing.source,
+        source_url: existing.source_url,
+        checked_at: existing.checked_at,
+        pin_status: existing.pin_status,
+        latitude: existing.latitude,
+        longitude: existing.longitude,
+        ai_fields: existing.ai_fields ?? {},
+        parent_entry_id: existing.parent_entry_id,
+        custom_metadata: existing.custom_metadata ?? {},
+      }
+    : {
+        trip_id: input.trip_id,
+        title,
+        description: null,
+        type,
+        stage: 'idea',
+        booking_status: defaultBookingStatus(type),
+        place_id: null,
+        day_id: null,
+        start_at: null,
+        end_at: null,
+        start_time_zone: null,
+        end_time_zone: null,
+        address: null,
+        local_address: null,
+        local_name: null,
+        phone: null,
+        website: null,
+        email: null,
+        reserve_url: null,
+        notes: null,
+        source: 'Claude',
+        source_url: null,
+        checked_at: null,
+        pin_status: 'missing',
+        latitude: null,
+        longitude: null,
+        ai_fields: {},
+        parent_entry_id: null,
+        custom_metadata: {},
+      };
+  const p: Record<string, unknown> = { ...base, title, type };
+
+  // Stage and booking.
+  if (has(input, 'stage')) {
+    if (!STAGES.includes(input.stage as Stage)) errors.push(`stage: use one of ${STAGES.join(', ')}.`);
+    else p.stage = input.stage;
+    mark('stage');
+  }
+  if (has(input, 'booking_status')) {
+    if (!BOOKING_STATUSES.includes(input.booking_status as BookingStatus)) errors.push(`booking_status: use one of ${BOOKING_STATUSES.join(', ')}.`);
+    else p.booking_status = input.booking_status;
+    mark('booking_status');
+  } else if (!existing && has(input, 'type')) {
+    p.booking_status = defaultBookingStatus(type);
+  }
+  if (p.parent_entry_id) p.booking_status = 'not_needed'; // tour nights have no booking of their own
+
+  // Plain text and links.
+  for (const k of ['description', 'notes', 'address', 'local_name', 'local_address', 'phone'] as const) {
+    if (has(input, k)) {
+      p[k] = clean(input[k]);
+      mark(k);
+    }
+  }
+  if (has(input, 'email')) {
+    const v = clean(input.email);
+    if (v && !EMAIL_RE.test(v)) errors.push('email: enter a valid email address.');
+    p.email = v;
+    mark('email');
+  }
+  for (const k of ['website', 'reserve_url', 'source_url'] as const) {
+    if (has(input, k)) {
+      const v = clean(input[k]);
+      if (v && !URL_RE.test(v)) errors.push(`${k}: enter a full link starting with https://`);
+      p[k] = v;
+      mark(k);
+    }
+  }
+
+  // When (entries other than stays and transport).
+  const whenKeys = ['date', 'start_time', 'end_time', 'end_date', 'time_zone'] as const;
+  const whenGiven = whenKeys.some((k) => has(input, k));
+  if (whenGiven && (isStay || isTransport)) {
+    errors.push(isStay ? 'date/time: a stay uses stay.check_in_date and stay.nights instead.' : 'date/time: transport uses the transport departure and arrival fields instead.');
+  } else if (whenGiven) {
+    // Current local values, so a partial update (e.g. only start_time) keeps the rest.
+    const curZone = existing?.start_time_zone ?? null;
+    const curStart = existing?.start_at && curZone ? utcToLocal(existing.start_at, curZone) : null;
+    const curEnd = existing?.end_at && existing.end_time_zone ? utcToLocal(existing.end_at, existing.end_time_zone) : null;
+    const curDayDate = existing?.day_id ? ctx.days.find((d) => d.id === existing.day_id)?.date ?? null : null;
+
+    const date = has(input, 'date') ? clean(input.date) : curStart?.date ?? curDayDate;
+    const startRaw = has(input, 'start_time') ? clean(input.start_time) : curStart?.time ?? null;
+    const endRaw = has(input, 'end_time') ? clean(input.end_time) : curEnd?.time ?? null;
+    const endDate = has(input, 'end_date') ? clean(input.end_date) : curEnd && curStart && curEnd.date !== curStart.date ? curEnd.date : null;
+    const zoneRaw = has(input, 'time_zone') ? clean(input.time_zone) : curZone;
+
+    if (date && !isIsoDate(date)) errors.push('date: use YYYY-MM-DD.');
+    if (endDate && !isIsoDate(endDate)) errors.push('end_date: use YYYY-MM-DD.');
+    const start = startRaw ? time(startRaw, 'start_time', errors) : null;
+    const end = endRaw ? time(endRaw, 'end_time', errors) : null;
+    if ((start || end) && !date) errors.push('date: add a date for this time.');
+
+    p.start_at = null;
+    p.end_at = null;
+    p.start_time_zone = null;
+    p.end_time_zone = null;
+    p.day_id = null;
+    if (start && date && isIsoDate(date)) {
+      const z = zone(zoneRaw, 'time_zone', errors);
+      if (z) {
+        p.start_at = localToUtc(date, start, z);
+        p.start_time_zone = z;
+        if (end) {
+          p.end_at = localToUtc(endDate ?? date, end, z);
+          p.end_time_zone = z;
+          if ((p.end_at as string) < (p.start_at as string)) errors.push('end_time: the end is before the start.');
+        }
+      }
+      // The database assigns the day from the local start date.
+      if (ctx.days.length && !ctx.days.some((d) => d.date === date)) {
+        errors.push(`date: ${date} is outside the trip (${tripRange(ctx)}).`);
+      }
+    } else if (date && isIsoDate(date)) {
+      if (end) errors.push('start_time: add a start time before an end time.');
+      if (endDate) errors.push('end_date: add times to give an entry an end date.');
+      const day = ctx.days.find((d) => d.date === date);
+      if (day) p.day_id = day.id;
+      else if (!ctx.days.length) errors.push('date: the trip has no exact dates yet, so entries cannot be put on a day.');
+      else errors.push(`date: ${date} is outside the trip (${tripRange(ctx)}).`);
+    }
+    for (const k of whenKeys) if (has(input, k)) mark(k === 'time_zone' ? 'zone' : k);
+  }
+
+  // Place for an entry not on a day (ideas). Entries on a day take that day's place.
+  if (has(input, 'place')) {
+    const name = clean(input.place);
+    if (!name) p.place_id = null;
+    else {
+      const place = findPlace(ctx, name);
+      if (!place) {
+        const names = [...new Set(ctx.places.map((x) => x.name))];
+        errors.push(
+          names.length
+            ? `place: "${name}" is not one of this trip's places (${names.join(', ')}). Places come from stays; add a stay there first, or leave place out.`
+            : `place: this trip has no places yet. Places come from stays; add a stay first, or leave place out.`,
+        );
+      } else p.place_id = place.id;
+    }
+    mark('place_id');
+  }
+
+  // Stay.
+  let stay: Record<string, unknown> | undefined;
+  if (isStay && (input.stay || !existing?.stay)) {
+    const cur = existing?.stay ?? null;
+    const s = input.stay ?? {};
+    if (!input.stay && !cur) errors.push('stay: a Stay needs stay.place_name, stay.check_in_date and stay.nights (or stay.check_out_date).');
+    else {
+      const place_name = has(s, 'place_name') ? clean(s.place_name) : cur?.place_name ?? null;
+      const check_in = has(s, 'check_in_date') ? clean(s.check_in_date) : cur?.check_in_day ?? null;
+      let nights: number | null = has(s, 'nights') ? Number(s.nights) : cur?.nights ?? null;
+      if (has(s, 'check_out_date')) {
+        const out = clean(s.check_out_date);
+        if (!out || !isIsoDate(out)) errors.push('stay.check_out_date: use YYYY-MM-DD.');
+        else if (check_in && isIsoDate(check_in)) nights = daysBetween(check_in, out);
+      }
+      if (!place_name) errors.push('stay.place_name: give the town or area, e.g. Lisbon.');
+      if (!check_in || !isIsoDate(check_in)) errors.push('stay.check_in_date: use YYYY-MM-DD.');
+      if (nights == null || !Number.isInteger(nights) || nights < 1 || nights > 366) errors.push('stay.nights: a whole number of nights, 1 or more (check-out must be after check-in).');
+      const inT = has(s, 'check_in_time') ? (clean(s.check_in_time) ? time(s.check_in_time as string, 'stay.check_in_time', errors) : null) : cur?.check_in_time?.slice(0, 5) ?? null;
+      const outT = has(s, 'check_out_time') ? (clean(s.check_out_time) ? time(s.check_out_time as string, 'stay.check_out_time', errors) : null) : cur?.check_out_time?.slice(0, 5) ?? null;
+      stay = {
+        place_name,
+        country: has(s, 'country') ? clean(s.country) : cur?.country ?? null,
+        check_in_day: check_in,
+        nights,
+        check_in_time: inT,
+        check_out_time: outT,
+        accommodation_name: has(s, 'accommodation_name') ? clean(s.accommodation_name) : cur?.accommodation_name ?? null,
+      };
+      const map: Record<string, string> = { place_name: 'place_name', country: 'country', check_in_date: 'check_in_day', nights: 'nights', check_out_date: 'nights', check_in_time: 'check_in_time', check_out_time: 'check_out_time', accommodation_name: 'accommodation_name' };
+      for (const k of Object.keys(map)) if (has(s, k)) mark(`stay.${map[k]}`);
+    }
+  }
+
+  // Transport.
+  let transport: Record<string, unknown> | undefined;
+  if (isTransport && (input.transport || !existing?.transport)) {
+    const cur = existing?.transport ?? null;
+    const t = input.transport ?? {};
+    const curDep = cur?.departure_at && cur.departure_time_zone ? utcToLocal(cur.departure_at, cur.departure_time_zone) : null;
+    const curArr = cur?.arrival_at && cur.arrival_time_zone ? utcToLocal(cur.arrival_at, cur.arrival_time_zone) : null;
+    const leg = (which: 'departure' | 'arrival', curLocal: { date: string; time: string } | null, curZone: string | null) => {
+      const dk = `${which}_date` as const;
+      const tk = `${which}_time` as const;
+      const zk = `${which}_time_zone` as const;
+      const d = has(t, dk) ? clean(t[dk]) : curLocal?.date ?? null;
+      const tm = has(t, tk) ? clean(t[tk]) : curLocal?.time ?? null;
+      const z = has(t, zk) ? clean(t[zk]) : curZone;
+      if (!d && !tm) return { at: null, zone: null };
+      if (!d || !isIsoDate(d)) {
+        errors.push(`transport.${dk}: use YYYY-MM-DD${tm ? ' (a time needs a date)' : ''}.`);
+        return { at: null, zone: null };
+      }
+      if (!tm) {
+        errors.push(`transport.${tk}: add the local ${which} time.`);
+        return { at: null, zone: null };
+      }
+      const hhmm = time(tm, `transport.${tk}`, errors);
+      const zz = zone(z, `transport.${zk}`, errors);
+      if (!hhmm || !zz) return { at: null, zone: null };
+      return { at: localToUtc(d, hhmm, zz), zone: zz };
+    };
+    const dep = leg('departure', curDep, cur?.departure_time_zone ?? null);
+    const arr = leg('arrival', curArr, cur?.arrival_time_zone ?? null);
+    if (dep.at && arr.at && arr.at < dep.at) errors.push('transport.arrival_time: arrival is before departure.');
+    const mode = has(t, 'mode') ? t.mode : cur?.transport_mode ?? 'flight';
+    if (!TRANSPORT_MODES.includes(mode as TransportMode)) errors.push(`transport.mode: use one of ${TRANSPORT_MODES.join(', ')}.`);
+    const keep = (k: 'origin' | 'destination' | 'provider_number' | 'seats' | 'route_reference') => (has(t, k) ? clean(t[k]) : cur?.[k] ?? null);
+    transport = {
+      transport_mode: mode,
+      origin: keep('origin'),
+      destination: keep('destination'),
+      departure_at: dep.at,
+      departure_time_zone: dep.zone,
+      arrival_at: arr.at,
+      arrival_time_zone: arr.zone,
+      provider_number: keep('provider_number'),
+      seats: keep('seats'),
+      route_reference: keep('route_reference'),
+    };
+    const map: Record<string, string> = { mode: 'transport_mode', origin: 'origin', destination: 'destination', departure_date: 'dep_date', departure_time: 'dep_time', departure_time_zone: 'dep_zone', arrival_date: 'arr_date', arrival_time: 'arr_time', arrival_time_zone: 'arr_zone', provider_number: 'provider_number', seats: 'seats', route_reference: 'route_reference' };
+    for (const k of Object.keys(map)) if (has(t, k)) mark(`transport.${map[k]}`);
+  }
+
+  // Booking details.
+  let booking: Record<string, unknown> | null | undefined;
+  if (has(input, 'booking')) {
+    if (input.booking === null) booking = null;
+    else {
+      const cur = existing?.booking ?? null;
+      const b = input.booking as BookingInput;
+      const keep = <K extends keyof BookingRow>(k: K) => (has(b, k) ? (b[k as keyof BookingInput] ?? null) : cur?.[k] ?? null);
+      const total = keep('total');
+      if (total != null && (typeof total !== 'number' || !Number.isFinite(total) || total < 0)) errors.push('booking.total: a non-negative amount such as 120.50.');
+      const currency = has(b, 'currency') ? clean(b.currency)?.toUpperCase() ?? null : cur?.currency ?? null;
+      if (currency && !CURRENCY_RE.test(currency)) errors.push('booking.currency: a three-letter code such as EUR.');
+      for (const k of ['booked_on', 'book_by'] as const) {
+        const v = has(b, k) ? clean(b[k]) : null;
+        if (v && !isIsoDate(v)) errors.push(`booking.${k}: use YYYY-MM-DD.`);
+      }
+      const str = (k: 'confirmation_number' | 'unit' | 'booked_through' | 'booked_on' | 'terms' | 'book_by' | 'booking_phone') => (has(b, k) ? clean(b[k]) : cur?.[k] ?? null);
+      booking = {
+        confirmation_number: str('confirmation_number'),
+        total,
+        currency,
+        unit: str('unit'),
+        booked_through: str('booked_through'),
+        booked_on: str('booked_on'),
+        terms: str('terms'),
+        book_by: str('book_by'),
+        booking_phone: str('booking_phone'),
+      };
+      for (const k of Object.keys(b)) if (has(b, k)) mark(`booking.${k}`);
+    }
+  }
+
+  if (errors.length) return { ok: false, errors };
+
+  // Every field Claude set or changed needs the owner's review (CLAUDE.md, 04 §9).
+  const at = now.toISOString();
+  const ai_fields: Record<string, string> = { ...(p.ai_fields as Record<string, string>) };
+  for (const k of new Set(marked)) ai_fields[k] = at;
+  p.ai_fields = ai_fields;
+  p.checked_at = null;
+
+  const payload: Record<string, unknown> = { ...p };
+  if (stay !== undefined) payload.stay = stay;
+  if (transport !== undefined) payload.transport = transport;
+  if (booking !== undefined) payload.booking = booking;
+  return { ok: true, payload, marked: [...new Set(marked)] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Trips
+// ---------------------------------------------------------------------------------------------
+
+export type AddTripInput = {
+  name: string;
+  start_date?: string;
+  end_date?: string;
+  month?: string; // YYYY-MM
+  season?: 'Spring' | 'Summer' | 'Autumn' | 'Winter';
+  year?: number;
+  interests?: string[];
+  home_time_zone?: string;
+  home_currency?: string;
+};
+
+export function buildTripPayload(
+  input: AddTripInput,
+  defaults: { home_time_zone: string; home_currency: string; default_time_format: '12h' | '24h' } | null,
+): BuildResult {
+  const errors: string[] = [];
+  const name = input.name?.trim() ?? '';
+  if (!name) errors.push('name: give the trip a name.');
+  let exact_start_date: string | null = null;
+  let exact_end_date: string | null = null;
+  let approximate_timing: unknown = null;
+  if (input.start_date || input.end_date) {
+    if (!input.start_date || !isIsoDate(input.start_date)) errors.push('start_date: use YYYY-MM-DD.');
+    if (!input.end_date || !isIsoDate(input.end_date)) errors.push('end_date: use YYYY-MM-DD.');
+    if (input.start_date && input.end_date && isIsoDate(input.start_date) && isIsoDate(input.end_date)) {
+      if (input.end_date < input.start_date) errors.push('end_date: the trip ends before it starts.');
+      else if (daysBetween(input.start_date, input.end_date) > 365) errors.push('end_date: trips can be at most a year long.');
+      exact_start_date = input.start_date;
+      exact_end_date = input.end_date;
+    }
+    if (input.month || input.season) errors.push('Give exact dates or an approximate month/season, not both.');
+  } else if (input.month) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) errors.push('month: use YYYY-MM.');
+    else approximate_timing = { mode: 'month', month: input.month };
+  } else if (input.season) {
+    if (!input.year || !Number.isInteger(input.year)) errors.push('year: give the year for the season.');
+    else approximate_timing = { mode: 'season', season: input.season, year: input.year };
+  }
+  const home_time_zone = input.home_time_zone?.trim() || defaults?.home_time_zone || '';
+  const home_currency = (input.home_currency?.trim() || defaults?.home_currency || '').toUpperCase();
+  if (!home_time_zone || !isValidTimeZone(home_time_zone)) errors.push('home_time_zone: the owner\'s home time zone, e.g. America/Toronto.');
+  if (!CURRENCY_RE.test(home_currency)) errors.push('home_currency: a three-letter code such as CAD.');
+  if (errors.length) return { ok: false, errors };
+  return {
+    ok: true,
+    marked: [],
+    payload: {
+      name,
+      exact_start_date,
+      exact_end_date,
+      approximate_timing,
+      interests: (input.interests ?? []).map((x) => x.trim()).filter(Boolean),
+      home_time_zone,
+      home_currency,
+      default_time_format: defaults?.default_time_format ?? '24h',
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Results (plain JSON for Claude; times shown in local wall time with their zone)
+// ---------------------------------------------------------------------------------------------
+
+export const ARCHIVE_WARNING = 'This does not cancel or change anything with the provider.';
+
+export function archiveConfirmationText(title: string): string {
+  return `Archive ${title}? ${ARCHIVE_WARNING}`;
+}
+
+function local(at: string | null, zone: string | null): string | null {
+  if (!at || !zone) return null;
+  const l = utcToLocal(at, zone);
+  return `${l.date} ${l.time} (${zone})`;
+}
+
+export function tripTiming(t: TripRow): string {
+  if (t.exact_start_date && t.exact_end_date) return `${t.exact_start_date} to ${t.exact_end_date}`;
+  const a = t.approximate_timing as { mode?: string; month?: string; season?: string; year?: number } | null;
+  if (a?.mode === 'month') return `around ${a.month}`;
+  if (a?.mode === 'season') return `${a.season} ${a.year}`;
+  return 'dates not set';
+}
+
+export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
+  const day = e.day_id ? ctx.days.find((d) => d.id === e.day_id) : undefined;
+  const place = e.place_id ? ctx.places.find((p) => p.id === e.place_id) : undefined;
+  const toCheck = Object.keys(e.ai_fields ?? {});
+  return {
+    entry_id: e.id,
+    title: e.title,
+    type: e.type,
+    stage: e.archived_at ? 'archived' : e.stage,
+    booking_status: e.parent_entry_id ? 'in tour' : e.booking_status,
+    day: day?.date ?? null,
+    place: place?.name ?? null,
+    starts: local(e.start_at, e.start_time_zone),
+    ends: local(e.end_at, e.end_time_zone),
+    stay: e.stay
+      ? {
+          place_name: e.stay.place_name,
+          check_in: e.stay.check_in_day,
+          check_out: e.stay.check_out_day ?? addDays(e.stay.check_in_day, e.stay.nights),
+          nights: e.stay.nights,
+        }
+      : undefined,
+    transport: e.transport
+      ? {
+          mode: e.transport.transport_mode,
+          from: e.transport.origin,
+          to: e.transport.destination,
+          departs: local(e.transport.departure_at, e.transport.departure_time_zone),
+          arrives: local(e.transport.arrival_at, e.transport.arrival_time_zone),
+        }
+      : undefined,
+    address: e.address,
+    website: e.website,
+    source_url: e.source_url,
+    notes: e.notes,
+    added_from_claude: e.created_via === 'claude',
+    to_check: toCheck.length ? toCheck : undefined,
+    link: `${appUrl}trip/${e.trip_id}`,
+  };
+}
+
+export function summarizeTrip(ctx: TripContext, counts: { to_book_count: number; missing_nights: number; entry_count: number } | null, appUrl: string) {
+  const placeById = new Map(ctx.places.map((p) => [p.id, p.name]));
+  const last = ctx.days.length ? ctx.days[ctx.days.length - 1].date : null;
+  return {
+    trip_id: ctx.trip.id,
+    name: ctx.trip.name,
+    timing: tripTiming(ctx.trip),
+    archived: !!ctx.trip.archived_at,
+    home_time_zone: ctx.trip.home_time_zone,
+    places: ctx.places.map((p) => ({ name: p.name, country: p.country, first_day: p.first_day, last_day: p.last_day, nights: p.night_count })),
+    days: ctx.days.map((d) => ({ date: d.date, place: d.place_id ? placeById.get(d.place_id) ?? null : null })),
+    nights_without_a_stay: ctx.days.filter((d) => d.date !== last && d.night_covered === false).map((d) => d.date),
+    to_book: counts?.to_book_count ?? 0,
+    entries: counts?.entry_count ?? 0,
+    note: 'Places, days, nights and counts are calculated by the app. Report them as given; do not recalculate them.',
+    link: `${appUrl}trip/${ctx.trip.id}`,
+  };
+}

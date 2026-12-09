@@ -509,7 +509,8 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
         {/* 10. Metadata */}
         {entry ? (
           <Text style={text.mute}>
-            Added {formatDate(entry.created_at.slice(0, 10), { year: true })} · Updated {formatDate(entry.updated_at.slice(0, 10), { year: true })}
+            Added {formatDate(entry.created_at.slice(0, 10), { year: true })}
+            {entry.created_via === 'claude' ? ' from Claude' : ''} · Updated {formatDate(entry.updated_at.slice(0, 10), { year: true })}
             {entry.checked_at ? ` · Checked ${formatDate(entry.checked_at.slice(0, 10), { year: true })}` : ''}
           </Text>
         ) : null}

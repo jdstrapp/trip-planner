@@ -6,6 +6,7 @@ import { Button, Field, Notice } from '@/components/ui';
 import { authStorage, supabase } from '@/data/supabase/client';
 import { buildEmailRedirectUrl } from '@/data/supabase/redirect';
 import { describeSignInError, isPlausibleEmail } from '@/data/supabase/signInErrors';
+import { readPendingConsent } from '@/lib/pendingConsent';
 import { colors, font, space } from '@/theme/tokens';
 
 const RESEND_SECONDS = 60; // matches auth.email.max_frequency in supabase/config.jsonc
@@ -17,6 +18,7 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const [connecting] = useState(() => !!readPendingConsent());
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -59,6 +61,9 @@ export default function SignIn() {
         </Text>
         <Text style={styles.subtitle}>Sign in with a link sent to your email.</Text>
 
+        {connecting && !sentTo ? (
+          <Notice tone="info">Sign in to finish connecting Claude to your trips.</Notice>
+        ) : null}
         {sentTo ? (
           <Notice tone="success">
             Check {sentTo} for a sign-in link and open it in this browser. The link works once

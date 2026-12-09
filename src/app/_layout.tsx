@@ -8,6 +8,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
 import { colors } from '@/theme/tokens';
 
+// Supabase builds the Claude connector approval address from the site URL plus a path, which can
+// leave a double slash (/trip-planner//oauth/consent). Collapse it before the router reads the URL.
+const DOUBLE_SLASH = /\/{2,}/g;
+if (typeof window !== 'undefined' && window.location.pathname.includes('//')) {
+  const { pathname, search, hash } = window.location;
+  window.history.replaceState(null, '', pathname.replace(DOUBLE_SLASH, '/') + search + hash);
+}
+
 function RootNavigator() {
   const { loading, session } = useAuth();
 
@@ -26,6 +34,8 @@ function RootNavigator() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
       <Stack.Screen name="index" />
       <Stack.Screen name="health" options={{ title: 'Status · Trip Planner' }} />
+      {/* Handles its own signed-out case: remembers the request and sends the owner to sign in. */}
+      <Stack.Screen name="oauth/consent" options={{ title: 'Connect Claude · Trip Planner' }} />
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="trips" options={{ title: 'Trips · Trip Planner' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'Trip · Trip Planner' }} />

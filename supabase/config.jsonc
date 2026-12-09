@@ -444,13 +444,19 @@
 
     // OAuth server configuration
     "oauth_server": {
-      // Enable OAuth server functionality
-      "enabled": false,
+      // Enable OAuth server functionality (V1.1 Claude connector; clients are pre-registered, never dynamic)
+      "enabled": true,
       // Path for OAuth consent flow UI
       "authorization_url_path": "/oauth/consent",
       // Allow dynamic client registration
       "allow_dynamic_registration": false
     }
+  },
+
+  // V1.1 Claude connector. verify_jwt is off so the unauthenticated OAuth discovery request reaches
+  // the function; the function itself verifies every token (withSupabase auth: user).
+  "functions": {
+    "trip-mcp": { "verify_jwt": false }
   },
 
   "edge_runtime": {

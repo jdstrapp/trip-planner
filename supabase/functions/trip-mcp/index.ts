@@ -1,0 +1,469 @@
+// Claude connector: a remote MCP server for the single owner (docs/13-claude-connector.md).
+//
+// Auth: Supabase Auth's OAuth 2.1 server issues the owner's token to Claude (a pre-registered
+// client; dynamic registration is off). withSupabase({ auth: 'user' }) verifies it against the
+// project JWKS and gives an RLS-scoped client, so every query runs as the owner. This function
+// holds no service-role key. The database refuses deletes from OAuth clients and records
+// entries created here as created_via = 'claude'.
+//
+// verify_jwt is off for this function (supabase/config.jsonc) so the unauthenticated discovery
+// request reaches withOAuthProtectedResource; the withSupabase gate does the verification.
+
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import { createMcpHandler, McpServer } from 'npm:@modelcontextprotocol/server@^2.5.0';
+import { pipeline } from 'npm:@supabase/middleware@^1.0.0';
+import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@^1.10.0';
+import { z } from 'npm:zod@^4.3.6';
+
+import {
+  ARCHIVE_WARNING,
+  archiveConfirmationText,
+  buildEntryPayload,
+  buildTripPayload,
+  normalizeName,
+  summarizeEntry,
+  summarizeTrip,
+  tripTiming,
+  type DayRow,
+  type EntryRow,
+  type PlaceRow,
+  type TripContext,
+  type TripRow,
+} from './logic.ts';
+
+const APP_URL = (Deno.env.get('APP_URL') ?? 'https://jdstrapp.github.io/trip-planner/').replace(/\/?$/, '/');
+
+const TRIP_COLUMNS =
+  'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,archived_at,created_at';
+const ENTRY_SELECT =
+  '*,stay:entry_stays(*),transport:entry_transports(*),booking:entry_bookings(*)';
+
+const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entries (stays, transport, restaurants, tours, sites, ideas).
+- Call list_trips first to get trip ids; use find_entries to get entry ids before changing anything.
+- Give times as the LOCAL time at the place, with that place's IANA time zone (e.g. Asia/Tokyo) or an explicit offset (+09:00). Never convert times yourself.
+- Places, days, nights, missing nights and counts are calculated by the app. Report them exactly as returned; never calculate or override them.
+- Everything you add or change is marked "To check" in the app for the owner to review. Say so when you confirm a change.
+- New entries start as Idea unless the owner says otherwise. Marking an entry Booked moves an Idea or Shortlisted entry to Planned.
+- Archive only after the owner confirms in this chat. Show them: "Archive {title}? ${ARCHIVE_WARNING}" Then call archive_entry with confirmed: true.
+- Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise. There is no delete.`;
+
+const TYPES_HINT =
+  'Entry type. Standard: Stay, Getting around, Restaurants, Tours and tickets, Activities, Sites, Museums and galleries, Nature and walks, Markets, Cafés and treats, Shopping, To buy or try. Other names create the owner\'s own type.';
+
+// ---------------------------------------------------------------------------------------------
+// Input schemas
+// ---------------------------------------------------------------------------------------------
+
+const optText = (d: string) => z.string().nullable().optional().describe(d);
+const isoDate = (d: string) => z.string().nullable().optional().describe(`${d} (YYYY-MM-DD)`);
+
+const stayShape = z
+  .object({
+    place_name: z.string().optional().describe('Town or area where the owner sleeps, e.g. "Lisbon". The app groups days into places by this name.'),
+    country: optText('Country'),
+    check_in_date: z.string().optional().describe('Check-in date, YYYY-MM-DD'),
+    nights: z.number().int().optional().describe('Number of nights. Give this or check_out_date.'),
+    check_out_date: z.string().optional().describe('Check-out date, YYYY-MM-DD. The app computes the nights.'),
+    check_in_time: optText('Local check-in time, e.g. 15:00'),
+    check_out_time: optText('Local check-out time, e.g. 11:00'),
+    accommodation_name: optText('Hotel or property name if different from the title'),
+  })
+  .nullable()
+  .optional()
+  .describe('Only for type "Stay".');
+
+const transportShape = z
+  .object({
+    mode: z.enum(['flight', 'train', 'ride', 'rental_car']).optional(),
+    origin: optText('From'),
+    destination: optText('To'),
+    departure_date: isoDate('Local departure date'),
+    departure_time: optText('Local departure time, e.g. 08:45'),
+    departure_time_zone: optText('IANA zone or offset at the departure point'),
+    arrival_date: isoDate('Local arrival date'),
+    arrival_time: optText('Local arrival time'),
+    arrival_time_zone: optText('IANA zone or offset at the arrival point'),
+    provider_number: optText('Flight or train number'),
+    seats: optText('Seats'),
+    route_reference: optText('Route or booking reference'),
+  })
+  .nullable()
+  .optional()
+  .describe('Only for type "Getting around".');
+
+const bookingShape = z
+  .object({
+    confirmation_number: optText('Confirmation number'),
+    total: z.number().nullable().optional().describe('Total price'),
+    currency: optText('Three-letter currency code, e.g. EUR'),
+    unit: optText('What the price covers, e.g. "per night"'),
+    booked_through: optText('Provider or site used'),
+    booked_on: isoDate('Date booked'),
+    terms: optText('Cancellation or other terms, as written by the provider'),
+    book_by: isoDate('Book by'),
+    booking_phone: optText('Booking phone number'),
+  })
+  .nullable()
+  .optional()
+  .describe('Booking details. Recording them does not book anything.');
+
+const entryFields = {
+  stage: z.enum(['idea', 'shortlisted', 'planned', 'done']).optional().describe('Planning stage. Default for new entries: idea.'),
+  booking_status: z.enum(['not_needed', 'to_book', 'booked']).optional().describe('Booking state, separate from stage. Default depends on type.'),
+  description: optText('Short description'),
+  notes: optText('Notes'),
+  address: optText('Address'),
+  local_name: optText('Name in the local language'),
+  local_address: optText('Address in the local language'),
+  phone: optText('Phone'),
+  website: optText('Website (https://...)'),
+  email: optText('Email'),
+  reserve_url: optText('Reservation link (https://...)'),
+  source_url: optText('Where this came from (https://...). Keep provider and source links.'),
+  date: isoDate('Local date, for entries other than stays and transport'),
+  start_time: optText('Local start time, e.g. 19:00 or 7 pm. Needs date and time_zone.'),
+  end_time: optText('Local end time'),
+  end_date: isoDate('Local end date, only if it ends on a later day'),
+  time_zone: optText('IANA time zone of the place (e.g. Europe/Lisbon) or offset (+01:00). Required with times.'),
+  place: optText('For an idea not yet on a day: the name of one of the trip\'s places (from get_trip).'),
+  stay: stayShape,
+  transport: transportShape,
+  booking: bookingShape,
+};
+
+// ---------------------------------------------------------------------------------------------
+// Data access (RLS-scoped client; the owner's own rows only)
+// ---------------------------------------------------------------------------------------------
+
+// deno-lint-ignore no-explicit-any
+type Db = any;
+
+class ToolError extends Error {}
+
+const one = <T>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
+
+function normalizeEntry(row: Record<string, unknown>): EntryRow {
+  return { ...(row as EntryRow), stay: one(row.stay as never), transport: one(row.transport as never), booking: one(row.booking as never) };
+}
+
+function dbError(error: { message?: string; code?: string } | null, what: string): never {
+  console.error(what, error);
+  // Pass on validation messages raised by the database; hide anything else.
+  if (error?.code && ['22023', 'P0002', '23514', '22007', '22P02'].includes(error.code)) throw new ToolError(`${what}: ${error.message}`);
+  throw new ToolError(`${what} failed. Try again, or make the change in the app.`);
+}
+
+async function loadTrip(db: Db, tripId: string): Promise<TripContext> {
+  const [t, p, d] = await Promise.all([
+    db.from('trips').select(TRIP_COLUMNS).eq('id', tripId).maybeSingle(),
+    db.from('places').select('id,name,country,first_day,last_day,night_count,sort_order').eq('trip_id', tripId).order('sort_order'),
+    db.from('trip_days').select('id,date,place_id,night_covered').eq('trip_id', tripId).order('date'),
+  ]);
+  if (t.error) dbError(t.error, 'Loading the trip');
+  if (!t.data) throw new ToolError('No trip with that id. Call list_trips to get trip ids.');
+  if (p.error) dbError(p.error, 'Loading places');
+  if (d.error) dbError(d.error, 'Loading days');
+  return { trip: t.data as TripRow, places: (p.data ?? []) as PlaceRow[], days: (d.data ?? []) as DayRow[] };
+}
+
+async function loadEntry(db: Db, entryId: string): Promise<EntryRow> {
+  const { data, error } = await db.from('entries').select(ENTRY_SELECT).eq('id', entryId).maybeSingle();
+  if (error) dbError(error, 'Loading the entry');
+  if (!data) throw new ToolError('No entry with that id. Use find_entries to get entry ids.');
+  return normalizeEntry(data);
+}
+
+async function tripCounts(db: Db, tripId: string) {
+  const { data } = await db.from('trip_summaries').select('to_book_count,missing_nights,entry_count').eq('trip_id', tripId).maybeSingle();
+  return data ?? null;
+}
+
+const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value, null, 2) }] });
+const failure = (message: string) => ({ content: [{ type: 'text' as const, text: message }], isError: true });
+
+async function run(fn: () => Promise<ReturnType<typeof text>>) {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof ToolError) return failure(e.message);
+    console.error('tool failed', e);
+    return failure('Something went wrong. Try again, or make the change in the app.');
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tools
+// ---------------------------------------------------------------------------------------------
+
+function buildServer(db: Db) {
+  const server = new McpServer({ name: 'trip-planner', version: '1.1.0' }, { instructions: INSTRUCTIONS });
+  const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+  const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+
+  server.registerTool(
+    'list_trips',
+    {
+      title: 'List trips',
+      description: 'The owner\'s trips with timing, places in order and status counts. Archived trips only when include_archived is true.',
+      inputSchema: z.object({ include_archived: z.boolean().optional() }),
+      annotations: readOnly,
+    },
+    ({ include_archived }) =>
+      run(async () => {
+        let q = db.from('trips').select(`${TRIP_COLUMNS},places(name,sort_order)`).order('exact_start_date', { ascending: true, nullsFirst: false });
+        if (!include_archived) q = q.is('archived_at', null);
+        const [trips, sums] = await Promise.all([q, db.from('trip_summaries').select('trip_id,to_book_count,missing_nights,entry_count')]);
+        if (trips.error) dbError(trips.error, 'Loading trips');
+        const byId = new Map((sums.data ?? []).map((s: { trip_id: string }) => [s.trip_id, s]));
+        return text(
+          (trips.data ?? []).map((t: TripRow & { places: { name: string; sort_order: number }[] }) => {
+            const s = byId.get(t.id) as { to_book_count: number; missing_nights: number; entry_count: number } | undefined;
+            const places: string[] = [];
+            for (const p of [...(t.places ?? [])].sort((a, b) => a.sort_order - b.sort_order)) if (places[places.length - 1] !== p.name) places.push(p.name);
+            return {
+              trip_id: t.id,
+              name: t.name,
+              timing: tripTiming(t),
+              places,
+              archived: !!t.archived_at,
+              entries: s?.entry_count ?? 0,
+              to_book: s?.to_book_count ?? 0,
+              nights_without_a_stay: s?.missing_nights ?? 0,
+            };
+          }),
+        );
+      }),
+  );
+
+  server.registerTool(
+    'get_trip',
+    {
+      title: 'Get trip',
+      description: 'One trip: places with dates and nights, each day\'s place, nights without a stay, and counts. Calculated by the app; report as given.',
+      inputSchema: z.object({ trip_id: z.string().uuid() }),
+      annotations: readOnly,
+    },
+    ({ trip_id }) =>
+      run(async () => {
+        const ctx = await loadTrip(db, trip_id);
+        return text(summarizeTrip(ctx, await tripCounts(db, trip_id), APP_URL));
+      }),
+  );
+
+  server.registerTool(
+    'find_entries',
+    {
+      title: 'Find entries',
+      description: 'Search a trip\'s entries. All filters are optional and combine. Returns up to 50 entries with their ids.',
+      inputSchema: z.object({
+        trip_id: z.string().uuid(),
+        text: z.string().optional().describe('Words in the title, notes, description or address'),
+        type: z.string().optional(),
+        stage: z.enum(['idea', 'shortlisted', 'planned', 'done']).optional(),
+        place: z.string().optional().describe('Place name'),
+        date: z.string().optional().describe('Day, YYYY-MM-DD'),
+        include_archived: z.boolean().optional(),
+      }),
+      annotations: readOnly,
+    },
+    (args) =>
+      run(async () => {
+        const ctx = await loadTrip(db, args.trip_id);
+        let q = db.from('entries').select(ENTRY_SELECT).eq('trip_id', args.trip_id).order('created_at').limit(1000);
+        if (!args.include_archived) q = q.is('archived_at', null);
+        const { data, error } = await q;
+        if (error) dbError(error, 'Searching entries');
+        const words = (args.text ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+        const placeIds = args.place ? new Set(ctx.places.filter((p) => normalizeName(p.name) === normalizeName(args.place!)).map((p) => p.id)) : null;
+        const dayId = args.date ? ctx.days.find((d) => d.date === args.date)?.id ?? '__none__' : null;
+        const found = (data ?? []).map(normalizeEntry).filter((e: EntryRow) => {
+          if (args.type && e.type.toLowerCase() !== args.type.toLowerCase()) return false;
+          if (args.stage && e.stage !== args.stage) return false;
+          if (placeIds && !(e.place_id && placeIds.has(e.place_id))) return false;
+          if (dayId && e.day_id !== dayId) return false;
+          if (words.length) {
+            const hay = [e.title, e.notes, e.description, e.address, e.type, e.stay?.place_name].filter(Boolean).join(' ').toLowerCase();
+            if (!words.every((w) => hay.includes(w))) return false;
+          }
+          return true;
+        });
+        return text({
+          total: found.length,
+          shown: Math.min(found.length, 50),
+          entries: found.slice(0, 50).map((e: EntryRow) => summarizeEntry(e, ctx, APP_URL)),
+        });
+      }),
+  );
+
+  server.registerTool(
+    'get_entry',
+    {
+      title: 'Get entry',
+      description: 'One entry with its stay, transport and booking details, links and notes.',
+      inputSchema: z.object({ entry_id: z.string().uuid() }),
+      annotations: readOnly,
+    },
+    ({ entry_id }) =>
+      run(async () => {
+        const e = await loadEntry(db, entry_id);
+        const ctx = await loadTrip(db, e.trip_id);
+        return text({
+          ...summarizeEntry(e, ctx, APP_URL),
+          description: e.description,
+          phone: e.phone,
+          email: e.email,
+          reserve_url: e.reserve_url,
+          local_name: e.local_name,
+          local_address: e.local_address,
+          booking: e.booking ?? undefined,
+        });
+      }),
+  );
+
+  server.registerTool(
+    'add_entry',
+    {
+      title: 'Add entry',
+      description:
+        'Add an entry to a trip. Times are local at the place, with its time zone. Stays need stay.place_name, stay.check_in_date and nights or check_out_date; the app then works out places and nights. Everything added is marked To check for the owner.',
+      inputSchema: z.object({
+        trip_id: z.string().uuid(),
+        title: z.string().describe('Name, e.g. "Dinner at Cervejaria Ramiro"'),
+        type: z.string().describe(TYPES_HINT),
+        ...entryFields,
+      }),
+      annotations: writes,
+    },
+    (args) =>
+      run(async () => {
+        const ctx = await loadTrip(db, args.trip_id);
+        const built = buildEntryPayload(args, ctx);
+        if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
+        const { data: id, error } = await db.rpc('save_entry', { p: built.payload });
+        if (error) dbError(error, 'Saving the entry');
+        const e = await loadEntry(db, id as string);
+        const fresh = await loadTrip(db, args.trip_id);
+        return text({ saved: summarizeEntry(e, fresh, APP_URL), note: 'Added and marked To check for the owner.' });
+      }),
+  );
+
+  server.registerTool(
+    'update_entry',
+    {
+      title: 'Update entry',
+      description:
+        'Change fields of an existing entry. Only the fields given change; null clears a field. Times are local at the place. Changed fields are marked To check for the owner.',
+      inputSchema: z.object({
+        entry_id: z.string().uuid(),
+        title: z.string().optional(),
+        type: z.string().optional().describe(TYPES_HINT),
+        ...entryFields,
+      }),
+      annotations: { ...writes, idempotentHint: true },
+    },
+    (args) =>
+      run(async () => {
+        const existing = await loadEntry(db, args.entry_id);
+        if (existing.archived_at) return failure('This entry is archived. Restore it first with restore_entry.');
+        const ctx = await loadTrip(db, existing.trip_id);
+        const { entry_id: _id, ...fields } = args;
+        const built = buildEntryPayload(fields, ctx, existing);
+        if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
+        if (!built.marked.length) return failure('Nothing to change: give at least one field.');
+        const { error } = await db.rpc('save_entry', { p: built.payload });
+        if (error) dbError(error, 'Saving the entry');
+        const e = await loadEntry(db, args.entry_id);
+        const fresh = await loadTrip(db, existing.trip_id);
+        return text({ saved: summarizeEntry(e, fresh, APP_URL), changed: built.marked, note: 'Changed fields are marked To check for the owner.' });
+      }),
+  );
+
+  server.registerTool(
+    'archive_entry',
+    {
+      title: 'Archive entry',
+      description: `Archive an entry (reversible with restore_entry). FIRST ask the owner in the chat: "Archive {title}? ${ARCHIVE_WARNING}" Only after they agree, call again with confirmed: true. Archiving a tour archives its included nights. It never cancels anything with a provider.`,
+      inputSchema: z.object({
+        entry_id: z.string().uuid(),
+        confirmed: z.boolean().describe('true only after the owner has said yes in this chat'),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    ({ entry_id, confirmed }) =>
+      run(async () => {
+        const e = await loadEntry(db, entry_id);
+        if (e.archived_at) return text(`${e.title} is already archived.`);
+        if (confirmed !== true) {
+          return failure(`Not archived. Ask the owner first: "${archiveConfirmationText(e.title)}" If they agree, call archive_entry again with confirmed: true.`);
+        }
+        const { error } = await db.rpc('set_entry_archived', { p_entry: entry_id, p_archived: true });
+        if (error) dbError(error, 'Archiving');
+        return text(`Archived ${e.title}. ${ARCHIVE_WARNING} It can be restored with restore_entry or in the app.`);
+      }),
+  );
+
+  server.registerTool(
+    'restore_entry',
+    {
+      title: 'Restore entry',
+      description: 'Restore an archived entry. It returns with its previous stage.',
+      inputSchema: z.object({ entry_id: z.string().uuid() }),
+      annotations: { ...writes, idempotentHint: true },
+    },
+    ({ entry_id }) =>
+      run(async () => {
+        const e = await loadEntry(db, entry_id);
+        if (!e.archived_at) return text(`${e.title} is not archived.`);
+        const { error } = await db.rpc('set_entry_archived', { p_entry: entry_id, p_archived: false });
+        if (error) dbError(error, 'Restoring');
+        return text(`Restored ${e.title}.`);
+      }),
+  );
+
+  server.registerTool(
+    'add_trip',
+    {
+      title: 'Add trip',
+      description:
+        'Create a trip. Give exact start_date and end_date, or an approximate month (YYYY-MM), or a season and year, or no timing yet. Home time zone and currency default to the owner\'s most recent trip.',
+      inputSchema: z.object({
+        name: z.string(),
+        start_date: z.string().optional().describe('YYYY-MM-DD'),
+        end_date: z.string().optional().describe('YYYY-MM-DD'),
+        month: z.string().optional().describe('Approximate month, YYYY-MM'),
+        season: z.enum(['Spring', 'Summer', 'Autumn', 'Winter']).optional(),
+        year: z.number().int().optional().describe('Year for the season'),
+        interests: z.array(z.string()).optional(),
+        home_time_zone: z.string().optional().describe('Owner\'s home IANA zone'),
+        home_currency: z.string().optional().describe('Owner\'s home currency, e.g. CAD'),
+      }),
+      annotations: writes,
+    },
+    (args) =>
+      run(async () => {
+        const { data: latest } = await db
+          .from('trips')
+          .select('home_time_zone,home_currency,default_time_format')
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const built = buildTripPayload(args, latest ?? null);
+        if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
+        const { data: id, error } = await db.rpc('save_trip', { p: built.payload });
+        if (error) dbError(error, 'Saving the trip');
+        const ctx = await loadTrip(db, id as string);
+        return text({ saved: summarizeTrip(ctx, await tripCounts(db, id as string), APP_URL) });
+      }),
+  );
+
+  return server;
+}
+
+Deno.serve(
+  pipeline([withOAuthProtectedResource(), withSupabase({ auth: 'user' })], async (req, { supabase }) => {
+    const handler = createMcpHandler(() => buildServer(supabase), {
+      onerror: (error: unknown) => console.error('MCP request failed', error),
+    });
+    return handler.fetch(req);
+  }),
+);

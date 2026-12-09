@@ -137,8 +137,12 @@ export function AddDialog({
       {tab === 'claude' ? (
         <View style={{ gap: space.md }}>
           <Text style={text.body}>
-            Adding entries by asking Claude in a chat (for example, &ldquo;Add Plum Rain Dumplings to my trip&rdquo;) is
-            planned for a later version. For now, paste a link or enter the entry manually.
+            You can add and change entries from any Claude chat, for example &ldquo;Add Plum Rain Dumplings to my
+            Lisbon trip, dinner on May 4 at 7 pm.&rdquo; Anything Claude adds is marked To check for you to review.
+          </Text>
+          <Text style={text.mute}>
+            To connect: in Claude, open Settings, then Connectors, add a custom connector with the Trip Planner address,
+            and approve it here when asked. Connected apps in the top bar shows what is connected.
           </Text>
         </View>
       ) : null}

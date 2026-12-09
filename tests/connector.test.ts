@@ -1,0 +1,182 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  archiveConfirmationText,
+  buildEntryPayload,
+  buildTripPayload,
+  summarizeEntry,
+  summarizeTrip,
+  type EntryRow,
+  type TripContext,
+} from '../supabase/functions/trip-mcp/logic';
+
+// Made-up test trip (not the owner's real plans).
+const ctx: TripContext = {
+  trip: {
+    id: 'trip-1',
+    name: 'Test trip',
+    exact_start_date: '2030-05-01',
+    exact_end_date: '2030-05-04',
+    approximate_timing: null,
+    interests: [],
+    home_time_zone: 'America/Toronto',
+    home_currency: 'CAD',
+    default_time_format: '24h',
+    archived_at: null,
+  },
+  places: [
+    { id: 'pl-lis', name: 'Lisbon', country: 'Portugal', first_day: '2030-05-01', last_day: '2030-05-02', night_count: 2, sort_order: 1 },
+    { id: 'pl-opo', name: 'Porto', country: 'Portugal', first_day: '2030-05-03', last_day: '2030-05-04', night_count: 1, sort_order: 2 },
+  ],
+  days: [
+    { id: 'd1', date: '2030-05-01', place_id: 'pl-lis', night_covered: true },
+    { id: 'd2', date: '2030-05-02', place_id: 'pl-lis', night_covered: true },
+    { id: 'd3', date: '2030-05-03', place_id: 'pl-opo', night_covered: false },
+    { id: 'd4', date: '2030-05-04', place_id: 'pl-opo', night_covered: null },
+  ],
+};
+const NOW = new Date('2030-04-01T12:00:00Z');
+const ok = (r: ReturnType<typeof buildEntryPayload>) => {
+  if (!r.ok) throw new Error(r.errors.join('\n'));
+  return r;
+};
+const fail = (r: ReturnType<typeof buildEntryPayload>) => {
+  if (r.ok) throw new Error('expected errors');
+  return r.errors.join('\n');
+};
+
+describe('add_entry payloads', () => {
+  it('converts a local dinner time with its zone and marks every field Claude set', () => {
+    const r = ok(buildEntryPayload(
+      { trip_id: 'trip-1', title: 'Dinner at Cervejaria', type: 'Restaurants', date: '2030-05-02', start_time: '7pm', time_zone: 'Europe/Lisbon' },
+      ctx, undefined, NOW,
+    ));
+    expect(r.payload.start_at).toBe('2030-05-02T18:00:00.000Z'); // Lisbon is UTC+1 in May
+    expect(r.payload.start_time_zone).toBe('Europe/Lisbon');
+    expect(r.payload.day_id).toBeNull(); // the database assigns the day from the local date
+    expect(r.payload.booking_status).toBe('to_book');
+    expect(r.payload.stage).toBe('idea');
+    expect(r.payload.source).toBe('Claude');
+    expect(Object.keys(r.payload.ai_fields as object).sort()).toEqual(['date', 'start_time', 'title', 'type', 'zone']);
+    expect(r.payload.checked_at).toBeNull();
+  });
+
+  it('accepts an explicit UTC offset as the zone', () => {
+    const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Walk', type: 'Nature and walks', date: '2030-05-03', start_time: '09:30', time_zone: '+01:00' }, ctx, undefined, NOW));
+    expect(r.payload.start_at).toBe('2030-05-03T08:30:00.000Z');
+  });
+
+  it('puts an untimed entry on its day', () => {
+    const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Tile museum', type: 'Museums and galleries', date: '2030-05-02' }, ctx, undefined, NOW));
+    expect(r.payload.day_id).toBe('d2');
+    expect(r.payload.booking_status).toBe('not_needed');
+  });
+
+  it('refuses a time without a zone, an unknown zone, and a date outside the trip', () => {
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', date: '2030-05-02', start_time: '10:00' }, ctx))).toMatch(/time zone/);
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', date: '2030-05-02', start_time: '10:00', time_zone: 'Lisbon' }, ctx))).toMatch(/not a time zone/);
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', date: '2030-06-01' }, ctx))).toMatch(/outside the trip \(2030-05-01 to 2030-05-04\)/);
+  });
+
+  it('refuses an end before the start', () => {
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', date: '2030-05-02', start_time: '10:00', end_time: '09:00', time_zone: 'Europe/Lisbon' }, ctx))).toMatch(/end is before the start/);
+  });
+
+  it('resolves a place by name for an idea, and lists the places when it is unknown', () => {
+    expect(ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Bookshop', type: 'Shopping', place: ' porto ' }, ctx)).payload.place_id).toBe('pl-opo');
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'Bookshop', type: 'Shopping', place: 'Faro' }, ctx))).toMatch(/Lisbon, Porto/);
+  });
+
+  it('builds a stay from check-in and check-out dates', () => {
+    const r = ok(buildEntryPayload(
+      { trip_id: 'trip-1', title: 'Hotel Ribeira', type: 'Stay', booking_status: 'booked', stay: { place_name: 'Porto', check_in_date: '2030-05-03', check_out_date: '2030-05-04', check_in_time: '3 pm' } },
+      ctx, undefined, NOW,
+    ));
+    expect(r.payload.stay).toMatchObject({ place_name: 'Porto', check_in_day: '2030-05-03', nights: 1, check_in_time: '15:00' });
+    expect(r.marked).toEqual(expect.arrayContaining(['stay.place_name', 'stay.check_in_day', 'stay.nights', 'stay.check_in_time', 'booking_status']));
+  });
+
+  it('refuses stay details on other types, and a stay without its dates', () => {
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', stay: { place_name: 'Porto' } }, ctx))).toMatch(/only entries of type "Stay"/);
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Stay' }, ctx))).toMatch(/needs stay.place_name/);
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Stay', stay: { place_name: 'Porto', check_in_date: '2030-05-03', check_out_date: '2030-05-03' } }, ctx))).toMatch(/nights/);
+  });
+
+  it('converts transport legs in their own zones and checks their order', () => {
+    const r = ok(buildEntryPayload(
+      {
+        trip_id: 'trip-1', title: 'Train to Porto', type: 'Getting around',
+        transport: { mode: 'train', departure_date: '2030-05-03', departure_time: '08:00', departure_time_zone: 'Europe/Lisbon', arrival_date: '2030-05-03', arrival_time: '11:00', arrival_time_zone: 'Europe/Lisbon' },
+      },
+      ctx, undefined, NOW,
+    ));
+    expect(r.payload.transport).toMatchObject({ transport_mode: 'train', departure_at: '2030-05-03T07:00:00.000Z', arrival_at: '2030-05-03T10:00:00.000Z' });
+    expect(fail(buildEntryPayload(
+      { trip_id: 'trip-1', title: 'Flight', type: 'Getting around', transport: { mode: 'flight', departure_date: '2030-05-03', departure_time: '10:00', departure_time_zone: 'Europe/Lisbon', arrival_date: '2030-05-03', arrival_time: '08:00', arrival_time_zone: 'Europe/Lisbon' } },
+      ctx,
+    ))).toMatch(/arrival is before departure/);
+  });
+
+  it('validates links, email and currency', () => {
+    const e = fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', website: 'example.com', email: 'nope', booking: { currency: 'euro' } }, ctx));
+    expect(e).toMatch(/website: enter a full link/);
+    expect(e).toMatch(/email/);
+    expect(e).toMatch(/currency/);
+  });
+});
+
+describe('update_entry payloads', () => {
+  const existing: EntryRow = {
+    id: 'e1', trip_id: 'trip-1', title: 'Dinner', description: null, type: 'Restaurants', stage: 'planned',
+    booking_status: 'to_book', place_id: 'pl-lis', day_id: 'd2',
+    start_at: '2030-05-02T18:00:00.000Z', end_at: null, start_time_zone: 'Europe/Lisbon', end_time_zone: null,
+    address: 'Rua 1', local_address: null, local_name: null, phone: null, website: 'https://example.invalid/menu', email: null,
+    reserve_url: null, notes: 'owner note', source: null, source_url: null, checked_at: '2030-03-01T00:00:00.000Z',
+    pin_status: 'missing', latitude: null, longitude: null, ai_fields: { address: '2030-03-01T00:00:00.000Z' },
+    parent_entry_id: null, custom_metadata: {}, archived_at: null, stay: null, transport: null, booking: null,
+  };
+
+  it('changes only the time, keeps the date, zone and every other field, and marks the change', () => {
+    const r = ok(buildEntryPayload({ start_time: '20:30' }, ctx, existing, NOW));
+    expect(r.payload).toMatchObject({
+      id: 'e1', trip_id: 'trip-1', title: 'Dinner', stage: 'planned', notes: 'owner note', website: 'https://example.invalid/menu',
+      start_at: '2030-05-02T19:30:00.000Z', start_time_zone: 'Europe/Lisbon',
+    });
+    expect(r.payload.ai_fields).toEqual({ address: '2030-03-01T00:00:00.000Z', start_time: NOW.toISOString() });
+    expect(r.payload.checked_at).toBeNull();
+    expect('stay' in r.payload).toBe(false); // sub-objects untouched
+  });
+
+  it('clears a field when given null', () => {
+    expect(ok(buildEntryPayload({ notes: null }, ctx, existing, NOW)).payload.notes).toBeNull();
+  });
+});
+
+describe('add_trip payloads', () => {
+  it('uses exact dates and the defaults from the owner\'s latest trip', () => {
+    const r = buildTripPayload({ name: 'Spring test', start_date: '2031-04-01', end_date: '2031-04-10' }, { home_time_zone: 'America/Toronto', home_currency: 'CAD', default_time_format: '24h' });
+    expect(r.ok && r.payload).toMatchObject({ exact_start_date: '2031-04-01', home_time_zone: 'America/Toronto', home_currency: 'CAD' });
+  });
+  it('accepts an approximate month, and asks for a home zone when there is no earlier trip', () => {
+    const m = buildTripPayload({ name: 'Later', month: '2031-09', home_time_zone: 'Europe/Lisbon', home_currency: 'eur' }, null);
+    expect(m.ok && m.payload).toMatchObject({ approximate_timing: { mode: 'month', month: '2031-09' }, home_currency: 'EUR' });
+    const z = buildTripPayload({ name: 'Later' }, null);
+    expect(!z.ok && z.errors.join(' ')).toMatch(/home_time_zone/);
+  });
+});
+
+describe('results', () => {
+  it('uses the exact archive confirmation wording', () => {
+    expect(archiveConfirmationText('Hotel Ribeira')).toBe('Archive Hotel Ribeira? This does not cancel or change anything with the provider.');
+  });
+  it('reports times in local wall time and the app\'s own night counts', () => {
+    const e = summarizeEntry(
+      { ...({} as EntryRow), id: 'e1', trip_id: 'trip-1', title: 'Dinner', type: 'Restaurants', stage: 'planned', booking_status: 'to_book', day_id: 'd2', place_id: 'pl-lis', start_at: '2030-05-02T18:00:00.000Z', start_time_zone: 'Europe/Lisbon', end_at: null, end_time_zone: null, ai_fields: { title: 'x' }, parent_entry_id: null, archived_at: null, created_via: 'claude' },
+      ctx, 'https://example.invalid/app/',
+    );
+    expect(e).toMatchObject({ day: '2030-05-02', place: 'Lisbon', starts: '2030-05-02 19:00 (Europe/Lisbon)', added_from_claude: true, to_check: ['title'], link: 'https://example.invalid/app/trip/trip-1' });
+    const t = summarizeTrip(ctx, { to_book_count: 2, missing_nights: 1, entry_count: 5 }, 'https://example.invalid/app/');
+    expect(t.nights_without_a_stay).toEqual(['2030-05-03']);
+    expect(t.timing).toBe('2030-05-01 to 2030-05-04');
+  });
+});

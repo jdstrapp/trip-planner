@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { useProfile, useUpdateProfile } from '@/data/hooks';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
+import { ConnectedApps } from './ConnectedApps';
 import { Button, MenuChip } from './ui';
 
 /** Top bar: brand or trip title on the left, time format and sign-out on the right. */
@@ -34,6 +35,7 @@ export function AppBar({ left }: { left?: ReactNode }) {
             onChange={(v) => update.mutate({ id: profile.data!.id, patch: { time_format: v } })}
           />
         ) : null}
+        <ConnectedApps />
         <Button
           label="Sign out"
           variant="secondary"

@@ -116,7 +116,7 @@ describe('entry draft -> payload', () => {
 describe('entry -> draft round trip', () => {
   const entry: Entry = {
     id: 'e1', trip_id: 't1', title: 'Dinner', description: null, type: 'Restaurants', stage: 'planned',
-    booking_status: 'to_book', place_id: null, day_id: 'day-2',
+    booking_status: 'to_book', place_id: null, day_id: 'day-2', created_via: 'app',
     start_at: '2030-05-02T18:30:00.000Z', end_at: '2030-05-02T20:00:00.000Z',
     start_time_zone: 'Europe/Lisbon', end_time_zone: 'Europe/Lisbon',
     address: null, local_address: null, local_name: null, phone: null, website: null, email: null,

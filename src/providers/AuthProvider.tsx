@@ -41,8 +41,9 @@ export function AuthProvider({ children, onSignedOut }: { children: ReactNode; o
       loading,
       session,
       signOut: async () => {
-        // scope 'global' revokes the refresh token on the server, not just this browser.
-        await supabase.auth.signOut({ scope: 'global' });
+        // scope 'local' revokes this browser's session on the server. It deliberately leaves the
+        // Claude connector's separate session connected (disconnect that from the menu instead).
+        await supabase.auth.signOut({ scope: 'local' });
         onSignedOut?.();
         setSession(null);
       },
