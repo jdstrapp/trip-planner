@@ -6,7 +6,7 @@ import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
 import { Button, MenuChip, Notice } from '@/components/ui';
 import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
-import type { EntryPayload } from '@/data/models';
+import type { Entry, EntryPayload } from '@/data/models';
 import type { QuickFix } from '@/domain/alerts';
 import { formatDate, todayIn } from '@/domain/dates';
 import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
@@ -24,6 +24,9 @@ import { Overview } from '@/features/plan/Overview';
 import { PlacePage, type PlaceTab } from '@/features/plan/PlacePage';
 import { SearchDialog } from '@/features/plan/SearchDialog';
 import { Toast, type PlanProps } from '@/features/plan/shared';
+import { CalendarView } from '@/features/calendar/CalendarView';
+import { movePayloads, type Move } from '@/features/calendar/moves';
+import type { CalView } from '@/features/calendar/parts';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TripEditor } from '@/features/trips/TripEditor';
 import { setLastTrip } from '@/lib/lastTrip';
@@ -61,6 +64,10 @@ export default function TripScreen() {
   const [tab, setTab] = useState<Tab>('plan');
   const [placeTab, setPlaceTab] = useState<PlaceTab>('plan');
   const [listFilters, setListFilters] = useState<Filters>(() => defaultFilters('list'));
+  const [calFilters, setCalFilters] = useState<Filters>(() => defaultFilters('calendar'));
+  const [calView, setCalView] = useState<CalView>('week');
+  const [calDate, setCalDate] = useState<string | null>(null);
+  const [addAt, setAddAt] = useState<{ date: string; time: string } | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [newEntry, setNewEntry] = useState<EntryDraft | null>(null);
@@ -158,10 +165,58 @@ export default function TripScreen() {
     setSelected(eid);
   };
 
+  // Scope drives the calendar: a day opens its Day view; a place focuses Week/Month on its dates.
   const changeScope = (s: Scope) => {
     setScope(s);
     if (s.kind !== 'place') setPlaceTab('plan');
+    if (s.kind === 'day') {
+      const d = days.find((x) => x.id === s.id);
+      if (d) {
+        setCalView('day');
+        setCalDate(d.date);
+      }
+    } else if (s.kind === 'place') {
+      const pl = places.find((x) => x.id === s.id);
+      if (pl) setCalDate(pl.first_day);
+      if (calView === 'day') setCalView('week');
+    }
   };
+
+  // In the Day view with a day selected, the calendar follows the selected day (and the arrow keys).
+  const effectiveCalDate =
+    calView === 'day' && scopeDay ? scopeDay.date : calDate ?? (days.length ? (today >= days[0].date && today <= days[days.length - 1].date ? today : days[0].date) : today);
+
+  async function saveWithUndo(r: { apply: EntryPayload; undo: EntryPayload } | { error: string }, done: string) {
+    if ('error' in r) {
+      setToast({ message: r.error });
+      return;
+    }
+    try {
+      await save.mutateAsync(r.apply);
+      setToast({ message: done, undo: r.undo });
+    } catch (e) {
+      setToast({ message: e instanceof Error ? e.message : 'The change could not be saved.' });
+    }
+  }
+
+  function moveEntry(e: Entry, m: Move) {
+    const text =
+      m.kind === 'time'
+        ? `${e.title} moved to ${formatTime(`${String(Math.floor(m.startMin / 60)).padStart(2, '0')}:${String(m.startMin % 60).padStart(2, '0')}`, format)}`
+        : m.kind === 'resize'
+          ? `${e.title} now ends ${formatTime(`${String(Math.floor(m.endMin / 60)).padStart(2, '0')}:${String(m.endMin % 60).padStart(2, '0')}`, format)}`
+          : `${e.title} moved to ${formatDate(m.date, { weekday: true })}`;
+    void saveWithUndo(movePayloads(e, m, ctx), text);
+  }
+
+  function openCalDay(date: string) {
+    const d = days.find((x) => x.date === date);
+    if (d) changeScope({ kind: 'day', id: d.id });
+    else {
+      setCalView('day');
+      setCalDate(date);
+    }
+  }
 
   function startAdd(s: AddStart) {
     setAdding(null);
@@ -169,10 +224,12 @@ export default function TripScreen() {
     const init: Partial<EntryDraft> = {
       title: s.title,
       type: s.type,
-      stage: scope.kind === 'day' ? 'planned' : 'idea',
+      stage: scope.kind === 'day' || addAt ? 'planned' : 'idea',
       place_id: scopePlace?.id ?? null,
-      date: scopeDay?.date ?? '',
+      date: addAt?.date ?? scopeDay?.date ?? '',
+      start_time: addAt?.time ?? '',
     };
+    setAddAt(null);
     if (s.via === 'link') {
       Object.assign(init, { website: s.url, source_url: s.url, source: 'Pasted link', ai_fields: markAiFilled({}, ['title']) });
     }
@@ -183,18 +240,8 @@ export default function TripScreen() {
     setNewEntry(draft);
   }
 
-  async function applyFix(fix: QuickFix) {
-    const r = fixPayloads(fix, ctx);
-    if ('error' in r) {
-      setToast({ message: r.error });
-      return;
-    }
-    try {
-      await save.mutateAsync(r.apply);
-      setToast({ message: fixDoneText(fix, (x) => formatTime(x, format), (d) => formatDate(d, { weekday: true })), undo: r.undo });
-    } catch (e) {
-      setToast({ message: e instanceof Error ? e.message : 'The fix could not be saved.' });
-    }
+  function applyFix(fix: QuickFix) {
+    void saveWithUndo(fixPayloads(fix, ctx), fixDoneText(fix, (x) => formatTime(x, format), (d) => formatDate(d, { weekday: true })));
   }
 
   async function undo() {
@@ -268,12 +315,45 @@ export default function TripScreen() {
   let body: React.ReactNode;
   if (tab === 'calendar') {
     body = (
-      <View style={{ gap: space.md }}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Calendar
-        </Text>
-        <Notice tone="info">The calendar (Agenda, Day, Week and Month) is coming in the next update. Use Plan or List for now.</Notice>
-      </View>
+      <CalendarView
+        trip={t}
+        days={days}
+        places={places}
+        entries={all}
+        format={format}
+        today={today}
+        filters={calFilters}
+        onFilters={setCalFilters}
+        view={calView}
+        onView={(v) => {
+          setCalView(v);
+          if (v === 'day' && scopeDay) setCalDate(scopeDay.date);
+        }}
+        date={effectiveCalDate}
+        onDate={(d) => {
+          if (calView === 'day' && scope.kind === 'day') {
+            const td = days.find((x) => x.date === d);
+            if (td) {
+              changeScope({ kind: 'day', id: td.id });
+              return;
+            }
+            changeScope({ kind: 'trip' });
+          }
+          setCalDate(d);
+        }}
+        selectedId={selected}
+        onSelect={select}
+        onOpenDay={openCalDay}
+        onMove={moveEntry}
+        onAddAt={(date, time) => {
+          setAddAt({ date, time });
+          setAdding({ tab: 'manual' });
+        }}
+        scopePlace={scope.kind === 'place' ? scopePlace : undefined}
+        scopeDay={scopeDay}
+        onClearScope={() => changeScope({ kind: 'trip' })}
+        onEditTrip={() => setEditingTrip(true)}
+      />
     );
   } else if (tab === 'list') {
     body = <ListView {...planProps} place={scope.kind === 'place' ? scopePlace : undefined} day={scopeDay} filters={listFilters} onFilters={setListFilters} quickAdd={quickAdd} />;

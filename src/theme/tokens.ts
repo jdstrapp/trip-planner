@@ -30,6 +30,20 @@ export const stageColors = {
   archived: '#d3d2ce',
 } as const;
 
+/** Calendar item and band colours (prototype legend: Planned, Booked, Stay, To book, Missing, Day, Night). */
+export const calColors = {
+  plain: { bg: '#ffffff', border: '#e9e9e7', ink: '#37352f' },
+  booked: { bg: '#e6eef5', border: '#c9d8e6', ink: '#24425e' },
+  stay: { bg: '#edf3ec', border: '#cfe1cc', ink: '#2b6b3f' },
+  to_book: { bg: '#fbecdd', border: '#f0c896', ink: '#9a4f0b' },
+  missing: { bg: '#fdebec', border: '#b42318', ink: '#b42318' },
+  deadline: { bg: '#fbecdd', border: '#f0c896', ink: '#9a4f0b' },
+  sun: '#fffaf0',
+  moon: '#eef0f8',
+  moonInk: '#4a4f7a',
+  today: '#f1f1ef',
+} as const;
+
 export const font = {
   family:
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif',

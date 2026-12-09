@@ -183,6 +183,8 @@ export type DeadlineItem = {
   entry: Entry;
   date: string;
   time: string | null;
+  /** Zone of the time, for display (cancellation deadlines). */
+  zone: string | null;
   what: string;
   amount: number | null;
   currency: string | null;
@@ -211,19 +213,19 @@ export function deadlines(entries: Entry[], today: string, defaultZone: string):
       for (const d of e.deadlines) {
         const l = utcToLocal(d.deadline_at, d.deadline_time_zone);
         const n = near(l.date);
-        out.push({ kind: 'cancel', entry: e, date: l.date, time: l.time, what: d.description || 'Free cancellation ends', amount: null, currency: null, status: n < 0 ? 'passed' : n <= SOON_DAYS ? 'soon' : 'upcoming' });
+        out.push({ kind: 'cancel', entry: e, date: l.date, time: l.time, zone: d.deadline_time_zone, what: d.description || 'Free cancellation ends', amount: null, currency: null, status: n < 0 ? 'passed' : n <= SOON_DAYS ? 'soon' : 'upcoming' });
       }
       for (const p of e.payments) {
         if (!p.due_at) continue;
         const date = utcToLocal(p.due_at, p.due_time_zone ?? defaultZone).date;
         const n = near(date);
-        out.push({ kind: 'pay', entry: e, date, time: null, what: p.label || 'Payment', amount: p.amount, currency: p.currency, status: p.paid_at ? 'paid' : n < 0 ? 'overdue' : n <= SOON_DAYS ? 'due' : 'upcoming' });
+        out.push({ kind: 'pay', entry: e, date, time: null, zone: null, what: p.label || 'Payment', amount: p.amount, currency: p.currency, status: p.paid_at ? 'paid' : n < 0 ? 'overdue' : n <= SOON_DAYS ? 'due' : 'upcoming' });
       }
     }
     if (e.booking_status === 'to_book' && e.booking?.book_by) {
       const date = e.booking.book_by.slice(0, 10);
       const n = near(date);
-      out.push({ kind: 'book_by', entry: e, date, time: null, what: 'Book by', amount: null, currency: null, status: n < 0 ? 'passed' : n <= SOON_DAYS ? 'soon' : 'upcoming' });
+      out.push({ kind: 'book_by', entry: e, date, time: null, zone: null, what: 'Book by', amount: null, currency: null, status: n < 0 ? 'passed' : n <= SOON_DAYS ? 'soon' : 'upcoming' });
     }
   }
   return out.sort((a, b) => `${a.date}${a.time ?? ''}`.localeCompare(`${b.date}${b.time ?? ''}`) || a.entry.title.localeCompare(b.entry.title));
