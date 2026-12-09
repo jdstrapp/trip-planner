@@ -24,6 +24,28 @@ export type Place = {
   sort_order: number;
 };
 
+/** Owner-entered guide for a derived place, keyed by place_key so it survives re-derivation. */
+export type PlaceGuide = {
+  trip_id: string;
+  place_key: string;
+  weather_clothing: string | null;
+  airport_arrival: string | null;
+  airport_departure: string | null;
+  currency_code: string | null;
+  currency_exchange: string | null;
+  scams: string | null;
+  time_zone: string | null;
+  language: string | null;
+  ride_apps: string[];
+  phrases: { phrase: string; meaning?: string }[];
+  visa_border_rules: string | null;
+  health_advisories: string | null;
+  official_links: string[];
+  ai_fields: AiFields;
+};
+
+export type PlaceGuidePatch = Partial<Omit<PlaceGuide, 'trip_id' | 'place_key'>>;
+
 export type TripDay = {
   id: string;
   trip_id: string;

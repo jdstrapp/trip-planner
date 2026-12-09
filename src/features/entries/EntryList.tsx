@@ -15,6 +15,8 @@ export function EntryRow({
   format,
   dayDate,
   hideIdeaBadge,
+  whenLabel,
+  warn,
 }: {
   entry: Entry;
   selected: boolean;
@@ -22,10 +24,14 @@ export function EntryRow({
   format: TimeFormat;
   dayDate?: string;
   hideIdeaBadge?: boolean;
+  /** Replaces the usual date/time text, e.g. "Check-in 15:00" on a day page. */
+  whenLabel?: string;
+  /** Red line under the row, e.g. "Overlaps Lunch". */
+  warn?: string;
 }) {
   const booking = bookingBadge(entry);
   const stage = displayStage(entry);
-  const when = whenText(entry, format, dayDate);
+  const when = whenLabel ?? whenText(entry, format, dayDate);
   return (
     <Pressable
       accessibilityRole="button"
@@ -44,6 +50,7 @@ export function EntryRow({
         <Text style={styles.sub} numberOfLines={1}>
           {[entry.type, when].filter(Boolean).join(' · ')}
         </Text>
+        {warn ? <Text style={styles.warn}>{warn}</Text> : null}
       </View>
       <View style={styles.badges}>
         {stage === 'idea' && hideIdeaBadge ? null : (
@@ -117,6 +124,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: font.family, fontSize: 15, fontWeight: '600', color: colors.ink, flexShrink: 1 },
   archived: { color: colors.mute, textDecorationLine: 'line-through' },
   sub: { fontFamily: font.family, fontSize: 13, color: colors.mute },
+  warn: { fontFamily: font.family, fontSize: 12, fontWeight: '600', color: colors.red },
   badges: { flexDirection: 'row', gap: 6, flexShrink: 0 },
   groupHead: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
   count: { color: colors.mute, fontWeight: '400' },

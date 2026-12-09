@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { EntryPayload, Profile, TripPayload } from './models';
+import type { EntryPayload, PlaceGuidePatch, Profile, TripPayload } from './models';
 import * as repo from './repository';
 
 export const keys = {
@@ -8,6 +8,7 @@ export const keys = {
   trips: ['trips'] as const,
   trip: (id: string) => ['trip', id] as const,
   entries: (tripId: string) => ['entries', tripId] as const,
+  guides: (tripId: string) => ['guides', tripId] as const,
 };
 
 export function useProfile() {
@@ -79,6 +80,18 @@ export function useSetEntryArchived(tripId: string) {
   return useMutation({
     mutationFn: ({ id, archived }: { id: string; archived: boolean }) => repo.setEntryArchived(id, archived),
     onSuccess: () => invalidate(tripId),
+  });
+}
+
+export function usePlaceGuides(tripId: string) {
+  return useQuery({ queryKey: keys.guides(tripId), queryFn: () => repo.fetchPlaceGuides(tripId), enabled: !!tripId });
+}
+
+export function useSavePlaceGuide(tripId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ placeKey, patch }: { placeKey: string; patch: PlaceGuidePatch }) => repo.savePlaceGuide(tripId, placeKey, patch),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.guides(tripId) }),
   });
 }
 

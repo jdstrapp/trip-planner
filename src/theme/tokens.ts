@@ -21,6 +21,15 @@ export const colors = {
   note: '#fbf3db',
 } as const;
 
+/** Stage colours (02-information-architecture §7): Planned teal/green, Idea grey, Shortlisted indigo. */
+export const stageColors = {
+  idea: '#9b9a97',
+  shortlisted: '#5b5fc7',
+  planned: '#2a6a70',
+  done: '#2b6b3f',
+  archived: '#d3d2ce',
+} as const;
+
 export const font = {
   family:
     '-apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif',

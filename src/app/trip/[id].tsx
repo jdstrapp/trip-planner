@@ -1,27 +1,51 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { AppBar } from '@/components/AppBar';
-import { Button, MenuChip, Notice, ToggleChip, text } from '@/components/ui';
-import { useEntries, useTimeFormat, useTrip } from '@/data/hooks';
-import { formatDate, formatDateRange, todayIn } from '@/domain/dates';
+import { Splitter } from '@/components/Splitter';
+import { Button, MenuChip, Notice } from '@/components/ui';
+import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
+import type { EntryPayload } from '@/data/models';
+import type { QuickFix } from '@/domain/alerts';
+import { formatDate, todayIn } from '@/domain/dates';
+import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
 import { markAiFilled } from '@/domain/review';
-import { lengthAndCountdown, timingLabel } from '@/domain/trips';
-import { deviceTimeZone } from '@/domain/time';
+import type { SearchResult } from '@/domain/search';
+import { deviceTimeZone, formatTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
 import { newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { EntryDetails } from '@/features/entries/EntryDetails';
-import { GroupedEntryList } from '@/features/entries/EntryList';
-import { entrySortKey } from '@/features/entries/present';
 import { QuickAdd, type QuickAddScope } from '@/features/entries/QuickAdd';
+import { DayPage } from '@/features/plan/DayPage';
+import { fixDoneText, fixPayloads } from '@/features/plan/fixes';
+import { ListView } from '@/features/plan/ListView';
+import { Overview } from '@/features/plan/Overview';
+import { PlacePage, type PlaceTab } from '@/features/plan/PlacePage';
+import { SearchDialog } from '@/features/plan/SearchDialog';
+import { Toast, type PlanProps } from '@/features/plan/shared';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TripEditor } from '@/features/trips/TripEditor';
 import { setLastTrip } from '@/lib/lastTrip';
+import { clampPane, readPanes, writePanes, type Panes } from '@/lib/panes';
 import { colors, font, space } from '@/theme/tokens';
 
 const WIDE = 1180;
 const MEDIUM = 760;
+
+type Tab = 'plan' | 'list' | 'calendar';
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'plan', label: 'Plan' },
+  { value: 'list', label: 'List' },
+  { value: 'calendar', label: 'Calendar' },
+];
+
+/** True while the owner is typing, so single-key shortcuts do not fire. */
+function typingInField(): boolean {
+  if (typeof document === 'undefined') return false;
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable);
+}
 
 export default function TripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -29,35 +53,35 @@ export default function TripScreen() {
   const { width } = useWindowDimensions();
   const trip = useTrip(id);
   const entries = useEntries(id);
+  const guides = usePlaceGuides(id);
   const format = useTimeFormat();
+  const save = useSaveEntry();
 
   const [chosenScope, setScope] = useState<Scope>({ kind: 'trip' });
+  const [tab, setTab] = useState<Tab>('plan');
+  const [placeTab, setPlaceTab] = useState<PlaceTab>('plan');
+  const [listFilters, setListFilters] = useState<Filters>(() => defaultFilters('list'));
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [newEntry, setNewEntry] = useState<EntryDraft | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
   const [adding, setAdding] = useState<{ tab?: 'link' | 'manual'; url?: string; title?: string; type?: string } | null>(null);
   const [editingTrip, setEditingTrip] = useState(false);
+  const [searching, setSearching] = useState(false);
+  const [toast, setToast] = useState<{ message: string; undo?: EntryPayload } | null>(null);
+  const [panes, setPanes] = useState<Panes>(() => readPanes());
 
   useEffect(() => {
     if (id) setLastTrip(id);
   }, [id]);
 
-  // Escape closes the details panel (web).
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape') {
-        setSelected(null);
-        setNewEntry(null);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    writePanes(panes);
+  }, [panes]);
 
   const t = trip.data?.trip;
   const places = useMemo(() => trip.data?.places ?? [], [trip.data]);
   const days = useMemo(() => trip.data?.days ?? [], [trip.data]);
+  const all = useMemo(() => entries.data ?? [], [entries.data]);
   // Fall back to the whole trip if the chosen place or day no longer exists after a save.
   const scope = useMemo<Scope>(
     () =>
@@ -67,22 +91,43 @@ export default function TripScreen() {
         : chosenScope,
     [chosenScope, places, days],
   );
-  const dayDates = useMemo(() => new Map(days.map((d) => [d.id, d.date])), [days]);
-  const ctx: DraftContext | null = t
-    ? { days, tripStart: t.exact_start_date, tripEnd: t.exact_end_date, defaultZone: t.home_time_zone }
-    : null;
+  const scopeDay = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
+  const scopePlace =
+    scope.kind === 'place' ? places.find((p) => p.id === scope.id) : scopeDay?.place_id ? places.find((p) => p.id === scopeDay.place_id) : undefined;
+  const guideFor = (key?: string) => (key ? guides.data?.find((g) => g.place_key === key) : undefined);
+  // New timed entries use the place's own time zone when its guide has one.
+  const zone = guideFor(scopePlace?.place_key)?.time_zone || t?.home_time_zone || 'UTC';
 
-  const all = useMemo(() => entries.data ?? [], [entries.data]);
-  const shown = useMemo(() => {
-    let list = all.filter((e) => (showArchived ? true : !e.archived_at));
-    if (scope.kind === 'place') list = list.filter((e) => e.place_id === scope.id);
-    if (scope.kind === 'day') list = list.filter((e) => e.day_id === scope.id);
-    return [...list].sort((a, b) =>
-      entrySortKey(a, a.day_id ? dayDates.get(a.day_id) : undefined).localeCompare(
-        entrySortKey(b, b.day_id ? dayDates.get(b.day_id) : undefined),
-      ),
-    );
-  }, [all, showArchived, scope, dayDates]);
+  const closeDetails = useCallback(() => {
+    setSelected(null);
+    setNewEntry(null);
+  }, []);
+
+  // Keyboard: Ctrl/Cmd-K search, Escape closes the panel, left/right move between days.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKey = (ev: KeyboardEvent) => {
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault();
+        setSearching(true);
+        return;
+      }
+      if (searching || adding || editingTrip) return;
+      if (ev.key === 'Escape') closeDetails();
+      if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && scope.kind === 'day' && !typingInField() && !ev.altKey && !ev.metaKey && !ev.ctrlKey) {
+        const i = days.findIndex((d) => d.id === scope.id);
+        const next = days[i + (ev.key === 'ArrowLeft' ? -1 : 1)];
+        if (next) {
+          ev.preventDefault();
+          setScope({ kind: 'day', id: next.id });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [searching, adding, editingTrip, scope, days, closeDetails]);
+
+  const dismissToast = useCallback(() => setToast(null), []);
 
   if (trip.isPending || entries.isPending) {
     return (
@@ -91,7 +136,7 @@ export default function TripScreen() {
       </View>
     );
   }
-  if (trip.error || entries.error || !t || !ctx) {
+  if (trip.error || entries.error || !t) {
     return (
       <View style={styles.shell}>
         <AppBar />
@@ -103,22 +148,20 @@ export default function TripScreen() {
     );
   }
 
+  const ctx: DraftContext = { days, tripStart: t.exact_start_date, tripEnd: t.exact_end_date, defaultZone: t.home_time_zone };
+  const today = todayIn(deviceTimeZone());
   const selectedEntry = selected ? all.find((e) => e.id === selected) ?? null : null;
   const detailsOpen = !!selectedEntry || !!newEntry;
-  const closeDetails = () => {
-    setSelected(null);
+
+  const select = (eid: string) => {
     setNewEntry(null);
+    setSelected(eid);
   };
 
-  const scopeDay = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
-  const scopePlace =
-    scope.kind === 'place' ? places.find((p) => p.id === scope.id) : scopeDay?.place_id ? places.find((p) => p.id === scopeDay.place_id) : undefined;
-  const quickScope: QuickAddScope =
-    scope.kind === 'day' && scopeDay
-      ? { kind: 'day', dayId: scopeDay.id, date: scopeDay.date, placeId: scopeDay.place_id }
-      : scope.kind === 'place'
-        ? { kind: 'place', placeId: scope.id }
-        : { kind: 'trip' };
+  const changeScope = (s: Scope) => {
+    setScope(s);
+    if (s.kind !== 'place') setPlaceTab('plan');
+  };
 
   function startAdd(s: AddStart) {
     setAdding(null);
@@ -127,144 +170,210 @@ export default function TripScreen() {
       title: s.title,
       type: s.type,
       stage: scope.kind === 'day' ? 'planned' : 'idea',
-      place_id: scope.kind === 'place' ? scope.id : null,
+      place_id: scopePlace?.id ?? null,
       date: scopeDay?.date ?? '',
     };
     if (s.via === 'link') {
-      Object.assign(init, {
-        website: s.url,
-        source_url: s.url,
-        source: 'Pasted link',
-        ai_fields: markAiFilled({}, ['title']),
-      });
+      Object.assign(init, { website: s.url, source_url: s.url, source: 'Pasted link', ai_fields: markAiFilled({}, ['title']) });
     }
-    const draft = newDraft(t!.id, t!.home_time_zone, init);
+    const draft = newDraft(t!.id, zone, init);
     if (draft.stay && scopeDay) draft.stay.check_in_day = scopeDay.date;
     if (draft.stay && scopePlace) draft.stay.place_name = scopePlace.name;
     if (draft.transport && scopeDay) draft.transport.dep_date = scopeDay.date;
     setNewEntry(draft);
   }
 
+  async function applyFix(fix: QuickFix) {
+    const r = fixPayloads(fix, ctx);
+    if ('error' in r) {
+      setToast({ message: r.error });
+      return;
+    }
+    try {
+      await save.mutateAsync(r.apply);
+      setToast({ message: fixDoneText(fix, (x) => formatTime(x, format), (d) => formatDate(d, { weekday: true })), undo: r.undo });
+    } catch (e) {
+      setToast({ message: e instanceof Error ? e.message : 'The fix could not be saved.' });
+    }
+  }
+
+  async function undo() {
+    const u = toast?.undo;
+    if (!u) return;
+    try {
+      await save.mutateAsync(u);
+      setToast({ message: 'Undone' });
+    } catch (e) {
+      setToast({ message: e instanceof Error ? e.message : 'Undo failed.' });
+    }
+  }
+
+  function openResult(r: SearchResult) {
+    if (r.kind === 'place') {
+      changeScope({ kind: 'place', id: r.id });
+      if (tab === 'calendar') setTab('plan');
+    } else if (r.kind === 'day') {
+      changeScope({ kind: 'day', id: r.id });
+      if (tab === 'calendar') setTab('plan');
+    } else {
+      const e = all.find((x) => x.id === r.id);
+      if (e?.day_id && days.some((d) => d.id === e.day_id)) changeScope({ kind: 'day', id: e.day_id });
+      else if (e?.place_id && places.some((p) => p.id === e.place_id)) changeScope({ kind: 'place', id: e.place_id });
+      else changeScope({ kind: 'trip' });
+      if (e && !e.archived_at && e.stage !== 'planned' && e.stage !== 'done' && tab === 'plan' && !e.place_id) setTab('list');
+      if (e?.archived_at) {
+        setTab('list');
+        setListFilters((f) => (f.stages.includes('archived') ? f : { ...f, stages: [...f.stages, 'archived'] }));
+      }
+      select(r.id);
+    }
+  }
+
+  const quickScope: QuickAddScope =
+    scope.kind === 'day' && scopeDay
+      ? { kind: 'day', dayId: scopeDay.id, date: scopeDay.date, placeId: scopeDay.place_id }
+      : scope.kind === 'place'
+        ? { kind: 'place', placeId: scope.id }
+        : { kind: 'trip' };
+  const quickAdd = (
+    <QuickAdd
+      tripId={t.id}
+      zone={zone}
+      scope={quickScope}
+      onCreated={select}
+      onLink={(url) => setAdding({ tab: 'link', url })}
+      onNeedsDetails={(title, type) => startAdd({ via: 'manual', title, type })}
+    />
+  );
+
+  const planProps: PlanProps = {
+    trip: t,
+    places,
+    days,
+    entries: all,
+    format,
+    today,
+    selectedId: selected,
+    onSelect: select,
+    onScope: changeScope,
+    closed,
+    onToggle: (key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow })),
+    onFix: applyFix,
+    onAdd: () => setAdding({}),
+  };
+
   const wide = width >= WIDE;
   const medium = width >= MEDIUM;
-  const countdown = lengthAndCountdown(t, todayIn(deviceTimeZone()));
 
-  const heading =
-    scope.kind === 'day' && scopeDay ? (
-      <>
+  let body: React.ReactNode;
+  if (tab === 'calendar') {
+    body = (
+      <View style={{ gap: space.md }}>
         <Text accessibilityRole="header" style={styles.title}>
-          {formatDate(scopeDay.date, { weekday: true, year: true })}
+          Calendar
         </Text>
-        <Text style={text.mute}>
-          Day {days.indexOf(scopeDay) + 1} of {days.length}
-          {scopePlace ? ` · ${scopePlace.name}` : ''}
-        </Text>
-        {scopeDay.night_covered === false ? <Notice tone="warn">No accommodation tonight.</Notice> : null}
-      </>
-    ) : scope.kind === 'place' && scopePlace ? (
+        <Notice tone="info">The calendar (Agenda, Day, Week and Month) is coming in the next update. Use Plan or List for now.</Notice>
+      </View>
+    );
+  } else if (tab === 'list') {
+    body = <ListView {...planProps} place={scope.kind === 'place' ? scopePlace : undefined} day={scopeDay} filters={listFilters} onFilters={setListFilters} quickAdd={quickAdd} />;
+  } else if (scopeDay) {
+    body = <DayPage {...planProps} day={scopeDay} quickAdd={quickAdd} />;
+  } else if (scope.kind === 'place' && scopePlace) {
+    body = (
+      <PlacePage
+        {...planProps}
+        place={scopePlace}
+        tab={placeTab}
+        onTab={setPlaceTab}
+        guide={guideFor(scopePlace.place_key)}
+        guidePending={guides.isPending}
+        quickAdd={quickAdd}
+      />
+    );
+  } else {
+    body = (
       <>
-        <Text accessibilityRole="header" style={styles.title}>
-          {scopePlace.name}
-        </Text>
-        <Text style={text.mute}>
-          {formatDateRange(scopePlace.first_day, scopePlace.last_day)} · {scopePlace.night_count}{' '}
-          {scopePlace.night_count === 1 ? 'night' : 'nights'}
-          {scopePlace.country ? ` · ${scopePlace.country}` : ''}
-        </Text>
-      </>
-    ) : (
-      <>
-        <Text accessibilityRole="header" style={styles.title}>
-          {t.name}
-        </Text>
-        <Text style={text.mute}>
-          {timingLabel(t)}
-          {countdown ? ` · ${countdown}` : ''}
-        </Text>
-        {days.some((d) => d.night_covered === false) ? (
-          <Notice tone="warn">
-            {days.filter((d) => d.night_covered === false).length} night(s) without a stay:{' '}
-            {days
-              .filter((d) => d.night_covered === false)
-              .slice(0, 6)
-              .map((d) => formatDate(d.date))
-              .join(', ')}
-          </Notice>
+        <Overview
+          {...planProps}
+          onEditTrip={() => setEditingTrip(true)}
+          onList={(alert: AlertFilter) => {
+            changeScope({ kind: 'trip' });
+            setListFilters({ ...defaultFilters('list'), alert });
+            setTab('list');
+          }}
+        />
+        {!all.length ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyText}>
+              No entries yet. Start with where you will stay: choose + Add, pick Stay, and enter the town and dates. Places and days build themselves from your stays.
+            </Text>
+          </View>
         ) : null}
+        <View style={styles.addBox}>{quickAdd}</View>
       </>
     );
+  }
+
+  const toolbar = (
+    <View style={styles.toolbar}>
+      <View accessibilityRole="tablist" style={styles.tabs}>
+        {TABS.map((x) => (
+          <Pressable
+            key={x.value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === x.value }}
+            onPress={() => setTab(x.value)}
+            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.tab, tab === x.value && styles.tabOn, hovered && tab !== x.value && { backgroundColor: colors.hover }]}
+          >
+            <Text style={[styles.tabText, tab === x.value && styles.tabTextOn]}>{x.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.toolRight}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Search"
+          accessibilityHint="Searches entries, places and days. Shortcut: Control or Command K"
+          onPress={() => setSearching(true)}
+          style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.search, hovered && { backgroundColor: colors.hover }]}
+        >
+          <Text style={styles.searchText}>Search</Text>
+          {medium && Platform.OS === 'web' ? <Text style={styles.kbd}>Ctrl K</Text> : null}
+        </Pressable>
+        <Button label="+ Add" compact onPress={() => setAdding({})} />
+      </View>
+    </View>
+  );
 
   const main = (
-    <ScrollView contentContainerStyle={styles.content}>
-      {!medium ? (
-        <View style={styles.compactNav}>
-          <Button label="← Trips" variant="link" compact onPress={() => router.replace('/trips')} />
-          <MenuChip
-            label="Show"
-            value={scope.kind === 'trip' ? 'trip' : `${scope.kind}:${scope.id}`}
-            options={[
-              { value: 'trip', label: 'Whole trip' },
-              ...places.map((p) => ({ value: `place:${p.id}`, label: p.name })),
-              ...days.map((d) => ({ value: `day:${d.id}`, label: formatDate(d.date, { weekday: true }) })),
-            ]}
-            onChange={(v) => {
-              if (v === 'trip') setScope({ kind: 'trip' });
-              else {
-                const [kind, sid] = v.split(':');
-                setScope({ kind: kind as 'place' | 'day', id: sid });
-              }
-            }}
-          />
-        </View>
-      ) : null}
-      <View style={styles.headRow}>
-        <View style={{ flex: 1, gap: space.xs }}>{heading}</View>
-        <View style={styles.headActions}>
-          {scope.kind === 'trip' ? <Button label="Edit trip" variant="secondary" compact onPress={() => setEditingTrip(true)} /> : null}
-          <Button label="+ Add" compact onPress={() => setAdding({})} />
-        </View>
-      </View>
-
-      <QuickAdd
-        tripId={t.id}
-        zone={t.home_time_zone}
-        scope={quickScope}
-        onCreated={(newId) => {
-          setNewEntry(null);
-          setSelected(newId);
-        }}
-        onLink={(url) => setAdding({ tab: 'link', url })}
-        onNeedsDetails={(title, type) => startAdd({ via: 'manual', title, type })}
-      />
-
-      <View style={styles.filters}>
-        <Text style={text.mute}>
-          {shown.length} {shown.length === 1 ? 'entry' : 'entries'}
-        </Text>
-        <ToggleChip label="Show archived" on={showArchived} onPress={() => setShowArchived((v) => !v)} />
-      </View>
-
-      {shown.length ? (
-        <GroupedEntryList
-          entries={shown}
-          selectedId={selected}
-          onSelect={(eid) => {
-            setNewEntry(null);
-            setSelected(eid);
-          }}
-          format={format}
-          dayDates={dayDates}
-        />
-      ) : (
-        <View style={styles.empty}>
-          <Text style={text.body}>
-            {all.length
-              ? 'Nothing here yet. Use the box above to add something.'
-              : 'No entries yet. Start with where you will stay: choose + Add, pick Stay, and enter the town and dates. Places and days build themselves from your stays.'}
-          </Text>
-        </View>
-      )}
-    </ScrollView>
+    <View style={{ flex: 1 }}>
+      {toolbar}
+      <ScrollView contentContainerStyle={styles.content}>
+        {!medium ? (
+          <View style={styles.compactNav}>
+            <Button label="← Trips" variant="link" compact onPress={() => router.replace('/trips')} />
+            <MenuChip
+              label="Show"
+              value={scope.kind === 'trip' ? 'trip' : `${scope.kind}:${scope.id}`}
+              options={[
+                { value: 'trip', label: 'Whole trip' },
+                ...places.map((p) => ({ value: `place:${p.id}`, label: p.name })),
+                ...days.map((d) => ({ value: `day:${d.id}`, label: formatDate(d.date, { weekday: true }) })),
+              ]}
+              onChange={(v) => {
+                if (v === 'trip') changeScope({ kind: 'trip' });
+                else {
+                  const [kind, sid] = v.split(':');
+                  changeScope({ kind: kind as 'place' | 'day', id: sid });
+                }
+              }}
+            />
+          </View>
+        ) : null}
+        {body}
+      </ScrollView>
+    </View>
   );
 
   const details = detailsOpen ? (
@@ -278,16 +387,12 @@ export default function TripScreen() {
       initialDraft={newEntry ?? undefined}
       allEntries={all}
       onClose={closeDetails}
-      onSaved={(savedId) => {
-        setNewEntry(null);
-        setSelected(savedId);
-      }}
-      onOpen={(oid) => {
-        setNewEntry(null);
-        setSelected(oid);
-      }}
+      onSaved={(savedId) => select(savedId)}
+      onOpen={select}
     />
   ) : null;
+
+  const setPane = (k: keyof Panes) => (v: number) => setPanes((p) => ({ ...p, [k]: clampPane(k, v) }));
 
   return (
     <View style={styles.shell}>
@@ -300,17 +405,25 @@ export default function TripScreen() {
       />
       <View style={styles.columns}>
         {medium ? (
-          <View style={styles.sideCol}>
-            <Sidebar trip={t} places={places} days={days} scope={scope} onScope={setScope} onBack={() => router.replace('/trips')} />
-          </View>
+          <>
+            <View style={{ width: panes.side }}>
+              <Sidebar trip={t} places={places} days={days} scope={scope} onScope={changeScope} onBack={() => router.replace('/trips')} />
+            </View>
+            {wide ? <Splitter label="Resize sidebar" value={panes.side} dir={1} onChange={setPane('side')} /> : null}
+          </>
         ) : null}
         <View style={styles.mainCol}>{main}</View>
-        {details && wide ? <View style={styles.detailsCol}>{details}</View> : null}
-        {details && !wide ? (
-          <View style={[styles.overlay, medium ? styles.overlayMedium : styles.overlayFull]}>{details}</View>
+        {details && wide ? (
+          <>
+            <Splitter label="Resize details panel" value={panes.details} dir={-1} onChange={setPane('details')} />
+            <View style={{ width: panes.details }}>{details}</View>
+          </>
         ) : null}
+        {details && !wide ? <View style={[styles.overlay, medium ? { width: panes.details, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
       </View>
 
+      <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
+      <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
       <AddDialog visible={adding !== null} onClose={() => setAdding(null)} onStart={startAdd} initial={adding ?? undefined} />
       <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
     </View>
@@ -322,17 +435,23 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   brand: { fontFamily: font.family, fontSize: 17, fontWeight: '700', color: colors.sideInk },
   columns: { flex: 1, flexDirection: 'row' },
-  sideCol: { width: 260 },
   mainCol: { flex: 1, minWidth: 0 },
-  detailsCol: { width: 460, borderLeftWidth: 1, borderLeftColor: colors.line },
   overlay: { position: 'absolute', top: 0, bottom: 0, right: 0, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 20 },
-  overlayMedium: { width: 460, borderLeftWidth: 1, borderLeftColor: colors.line },
   overlayFull: { left: 0 },
-  content: { padding: space.xl, gap: space.lg, maxWidth: 980, width: '100%', alignSelf: 'center' },
-  headRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, flexWrap: 'wrap' },
-  headActions: { flexDirection: 'row', gap: space.sm },
+  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: colors.line, flexWrap: 'wrap' },
+  tabs: { flexDirection: 'row', gap: 2 },
+  tab: { minHeight: 40, paddingHorizontal: space.md, justifyContent: 'center', borderRadius: 6 },
+  tabOn: { backgroundColor: colors.sel },
+  tabText: { fontFamily: font.family, fontSize: 15, fontWeight: '600', color: colors.mute },
+  tabTextOn: { color: colors.ink },
+  toolRight: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 36, paddingHorizontal: space.md, borderRadius: 8, borderWidth: 1, borderColor: colors.line, minWidth: 44 },
+  searchText: { fontFamily: font.family, fontSize: 14, color: colors.mute },
+  kbd: { fontFamily: font.mono, fontSize: 11, color: colors.mute, borderWidth: 1, borderColor: colors.line, borderRadius: 4, paddingHorizontal: 4 },
+  content: { padding: space.xl, gap: space.lg, maxWidth: 1040, width: '100%', alignSelf: 'center', paddingBottom: 96 },
   title: { fontFamily: font.family, fontSize: 26, fontWeight: '700', color: colors.ink },
-  filters: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   empty: { padding: space.xl, borderRadius: 10, borderWidth: 1, borderColor: colors.line, borderStyle: 'dashed' },
+  emptyText: { fontFamily: font.family, fontSize: 15, color: colors.ink, lineHeight: 21 },
+  addBox: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: space.md },
   compactNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

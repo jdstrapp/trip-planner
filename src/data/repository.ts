@@ -1,7 +1,18 @@
 // All reads and writes go through here. Writes use the database save functions so each
 // change and its derived places/days are committed in one transaction.
 import { supabase } from './supabase/client';
-import type { Entry, EntryPayload, Place, Profile, Trip, TripDay, TripPayload, TripWithPlaces } from './models';
+import type {
+  Entry,
+  EntryPayload,
+  Place,
+  PlaceGuide,
+  PlaceGuidePatch,
+  Profile,
+  Trip,
+  TripDay,
+  TripPayload,
+  TripWithPlaces,
+} from './models';
 
 /** Raised for any failed call, with a message safe to show the owner. */
 export class DataError extends Error {}
@@ -110,6 +121,22 @@ export async function saveEntry(payload: EntryPayload): Promise<string> {
 export async function setEntryArchived(id: string, archived: boolean): Promise<void> {
   const { error } = await supabase.rpc('set_entry_archived', { p_entry: id, p_archived: archived });
   if (error) fail(archived ? 'Archiving entry' : 'Restoring entry', error);
+}
+
+const GUIDE_COLUMNS =
+  'trip_id,place_key,weather_clothing,airport_arrival,airport_departure,currency_code,currency_exchange,scams,time_zone,language,ride_apps,phrases,visa_border_rules,health_advisories,official_links,ai_fields';
+
+export async function fetchPlaceGuides(tripId: string): Promise<PlaceGuide[]> {
+  const { data, error } = await supabase.from('place_guides').select(GUIDE_COLUMNS).eq('trip_id', tripId);
+  if (error) fail('Loading place guides', error);
+  return data as unknown as PlaceGuide[];
+}
+
+export async function savePlaceGuide(tripId: string, placeKey: string, patch: PlaceGuidePatch): Promise<void> {
+  const { error } = await supabase
+    .from('place_guides')
+    .upsert({ trip_id: tripId, place_key: placeKey, ...patch }, { onConflict: 'trip_id,place_key' });
+  if (error) fail('Saving guide', error);
 }
 
 export async function deleteEntry(id: string): Promise<void> {
