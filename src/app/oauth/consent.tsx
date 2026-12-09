@@ -100,7 +100,7 @@ export default function OAuthConsent() {
           <View style={styles.list}>
             <Text style={styles.item}>• See your trips and entries</Text>
             <Text style={styles.item}>• Add trips, and add or change entries (marked To check for you to review)</Text>
-            <Text style={styles.item}>• Archive or restore entries, archiving only after asking you in the chat</Text>
+            <Text style={styles.item}>• Archive or restore entries (archiving is reversible and never cancels anything with a provider)</Text>
             <Text style={styles.item}>• It cannot delete anything, publish trips, or book, cancel or pay with providers</Text>
           </View>
           <Text style={styles.mute}>

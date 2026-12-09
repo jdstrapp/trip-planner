@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  archiveConfirmationText,
+  archivedText,
   buildEntryPayload,
   buildTripPayload,
   summarizeEntry,
@@ -166,8 +166,10 @@ describe('add_trip payloads', () => {
 });
 
 describe('results', () => {
-  it('uses the exact archive confirmation wording', () => {
-    expect(archiveConfirmationText('Hotel Ribeira')).toBe('Archive Hotel Ribeira? This does not cancel or change anything with the provider.');
+  it('reports archiving as done, not as a question, with the provider note and how to undo', () => {
+    const msg = archivedText('Hotel Ribeira');
+    expect(msg).toBe('Done: "Hotel Ribeira" is archived. Nothing was cancelled or changed with the provider. To undo, ask me to restore it or restore it in the app.');
+    expect(msg).not.toContain('?');
   });
   it('reports times in local wall time and the app\'s own night counts', () => {
     const e = summarizeEntry(

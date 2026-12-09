@@ -16,8 +16,7 @@ import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@^
 import { z } from 'npm:zod@^4.3.6';
 
 import {
-  ARCHIVE_WARNING,
-  archiveConfirmationText,
+  archivedText,
   buildEntryPayload,
   buildTripPayload,
   normalizeName,
@@ -44,8 +43,9 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - Places, days, nights, missing nights and counts are calculated by the app. Report them exactly as returned; never calculate or override them.
 - Everything you add or change is marked "To check" in the app for the owner to review. Say so when you confirm a change.
 - New entries start as Idea unless the owner says otherwise. Marking an entry Booked moves an Idea or Shortlisted entry to Planned.
-- Archive only after the owner confirms in this chat. Show them: "Archive {title}? ${ARCHIVE_WARNING}" Then call archive_entry with confirmed: true.
-- Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise. There is no delete.`;
+- Archive directly when the owner asks; do not ask for confirmation first. Archive is reversible with restore_entry. Relay the result as it is returned.
+- There is no delete. If a delete is ever offered, delete only after the owner has clearly said yes in this chat to a question naming the entry and saying it cannot be undone.
+- Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
 
 const TYPES_HINT =
   'Entry type. Standard: Stay, Getting around, Restaurants, Tours and tickets, Activities, Sites, Museums and galleries, Nature and walks, Markets, Cafés and treats, Shopping, To buy or try. Other names create the owner\'s own type.';
@@ -382,23 +382,17 @@ function buildServer(db: Db) {
     'archive_entry',
     {
       title: 'Archive entry',
-      description: `Archive an entry (reversible with restore_entry). FIRST ask the owner in the chat: "Archive {title}? ${ARCHIVE_WARNING}" Only after they agree, call again with confirmed: true. Archiving a tour archives its included nights. It never cancels anything with a provider.`,
-      inputSchema: z.object({
-        entry_id: z.string().uuid(),
-        confirmed: z.boolean().describe('true only after the owner has said yes in this chat'),
-      }),
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      description: 'Archive an entry right away when the owner asks; no confirmation needed. Reversible with restore_entry. Archiving a tour archives its included nights. It never cancels or changes anything with a provider.',
+      inputSchema: z.object({ entry_id: z.string().uuid() }),
+      annotations: { ...writes, idempotentHint: true },
     },
-    ({ entry_id, confirmed }) =>
+    ({ entry_id }) =>
       run(async () => {
         const e = await loadEntry(db, entry_id);
-        if (e.archived_at) return text(`${e.title} is already archived.`);
-        if (confirmed !== true) {
-          return failure(`Not archived. Ask the owner first: "${archiveConfirmationText(e.title)}" If they agree, call archive_entry again with confirmed: true.`);
-        }
+        if (e.archived_at) return text(`"${e.title}" is already archived.`);
         const { error } = await db.rpc('set_entry_archived', { p_entry: entry_id, p_archived: true });
         if (error) dbError(error, 'Archiving');
-        return text(`Archived ${e.title}. ${ARCHIVE_WARNING} It can be restored with restore_entry or in the app.`);
+        return text(archivedText(e.title));
       }),
   );
 

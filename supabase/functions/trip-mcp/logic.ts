@@ -641,10 +641,12 @@ export function buildTripPayload(
 // Results (plain JSON for Claude; times shown in local wall time with their zone)
 // ---------------------------------------------------------------------------------------------
 
-export const ARCHIVE_WARNING = 'This does not cancel or change anything with the provider.';
+export const PROVIDER_NOTE = 'Nothing was cancelled or changed with the provider.';
 
-export function archiveConfirmationText(title: string): string {
-  return `Archive ${title}? ${ARCHIVE_WARNING}`;
+// Owner decision (Dec 9, 2026): archive happens directly, without asking first. The result must
+// read as a done action, never as a question, so it is not mistaken for a confirmation prompt.
+export function archivedText(title: string): string {
+  return `Done: "${title}" is archived. ${PROVIDER_NOTE} To undo, ask me to restore it or restore it in the app.`;
 }
 
 function local(at: string | null, zone: string | null): string | null {
