@@ -58,6 +58,9 @@ type Props = {
   onOpen: (id: string) => void;
 };
 
+/** Shown on every archived entry: archiving never touches a real booking. */
+export const ARCHIVE_PROVIDER_NOTE = 'Any real bookings are unchanged: nothing was cancelled or changed with the provider.';
+
 export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen }: Props) {
   const loaded = useMemo(
     () => (entry ? entryToDraft(entry, ctx) : initialDraft ?? newDraft(trip.id, trip.home_time_zone)),
@@ -69,7 +72,7 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
   const [errors, setErrors] = useState<DraftErrors>({});
   const [showAll, setShowAll] = useState(!entry);
   const [customType, setCustomType] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<'archive' | 'delete' | null>(null);
+  const [confirm, setConfirm] = useState<'delete' | null>(null);
   const [nightForm, setNightForm] = useState<{ date: string; place: string } | null>(null);
 
   const save = useSaveEntry();
@@ -150,7 +153,8 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
               variant="secondary"
               compact
               busy={archive.isPending}
-              onPress={() => (archived ? archive.mutate({ id: entry!.id, archived: false }) : setConfirm('archive'))}
+              // Owner decision (Dec 9, 2026): archive at once; the panel then says bookings are unchanged.
+              onPress={() => archive.mutate({ id: entry!.id, archived: !archived })}
             />
           ) : null}
           <IconButton label="Close details" glyph="×" onPress={onClose} />
@@ -159,7 +163,9 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
         {archive.error ? <Notice tone="error">{archive.error.message}</Notice> : null}
         {archived ? (
           <Notice tone="info">
-            Archived {formatDate(entry!.archived_at!.slice(0, 10), { year: true })}. Restore it to plan with it again.
+            Archived {formatDate(entry!.archived_at!.slice(0, 10), { year: true })}. {ARCHIVE_PROVIDER_NOTE}
+            {children.length ? ` Its ${children.length} included ${children.length === 1 ? 'night was' : 'nights were'} archived too.` : ''} Restore it to plan with
+            it again.
           </Notice>
         ) : null}
 
@@ -532,17 +538,6 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
         </View>
       ) : null}
 
-      <ConfirmDialog
-        visible={confirm === 'archive'}
-        title="Archive entry?"
-        message={`Archive ${entry?.title ?? 'this entry'}? This does not cancel or change anything with the provider.${children.length ? ` Its ${children.length} included ${children.length === 1 ? 'night is' : 'nights are'} archived too.` : ''} You can restore it later.`}
-        confirmLabel="Archive"
-        busy={archive.isPending}
-        onCancel={() => setConfirm(null)}
-        onConfirm={() =>
-          archive.mutate({ id: entry!.id, archived: true }, { onSettled: () => setConfirm(null) })
-        }
-      />
       <ConfirmDialog
         visible={confirm === 'delete'}
         title="Delete permanently?"
