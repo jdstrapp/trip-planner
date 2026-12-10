@@ -33,6 +33,8 @@ jobs:
           # Public values only: project URL and publishable key. Never a secret key.
           EXPO_PUBLIC_SUPABASE_URL: ${{ vars.EXPO_PUBLIC_SUPABASE_URL }}
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+          # Google Maps browser key: public by design, locked to this site and the Maps JavaScript API only.
+          EXPO_PUBLIC_GOOGLE_MAPS_BROWSER_KEY: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_BROWSER_KEY }}
           EXPO_PUBLIC_BUILD_SHA: ${{ github.sha }}
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
