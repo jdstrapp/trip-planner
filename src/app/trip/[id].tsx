@@ -84,6 +84,8 @@ export default function TripScreen() {
   // The layout never scrolls sideways. A browser may still slide it to show a focused box that is
   // partly outside the window, pushing the sidebar off screen: put it straight back.
   const columnsRef = useRef<ComponentRef<typeof View>>(null);
+  /** The width the columns really have (the window less any scroll bar), measured on screen. */
+  const [colsWidth, setColsWidth] = useState<number | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const fix = () => {
@@ -368,9 +370,13 @@ export default function TripScreen() {
 
   const wide = width >= WIDE;
   const medium = width >= MEDIUM;
-  // The panes always fit the window, leaving the middle column at least MIN_MAIN wide.
-  const sideW = medium ? Math.min(panes.side, Math.max(PANE_LIMITS.side.min, width - MIN_MAIN - (wide && selected ? panes.details : 0))) : 0;
-  const detailsW = Math.max(PANE_LIMITS.details.min, Math.min(panes.details, width - (wide ? sideW + MIN_MAIN : 0)));
+  // The panes always fit the space on screen, leaving the middle column at least MIN_MAIN wide
+  // (2 px for the dividers). The details panel gives way first, then the sidebar.
+  const room = (colsWidth ?? width) - 2;
+  const sideW = medium ? Math.max(PANE_LIMITS.side.min, Math.min(panes.side, room - MIN_MAIN - (wide && selected ? PANE_LIMITS.details.min : 0))) : 0;
+  const detailsW = wide
+    ? Math.max(PANE_LIMITS.details.min, Math.min(panes.details, room - sideW - MIN_MAIN))
+    : Math.min(panes.details, room);
 
   let body: React.ReactNode;
   if (tab === 'calendar') {
@@ -570,7 +576,7 @@ export default function TripScreen() {
           </Pressable>
         }
       />
-      <View ref={columnsRef} style={styles.columns}>
+      <View ref={columnsRef} style={styles.columns} onLayout={(e) => setColsWidth(Math.round(e.nativeEvent.layout.width))}>
         {medium ? (
           <>
             <View style={{ width: sideW, flexShrink: 0 }}>
@@ -583,7 +589,7 @@ export default function TripScreen() {
         {details && wide ? (
           <>
             <Splitter label="Resize details panel" value={panes.details} dir={-1} onChange={setPane('details')} />
-            <View style={{ width: detailsW, flexShrink: 0 }}>{details}</View>
+            <View style={{ width: detailsW, flexShrink: 0, overflow: 'hidden' }}>{details}</View>
           </>
         ) : null}
         {details && !wide ? <View style={[styles.overlay, medium ? { width: detailsW, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
@@ -602,7 +608,7 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   brand: { fontFamily: font.family, fontSize: 17, fontWeight: '700', color: colors.sideInk },
   columns: { flex: 1, flexDirection: 'row', overflow: 'hidden' },
-  mainCol: { flex: 1, minWidth: 0 },
+  mainCol: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, overflow: 'hidden' },
   overlay: { position: 'absolute', top: 0, bottom: 0, right: 0, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 20 },
   overlayFull: { left: 0 },
   toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: colors.line, flexWrap: 'wrap' },
