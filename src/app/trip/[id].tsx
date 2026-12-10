@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
@@ -575,7 +575,7 @@ export default function TripScreen() {
   const setPane = (k: keyof Panes) => (v: number) => setPanes((p) => ({ ...p, [k]: clampPane(k, v) }));
 
   return (
-    <View style={styles.shell}>
+    <View style={[styles.shell, pinned]}>
       <AppBar
         left={
           <Pressable accessibilityRole="link" onPress={() => router.replace('/trips')}>
@@ -609,6 +609,10 @@ export default function TripScreen() {
     </View>
   );
 }
+
+// On the web the page is pinned to the browser window, so browser zoom (Ctrl + / Ctrl -) or a
+// browser scroll can never slide the top bar or the sidebar out of view.
+const pinned = (Platform.OS === 'web' ? { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 } : null) as unknown as ViewStyle | null;
 
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
