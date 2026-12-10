@@ -36,14 +36,23 @@ function loadGoogleMaps(key: string): Promise<void> {
   return loading;
 }
 
-/** The look of one pin: hotels filled, stops outlined, approximate pins dashed and faded. */
+/**
+ * The look of one pin (the key under each map explains it): hotels filled teal with H, stops
+ * white with their number, airports white with a plane; approximate pins dashed grey; the
+ * selected entry has a ring. Hotels and airports carry their name beside the pin.
+ */
 function pinElement(p: MapPoint): HTMLElement {
-  const el = document.createElement('div');
+  const wrap = document.createElement('div');
+  // The marker's anchor is the bottom middle of this box: shift it down by half so the dot is
+  // centred on the place. The name hangs to the right without moving the dot.
+  Object.assign(wrap.style, { position: 'relative', cursor: 'pointer', transform: 'translateY(50%)' });
+  const dot = document.createElement('div');
   const hotel = p.kind === 'hotel';
   const size = p.selected ? 30 : 24;
-  Object.assign(el.style, {
+  Object.assign(dot.style, {
     width: `${size}px`,
     height: `${size}px`,
+    flex: '0 0 auto',
     borderRadius: '50%',
     display: 'flex',
     alignItems: 'center',
@@ -52,16 +61,37 @@ function pinElement(p: MapPoint): HTMLElement {
     color: hotel ? '#ffffff' : teal[800],
     background: hotel ? teal[700] : '#ffffff',
     border: `2px ${p.approximate ? 'dashed' : 'solid'} ${p.approximate ? grey[500] : teal[700]}`,
-    opacity: p.approximate ? '0.8' : '1',
+    opacity: p.approximate ? '0.85' : '1',
     boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 3px rgba(0,0,0,0.3)',
-    cursor: 'pointer',
   });
-  el.textContent = p.mark;
-  el.title = p.approximate ? `${p.title} (approximate pin)` : p.title;
-  return el;
+  dot.textContent = p.mark;
+  wrap.appendChild(dot);
+  if (p.label) {
+    const name = document.createElement('div');
+    Object.assign(name.style, {
+      position: 'absolute',
+      left: `${size + 4}px`,
+      top: '50%',
+      transform: 'translateY(-50%)',
+      font: `600 11px ${font.family}`,
+      color: grey[800],
+      background: 'rgba(255,255,255,0.92)',
+      border: `1px solid ${grey[300]}`,
+      borderRadius: '4px',
+      padding: '1px 4px',
+      whiteSpace: 'nowrap',
+      maxWidth: '180px',
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
+    });
+    name.textContent = p.label;
+    wrap.appendChild(name);
+  }
+  wrap.title = p.approximate ? `${p.title} (approximate pin)` : p.title;
+  return wrap;
 }
 
-export function TripMap({ points, lines = [], onSelect, height = 280, label }: TripMapProps) {
+export function TripMap({ points, lines = [], onSelect, height = 280, label, region }: TripMapProps) {
   const box = useRef<ComponentRef<typeof View>>(null);
   const map = useRef<google.maps.Map | null>(null);
   const drawn = useRef<{ markers: google.maps.marker.AdvancedMarkerElement[]; lines: google.maps.Polyline[] }>({ markers: [], lines: [] });
@@ -112,7 +142,6 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label }: T
     for (const mk of drawn.current.markers) mk.map = null;
     for (const ln of drawn.current.lines) ln.setMap(null);
     drawn.current = { markers: [], lines: [] };
-    const bounds = new google.maps.LatLngBounds();
     for (const p of points) {
       const mk = new google.maps.marker.AdvancedMarkerElement({
         map: m,
@@ -124,16 +153,19 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label }: T
       });
       mk.addListener('gmp-click', () => select.current?.(p.id));
       drawn.current.markers.push(mk);
-      bounds.extend({ lat: p.lat, lng: p.lng });
     }
     for (const l of lines) drawn.current.lines.push(drawLine(m, l));
-    if (points.length === 1) {
-      m.setCenter({ lat: points[0].lat, lng: points[0].lng });
-      m.setZoom(15);
-    } else if (points.length > 1) {
-      m.fitBounds(bounds, 40);
+    // Fit to the pins; with none, to the trip's region (its hotels), never the whole globe.
+    const view = points.length ? points : region ?? [];
+    if (view.length === 1) {
+      m.setCenter({ lat: view[0].lat, lng: view[0].lng });
+      m.setZoom(points.length ? 15 : 11);
+    } else if (view.length > 1) {
+      const b = new google.maps.LatLngBounds();
+      for (const v of view) b.extend({ lat: v.lat, lng: v.lng });
+      m.fitBounds(b, 40);
     }
-  }, [ready, points, lines]);
+  }, [ready, points, lines, region]);
 
   return (
     <View style={[styles.wrap, { height }]} accessibilityLabel={label}>

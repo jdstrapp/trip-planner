@@ -59,10 +59,12 @@ describe('maps function: answers', () => {
   });
 
   it('a looked-up address is exact only for a whole-address building match', () => {
-    const res = (location_type: string, partial_match?: boolean) => ({
+    const res = (location_type: string, partial_match?: boolean, types: string[] = ['street_address']) => ({
       status: 'OK',
-      results: [{ formatted_address: 'A', geometry: { location: { lat: 1, lng: 2 }, location_type }, partial_match }],
+      results: [{ formatted_address: 'A', geometry: { location: { lat: 1, lng: 2 }, location_type }, partial_match, types }],
     });
+    expect(pinFromGeocode(res('APPROXIMATE', false, ['airport', 'establishment']))?.pin_status).toBe('verified');
+    expect(pinFromGeocode(res('APPROXIMATE', false, ['locality', 'political']))?.pin_status).toBe('approximate');
     expect(pinFromGeocode(res('ROOFTOP'))?.pin_status).toBe('verified');
     expect(pinFromGeocode(res('ROOFTOP', true))?.pin_status).toBe('approximate');
     expect(pinFromGeocode(res('RANGE_INTERPOLATED'))?.pin_status).toBe('verified');

@@ -7,7 +7,9 @@ export type MapPoint = {
   /** Text inside the pin: "H" for a hotel, 1, 2, 3… for stops. */
   mark: string;
   title: string;
-  kind: 'hotel' | 'stop';
+  kind: 'hotel' | 'stop' | 'airport';
+  /** Name shown beside the pin (hotels and airports), so the map reads without hovering. */
+  label?: string;
   approximate?: boolean;
   selected?: boolean;
 };
@@ -21,4 +23,6 @@ export type TripMapProps = {
   onSelect?: (id: string) => void;
   height?: number;
   label: string;
+  /** Where to look when there are no pins: the trip's region (its hotels), never the globe. */
+  region?: { lat: number; lng: number }[];
 };

@@ -35,6 +35,7 @@ jobs:
           EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ vars.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
           # Google Maps browser key: public by design, locked to this site and the Maps JavaScript API only.
           EXPO_PUBLIC_GOOGLE_MAPS_BROWSER_KEY: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_BROWSER_KEY }}
+          EXPO_PUBLIC_GOOGLE_MAPS_MAP_ID: ${{ vars.EXPO_PUBLIC_GOOGLE_MAPS_MAP_ID }}
           EXPO_PUBLIC_BUILD_SHA: ${{ github.sha }}
       - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5

@@ -64,6 +64,7 @@ export function PlacePage(
           <PlaceMap
             place={place}
             here={here}
+            entries={entries}
             selectedId={p.selectedId}
             onSelect={p.onSelect}
             open={!p.closed['map:place']}

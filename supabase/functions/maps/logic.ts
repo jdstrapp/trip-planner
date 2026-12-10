@@ -121,10 +121,14 @@ export function pinFromDetails(json: unknown): Pin | null {
   return { address: typeof json.formattedAddress === 'string' ? json.formattedAddress : '', lat: latitude, lng: longitude, pin_status: 'verified' };
 }
 
+/** Kinds of result that are a specific place (an airport, a station, a business), not an area. */
+const SPECIFIC_PLACES = ['airport', 'train_station', 'transit_station', 'bus_station', 'establishment', 'point_of_interest'];
+
 /**
- * A looked-up address. Exact when Google matched the whole address to the building (ROOFTOP)
- * or to the house number along the street (RANGE_INTERPOLATED, usually within a few doors).
- * The middle of a street or area, or a partial match, is approximate: no travel times.
+ * A looked-up address. Exact when Google matched the whole address to the building (ROOFTOP),
+ * to the house number along the street (RANGE_INTERPOLATED, usually within a few doors), or
+ * to a specific place such as an airport. The middle of a street or an area, or a partial
+ * match, is approximate: no travel times.
  */
 export function pinFromGeocode(json: unknown): Pin | null {
   if (!isObj(json) || json.status !== 'OK' || !Array.isArray(json.results) || !json.results.length) return null;
@@ -132,7 +136,9 @@ export function pinFromGeocode(json: unknown): Pin | null {
   const g = isObj(r.geometry) ? r.geometry : null;
   const loc = g && isObj(g.location) ? g.location : null;
   if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return null;
-  const exact = (g!.location_type === 'ROOFTOP' || g!.location_type === 'RANGE_INTERPOLATED') && !r.partial_match;
+  const types = Array.isArray(r.types) ? (r.types as unknown[]) : [];
+  const specific = types.some((x) => typeof x === 'string' && SPECIFIC_PLACES.includes(x));
+  const exact = (g!.location_type === 'ROOFTOP' || g!.location_type === 'RANGE_INTERPOLATED' || specific) && !r.partial_match;
   return { address: typeof r.formatted_address === 'string' ? r.formatted_address : '', lat: loc.lat, lng: loc.lng, pin_status: exact ? 'verified' : 'approximate' };
 }
 

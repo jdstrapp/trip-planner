@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry } from '../src/data/models';
-import { chooseMode, legPlan, legText, pinState, routeStops } from '../src/domain/route';
+import { bookedText, chooseMode, durationText, legPlan, legText, pinState, routeStops, transportQuery } from '../src/domain/route';
 
 // Made-up test data: one day with a hotel, two sights and a ride.
 let n = 0;
@@ -33,12 +33,12 @@ describe('day route', () => {
 
   it('orders timed stops between the morning and evening hotels, numbering sights', () => {
     const stops = routeStops({ entries: [lunch, museum, untimed, ride], startHotel: a, endHotel: b, timeOf: (e) => times.get(e.id) ?? null });
-    expect(stops.map((s) => `${s.mark} ${s.entry.title}`)).toEqual(['H Hotel A', '1 Museum', '2 Lunch', 'H Hotel B']);
+    expect(stops.map((s) => `${s.mark} ${s.title}`)).toEqual(['H Hotel A', '1 Museum', '2 Lunch', 'H Hotel B']);
   });
 
   it('never makes a leg from a place to itself', () => {
     const stops = routeStops({ entries: [museum, lunch], startHotel: a, endHotel: a, timeOf: (e) => times.get(e.id) ?? null });
-    expect(stops.map((s) => s.entry.title)).toEqual(['Hotel A', 'Museum', 'Lunch', 'Hotel A']);
+    expect(stops.map((s) => s.title)).toEqual(['Hotel A', 'Museum', 'Lunch', 'Hotel A']);
     const only = routeStops({ entries: [], startHotel: a, endHotel: a, timeOf: () => null });
     expect(only).toHaveLength(1);
   });
@@ -48,10 +48,40 @@ describe('day route', () => {
     const none = entry({ pin_status: 'missing', latitude: null, longitude: null });
     expect(pinState(rough)).toBe('approximate');
     expect(pinState(none)).toBe('missing');
-    expect(legPlan(museum, rough).kind).toBe('skip');
-    expect(legPlan(none, museum).kind).toBe('skip');
-    expect(legPlan(museum, lunch)).toMatchObject({ kind: 'fetch', override: null });
-    expect(legPlan(museum, entry({ custom_metadata: { leg_mode: 'ride' } }))).toMatchObject({ override: 'ride' });
+    const stops = routeStops({ entries: [museum, rough, none, lunch], startHotel: null, endHotel: null, timeOf: () => 600 });
+    const by = (title: string) => stops.find((s) => s.title === title)!;
+    expect(legPlan(by('Museum'), by(rough.title)).kind).toBe('skip');
+    expect(legPlan(by(none.title), by('Museum')).kind).toBe('skip');
+    expect(legPlan(by('Museum'), by('Lunch'))).toEqual({ kind: 'fetch', override: null });
+    const ridden = entry({ title: 'Bar', custom_metadata: { leg_mode: 'ride' } });
+    const two = routeStops({ entries: [museum, ridden], startHotel: null, endHotel: null, timeOf: (e) => (e.id === museum.id ? 600 : 700) });
+    expect(legPlan(two[0], two[1])).toEqual({ kind: 'fetch', override: 'ride' });
+  });
+
+  it('adds both ends of a flight at its times, with the flight as a booked leg', () => {
+    const flight = entry({ title: 'VJ 941', transport: { transport_mode: 'flight', origin: 'TPE', destination: 'SGN' } as Entry['transport'] });
+    const airports = new Map([[`${flight.id}:from`, { lat: 25.08, lng: 121.23, pin: 'exact' as const }], [`${flight.id}:to`, { lat: 10.82, lng: 106.66, pin: 'exact' as const }]]);
+    const stops = routeStops({
+      entries: [flight],
+      startHotel: null,
+      endHotel: b,
+      timeOf: () => null,
+      transportTimes: () => ({ dep: 8 * 60, arr: 11 * 60 }),
+      endpoint: (e, end) => airports.get(`${e.id}:${end}`) ?? null,
+    });
+    expect(stops.map((s) => `${s.mark} ${s.title}`)).toEqual(['✈ TPE', '✈ SGN', 'H Hotel B']);
+    expect(legPlan(stops[0], stops[1], 240)).toEqual({ kind: 'booked', minutes: 240 });
+    expect(legPlan(stops[1], stops[2])).toEqual({ kind: 'fetch', override: null });
+    // An overnight arrival tomorrow: only the departure is on this day.
+    expect(routeStops({ entries: [flight], startHotel: null, endHotel: null, timeOf: () => null, transportTimes: () => ({ dep: 1380, arr: null }) })).toHaveLength(1);
+  });
+
+  it('looks up airports and stations by their names', () => {
+    expect(transportQuery('TPE', 'flight')).toBe('TPE airport');
+    expect(transportQuery('Tan Son Nhat Airport', 'flight')).toBe('Tan Son Nhat Airport');
+    expect(transportQuery('Hanoi', 'train')).toBe('Hanoi station');
+    expect(transportQuery('Hotel lobby', 'ride')).toBe('Hotel lobby');
+    expect(transportQuery('  ', 'ride')).toBeNull();
   });
 
   it('walks an hour or less, else uses the place mode, unless the owner chose', () => {
@@ -62,5 +92,9 @@ describe('day route', () => {
     expect(chooseMode(null, null, 'ride')).toBeNull();
     expect(legText(18, 'walk')).toBe('18 min walk');
     expect(legText(75, 'transit')).toBe('1 h 15 min by transit');
+    expect(durationText(185)).toBe('3 h 05 min');
+    expect(durationText(120)).toBe('2 h');
+    expect(bookedText('flight', 185)).toBe('Flight · 3 h 05 min');
+    expect(bookedText('flight', null)).toBe('Flight');
   });
 });

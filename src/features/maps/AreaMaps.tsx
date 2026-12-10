@@ -8,7 +8,7 @@ import { TripMap, type MapLine, type MapPoint } from '@/components/TripMap';
 import type { Entry, Place } from '@/data/models';
 import { isLive, isPlanned } from '@/domain/alerts';
 import { pinState } from '@/domain/route';
-import { colors, font, space } from '@/theme/tokens';
+import { colors, font, grey, space, teal } from '@/theme/tokens';
 
 function Collapsible({ title, open, onToggle, extra, children }: { title: string; open: boolean; onToggle: () => void; extra?: string; children: ReactNode }) {
   return (
@@ -33,9 +33,48 @@ const point = (e: Entry, mark: string, selectedId: string | null): MapPoint => (
   mark,
   title: e.title,
   kind: e.stay ? 'hotel' : 'stop',
+  label: e.stay ? e.title : undefined,
   approximate: pinState(e) === 'approximate',
   selected: e.id === selectedId,
 });
+
+/**
+ * Where a map looks when it has no pins of its own: the trip's pinned Planned hotels (so the
+ * flight from home never pulls the view out to the whole globe). `placeId` narrows it to one place.
+ */
+export function useTripRegion(entries: Entry[], placeId?: string | null): { lat: number; lng: number }[] {
+  const hotels = entries.filter((e) => e.stay && isPlanned(e) && !e.archived_at && onMap(e));
+  const here = placeId ? hotels.filter((e) => e.place_id === placeId) : [];
+  const use = here.length ? here : hotels;
+  const sig = use.map((e) => `${e.latitude},${e.longitude}`).join('|');
+  return useMemo(
+    () => use.map((e) => ({ lat: e.latitude!, lng: e.longitude! })),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sig],
+  );
+}
+
+/** The key under each map: what the pins and lines mean. */
+export function MapKey({ airports, numbered }: { airports?: boolean; numbered?: boolean }) {
+  return (
+    <View style={styles.key} accessibilityLabel="Map key">
+      <KeyItem dot={<View style={[styles.dot, styles.dotHotel]}><Text style={styles.dotTextHotel}>H</Text></View>} text="Hotel" />
+      <KeyItem dot={<View style={styles.dot}><Text style={styles.dotText}>{numbered ? '1' : '•'}</Text></View>} text={numbered ? 'Stops in time order' : 'Entry'} />
+      {airports ? <KeyItem dot={<View style={styles.dot}><Text style={styles.dotText}>✈</Text></View>} text="Airport" /> : null}
+      <KeyItem dot={<View style={[styles.dot, styles.dotApprox]} />} text="Approximate pin" />
+      <KeyItem dot={<View style={styles.dash} />} text={airports ? 'Flight or order, not a road' : 'Order, not a road'} />
+    </View>
+  );
+}
+
+function KeyItem({ dot, text }: { dot: ReactNode; text: string }) {
+  return (
+    <View style={styles.keyItem}>
+      {dot}
+      <Text style={styles.keyText}>{text}</Text>
+    </View>
+  );
+}
 
 /** The trip's places in order, each at its first pinned Planned hotel, joined by dashed lines. */
 export function TripOverviewMap({
@@ -61,7 +100,7 @@ export function TripOverviewMap({
   const rows = ordered.map((pl, i) => ({ pl, mark: String(i + 1), hotel: hotelOf(pl) }));
   const sig = rows.map((r) => `${r.pl.id}:${r.hotel?.id}:${r.hotel?.latitude}:${r.hotel?.longitude}`).join('|');
   const points = useMemo(
-    () => rows.filter((r) => r.hotel).map((r) => ({ ...point(r.hotel!, r.mark, selectedId), title: `${r.mark}. ${r.pl.name}: ${r.hotel!.title}`, kind: 'stop' as const })),
+    () => rows.filter((r) => r.hotel).map((r) => ({ ...point(r.hotel!, r.mark, selectedId), title: `${r.mark}. ${r.pl.name}: ${r.hotel!.title}`, kind: 'stop' as const, label: r.pl.name })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sig, selectedId],
   );
@@ -71,6 +110,7 @@ export function TripOverviewMap({
   return (
     <Collapsible title="Trip map" open={open} onToggle={onToggle} extra={places.length ? `${places.length} places` : undefined}>
       <TripMap points={points} lines={lines} onSelect={onSelect} height={320} label="Map of the whole trip" />
+      <MapKey numbered />
       {missing.length ? <Text style={styles.mute}>Not on the map yet: {missing.join(', ')}. Add the hotel&apos;s address to place it.</Text> : null}
     </Collapsible>
   );
@@ -80,6 +120,7 @@ export function TripOverviewMap({
 export function PlaceMap({
   place,
   here,
+  entries,
   selectedId,
   onSelect,
   open,
@@ -87,6 +128,8 @@ export function PlaceMap({
 }: {
   place: Place;
   here: Entry[];
+  /** All entries of the trip, for where to look when nothing here has a pin. */
+  entries: Entry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   open: boolean;
@@ -99,10 +142,12 @@ export function PlaceMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [sig, selectedId],
   );
+  const region = useTripRegion(entries, place.id);
   const missing = live.filter((e) => !onMap(e) && !e.breakfast_of);
   return (
     <Collapsible title={`Map of ${place.name}`} open={open} onToggle={onToggle} extra={`${points.length} on the map`}>
-      <TripMap points={points} onSelect={onSelect} height={300} label={`Map of ${place.name}`} />
+      <TripMap points={points} onSelect={onSelect} height={300} label={`Map of ${place.name}`} region={region} />
+      <MapKey />
       {missing.length ? (
         <Text style={styles.mute}>
           Not on the map yet: {missing.slice(0, 8).map((e) => e.title).join(', ')}
@@ -119,4 +164,13 @@ const styles = StyleSheet.create({
   title: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
   count: { fontFamily: font.family, fontSize: 12, color: colors.faint },
   mute: { fontFamily: font.family, fontSize: 12, color: colors.mute },
+  key: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.md, rowGap: 4 },
+  keyItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  keyText: { fontFamily: font.family, fontSize: 11, color: colors.mute },
+  dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 2, borderColor: teal[700], backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },
+  dotHotel: { backgroundColor: teal[700] },
+  dotApprox: { borderStyle: 'dashed', borderColor: grey[500] },
+  dotText: { fontFamily: font.family, fontSize: 9, fontWeight: '700', color: teal[800] },
+  dotTextHotel: { fontFamily: font.family, fontSize: 9, fontWeight: '700', color: '#ffffff' },
+  dash: { width: 18, borderTopWidth: 3, borderStyle: 'dashed', borderColor: teal[500] },
 });

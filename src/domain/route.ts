@@ -22,17 +22,39 @@ export type PinState = 'exact' | 'approximate' | 'missing';
 export const pinState = (e: Pick<Entry, 'pin_status' | 'latitude' | 'longitude'>): PinState =>
   e.latitude == null || e.longitude == null || e.pin_status === 'missing' ? 'missing' : e.pin_status === 'approximate' ? 'approximate' : 'exact';
 
+/** Where a stop is on the map: from the entry's own pin, or a looked-up airport or station. */
+export type StopPin = { lat: number; lng: number; pin: PinState } | null;
+
 export type Stop = {
+  /** Unique within the day: the entry id, plus ":from" / ":to" for the two ends of a ride or flight. */
+  key: string;
   entry: Entry;
-  /** "H" for the hotel at the start or end of the day, else 1, 2, 3… */
+  /** "H" for a hotel, "✈" for an airport, "▸" for another station or pick-up, else 1, 2, 3… */
   mark: string;
   role: 'start' | 'stop' | 'end';
+  kind: 'hotel' | 'stop' | 'from' | 'to';
+  title: string;
+  at: StopPin;
 };
+
+const pinOfEntry = (e: Entry): StopPin => {
+  const s = pinState(e);
+  return s === 'missing' ? null : { lat: e.latitude!, lng: e.longitude!, pin: s };
+};
+
+/** What to look up on the map for one end of a ride, train or flight ("TPE" becomes "TPE airport"). */
+export function transportQuery(text: string | null | undefined, mode: string): string | null {
+  const q = (text ?? '').trim();
+  if (!q) return null;
+  if (mode === 'flight') return /airport/i.test(q) ? q : `${q} airport`;
+  if (mode === 'train') return /station|ga/i.test(q) ? q : `${q} station`;
+  return q;
+}
 
 /**
  * The day's stops: the hotel you woke up in, then the day's timed entries in time order, then
- * tonight's hotel. Rides and flights are legs themselves, not stops; untimed entries have no
- * place in the order and are left out (the day page lists them).
+ * tonight's hotel. A ride, train or flight adds its two ends (departure and arrival) at their
+ * times. Untimed entries have no place in the order and are left out (the day page lists them).
  */
 export function routeStops(opts: {
   entries: Entry[];
@@ -40,36 +62,64 @@ export function routeStops(opts: {
   endHotel: Entry | null;
   /** Minutes after midnight on this day, or null when the entry has no time that day. */
   timeOf: (e: Entry) => number | null;
+  /** For a ride, train or flight: departure and arrival minutes on this day (null if not this day). */
+  transportTimes?: (e: Entry) => { dep: number | null; arr: number | null };
+  /** Looked-up pins for the two ends of a ride, train or flight. */
+  endpoint?: (e: Entry, end: 'from' | 'to') => StopPin;
 }): Stop[] {
-  const timed = opts.entries
-    .filter((e) => !e.transport && !e.archived_at)
-    .map((e) => ({ e, t: opts.timeOf(e) }))
-    .filter((x): x is { e: Entry; t: number } => x.t !== null)
-    .sort((a, b) => a.t - b.t || a.e.title.localeCompare(b.e.title))
-    .map((x) => x.e);
-  const list: { entry: Entry; role: Stop['role'] }[] = [];
-  const push = (entry: Entry, role: Stop['role']) => {
-    if (list.length && list[list.length - 1].entry.id === entry.id) return; // no leg from a place to itself
-    list.push({ entry, role });
+  type Item = { t: number; stop: Omit<Stop, 'mark' | 'role'> };
+  const items: Item[] = [];
+  for (const e of opts.entries) {
+    if (e.archived_at) continue;
+    if (e.transport) {
+      const times = opts.transportTimes?.(e) ?? { dep: null, arr: null };
+      const tr = e.transport;
+      if (times.dep !== null)
+        items.push({ t: times.dep, stop: { key: `${e.id}:from`, entry: e, kind: 'from', title: tr.origin || `${e.title} (departure)`, at: opts.endpoint?.(e, 'from') ?? null } });
+      if (times.arr !== null)
+        items.push({ t: times.arr, stop: { key: `${e.id}:to`, entry: e, kind: 'to', title: tr.destination || `${e.title} (arrival)`, at: opts.endpoint?.(e, 'to') ?? null } });
+      continue;
+    }
+    const t = opts.timeOf(e);
+    if (t !== null) items.push({ t, stop: { key: e.id, entry: e, kind: e.stay ? 'hotel' : 'stop', title: e.title, at: pinOfEntry(e) } });
+  }
+  items.sort((a, b) => a.t - b.t || a.stop.title.localeCompare(b.stop.title));
+  const list: { stop: Omit<Stop, 'mark' | 'role'>; role: Stop['role'] }[] = [];
+  const push = (stop: Omit<Stop, 'mark' | 'role'>, role: Stop['role']) => {
+    if (list.length && list[list.length - 1].stop.key === stop.key) return; // no leg from a place to itself
+    list.push({ stop, role });
   };
-  if (opts.startHotel) push(opts.startHotel, 'start');
-  for (const e of timed) push(e, 'stop');
-  if (opts.endHotel) push(opts.endHotel, 'end');
+  const hotel = (e: Entry) => ({ key: e.id, entry: e, kind: 'hotel' as const, title: e.title, at: pinOfEntry(e) });
+  if (opts.startHotel) push(hotel(opts.startHotel), 'start');
+  for (const x of items) push(x.stop, 'stop');
+  if (opts.endHotel) push(hotel(opts.endHotel), 'end');
   let n = 0;
-  return list.map((s) => ({ ...s, mark: s.entry.stay ? 'H' : String(++n) }));
+  return list.map(({ stop, role }) => ({
+    ...stop,
+    role,
+    mark:
+      stop.kind === 'hotel'
+        ? 'H'
+        : stop.kind === 'stop'
+          ? String(++n)
+          : stop.entry.transport?.transport_mode === 'flight'
+            ? '✈'
+            : '▸',
+  }));
 }
 
 export type LegPlan =
   | { kind: 'skip'; reason: string }
-  | { kind: 'fetch'; from: Entry; to: Entry; override: LegMode | null };
+  /** The booked ride, train or flight itself: its own times, no lookup. */
+  | { kind: 'booked'; minutes: number | null }
+  | { kind: 'fetch'; override: LegMode | null };
 
 /** What to do for the leg between two stops: approximate or missing pins give no travel time. */
-export function legPlan(from: Entry, to: Entry): LegPlan {
-  const a = pinState(from);
-  const b = pinState(to);
-  if (a === 'missing' || b === 'missing') return { kind: 'skip', reason: 'No travel time: a stop is not on the map yet.' };
-  if (a === 'approximate' || b === 'approximate') return { kind: 'skip', reason: 'No travel time: a pin is only approximate.' };
-  return { kind: 'fetch', from, to, override: legOverride(to) };
+export function legPlan(from: Stop, to: Stop, bookedMinutes?: number | null): LegPlan {
+  if (from.kind === 'from' && to.kind === 'to' && from.entry.id === to.entry.id) return { kind: 'booked', minutes: bookedMinutes ?? null };
+  if (!from.at || !to.at) return { kind: 'skip', reason: 'No travel time: a stop is not on the map yet.' };
+  if (from.at.pin === 'approximate' || to.at.pin === 'approximate') return { kind: 'skip', reason: 'No travel time: a pin is only approximate.' };
+  return { kind: 'fetch', override: legOverride(to.entry) };
 }
 
 /** The owner's choice for the leg arriving at this entry (kept in its extra details). */
@@ -88,10 +138,21 @@ export function chooseMode(override: LegMode | null, walkMinutes: number | null,
   return walkMinutes <= WALK_LIMIT_MIN ? 'walk' : placeMode ?? DEFAULT_PLACE_MODE;
 }
 
-export function legText(minutes: number, mode: LegMode): string {
+/** "45 min", "2 h", "3 h 05 min". */
+export function durationText(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  const time = h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
+  return h ? `${h} h${m ? ` ${String(m).padStart(2, '0')} min` : ''}` : `${m} min`;
+}
+
+/** The text for a booked ride, train or flight leg: "Flight · 3 h 05 min". */
+export function bookedText(mode: string | null | undefined, minutes: number | null): string {
+  const what = mode === 'flight' ? 'Flight' : mode === 'train' ? 'Train' : mode === 'ferry' ? 'Ferry' : mode === 'bus' ? 'Bus' : 'Booked ride';
+  return minutes ? `${what} · ${durationText(minutes)}` : what;
+}
+
+export function legText(minutes: number, mode: LegMode): string {
+  const time = durationText(minutes);
   const how = { walk: 'walk', transit: 'by transit', ride: 'by ride', drive: 'drive' }[mode];
   return `${time} ${how}`;
 }

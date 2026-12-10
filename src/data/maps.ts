@@ -67,13 +67,37 @@ export async function travelLeg(origin: LatLng, destination: LatLng, mode: LegMo
   return leg;
 }
 
-/** Forget saved travel times (on sign-out, with the rest of the private data). */
+/**
+ * A place found by name (an airport, a station, a town), kept in this browser for 30 days so a
+ * day page does not look up the same airport again.
+ */
+export async function pinForText(query: string, near?: LatLng | null): Promise<Pin | null> {
+  const key = `trip-pin:${query.toLowerCase()}`;
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    if (raw) {
+      const v = JSON.parse(raw) as { at: number; pin: Pin | null };
+      if (Date.now() - v.at < LEG_CACHE_DAYS * 86_400_000) return v.pin;
+    }
+  } catch {
+    // Unreadable entry: look it up again.
+  }
+  const pin = await pinForAddress(query, near);
+  try {
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), pin }));
+  } catch {
+    // Storage full or blocked.
+  }
+  return pin;
+}
+
+/** Forget saved travel times and looked-up places (on sign-out, with the rest of the private data). */
 export function clearSavedLegs(): void {
   try {
     if (typeof localStorage === 'undefined') return;
     for (let i = localStorage.length - 1; i >= 0; i--) {
       const k = localStorage.key(i);
-      if (k?.startsWith('trip-leg:')) localStorage.removeItem(k);
+      if (k?.startsWith('trip-leg:') || k?.startsWith('trip-pin:')) localStorage.removeItem(k);
     }
   } catch {
     // Storage blocked: nothing was saved.
