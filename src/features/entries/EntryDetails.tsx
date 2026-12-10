@@ -17,7 +17,7 @@ import { stayTimeOf } from '@/domain/calendar';
 import { addDays, formatDate, isIsoDate } from '@/domain/dates';
 import { addBookingLabel, BOOKING_LABEL, STAGES, STAGE_LABEL, STANDARD_TYPES, type BookingStatus, type Stage } from '@/domain/entryTypes';
 import { needsCheck } from '@/domain/review';
-import { deviceTimeZone, formatTime, zoneLabel, type TimeFormat } from '@/domain/time';
+import { deviceTimeZone, formatTime, parseTypedTime, zoneLabel, type TimeFormat } from '@/domain/time';
 import { autoZone, offsetText, placeAt, tripZoneOptions, zoneOfPlaceAt, type ZoneContext } from '@/domain/zones';
 import { colors, control, dense, font, space } from '@/theme/tokens';
 import {
@@ -32,7 +32,9 @@ import {
   type DraftErrors,
   type EntryDraft,
 } from './draft';
+import { AddressEditor } from './AddressEditor';
 import { directionsOrigin, directionsUrl, money, placeQuery, telUrl } from './facts';
+import { pinForAddress, pinForPlace, type LatLng, type Suggestion } from '@/data/maps';
 import { whenText } from './present';
 
 type Props = {
@@ -204,12 +206,78 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   // ---- Row actions --------------------------------------------------------------------------
 
   const entryDate = isStay ? d.stay?.check_in_day || null : isTransport ? d.transport?.dep_date || null : d.date || null;
-  const origin = directionsOrigin(allEntries, entryDate, { id: d.id, isStay });
+  const startText = isStay ? null : isTransport ? d.transport?.dep_time : d.start_time;
+  const startParsed = startText ? parseTypedTime(startText) : null;
+  const startMin = startParsed ? Number(startParsed.slice(0, 2)) * 60 + Number(startParsed.slice(3, 5)) : null;
+  const origin = directionsOrigin(allEntries, { date: entryDate, startMin, placeId: d.place_id }, { id: d.id, isStay });
   const open = (url: string) => void Linking.openURL(url);
   const destination = placeQuery({ title: d.title, address: d.address || null, local_address: d.local_address || null });
   const originText = origin ? placeQuery(origin) : null;
   const directionsLabel = origin ? `Directions from ${origin.title}` : 'Directions';
   const directions = () => open(directionsUrl(mapApp, destination, originText));
+
+  // ---- Pins (Phase 5) ------------------------------------------------------------------------
+
+  /** Where suggestions and lookups should look first: this entry, its hotel, or any hotel of the trip. */
+  const pinOf = (e: { latitude: number | null; longitude: number | null } | null | undefined): LatLng | null =>
+    e && e.latitude != null && e.longitude != null ? { lat: e.latitude, lng: e.longitude } : null;
+  const near = pinOf(d) ?? pinOf(origin) ?? pinOf(allEntries.find((e) => e.stay && e.latitude != null)) ?? null;
+  const [pinProblem, setPinProblem] = useState<string | null>(null);
+  const [finding, setFinding] = useState(false);
+  /** A chosen suggestion: exact pin and Google's address. */
+  const pickAddress = async (s: Suggestion, token: string) => {
+    setFinding(true);
+    setPinProblem(null);
+    try {
+      const pin = await pinForPlace(s.placeId, token);
+      await commit(pin ? { ...d, address: pin.address || s.text, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status } : { ...d, address: s.text }, 'address');
+    } catch (e) {
+      setPinProblem((e as Error).message);
+      await commit({ ...d, address: s.text, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+    } finally {
+      setFinding(false);
+    }
+  };
+  /** Typed text: look it up, unless it did not change. */
+  const commitAddress = async () => {
+    const typed = d.address.trim();
+    if (typed === loaded.address.trim()) return commit(d, 'address');
+    if (!typed) return commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+    setFinding(true);
+    setPinProblem(null);
+    try {
+      const pin = await pinForAddress(typed, near);
+      await commit(pin ? { ...d, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status } : { ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+    } catch (e) {
+      setPinProblem((e as Error).message);
+      await commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+    } finally {
+      setFinding(false);
+    }
+  };
+  /** Find a pin for an address that has none (or only an approximate one). */
+  const findPin = async () => {
+    const q = (d.address || d.local_address).trim();
+    if (!q) return;
+    setFinding(true);
+    setPinProblem(null);
+    try {
+      const pin = await pinForAddress(q, near);
+      if (!pin) setPinProblem('Google could not find this address. Edit it, or choose a suggestion while typing.');
+      else await commit({ ...d, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status });
+    } catch (e) {
+      setPinProblem((e as Error).message);
+    } finally {
+      setFinding(false);
+    }
+  };
+  const pinNote = finding
+    ? 'Finding it on the map…'
+    : d.pin_status === 'approximate'
+      ? 'Approximate pin: no travel times until it is exact'
+      : d.pin_status === 'missing' && (d.address || d.local_address).trim()
+        ? 'Not on the map yet'
+        : null;
 
   const children = entry ? allEntries.filter((e) => e.parent_entry_id === entry.id) : [];
   const parent = d.parent_entry_id ? allEntries.find((e) => e.id === d.parent_entry_id) : undefined;
@@ -232,6 +300,19 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
         onPress={() => startEdit(k)}
         action={opts.action}
         editor={
+          k === 'address' ? (
+            <AddressEditor
+              label={opts.label}
+              value={v}
+              onChangeText={(x) => set('address', x)}
+              onPick={(s, token) => void pickAddress(s, token)}
+              onCommit={() => void commitAddress()}
+              onCancel={cancel}
+              near={near}
+              error={err('address') ?? pinProblem ?? undefined}
+              inputStyle={styles.inline}
+            />
+          ) : (
           <InlineInput
             label={opts.label}
             value={v}
@@ -243,6 +324,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             placeholder={opts.placeholder ?? opts.label}
             {...opts.input}
           />
+          )
         }
       >
         {opts.display ?? <Text style={styles.value}>{v}</Text>}
@@ -559,8 +641,20 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
         <View style={styles.facts}>
           {textRow('address', 'pin', {
             label: 'Address',
-            action: <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />,
+            display: (
+              <Text style={styles.value}>
+                {d.address}
+                {pinNote ? <Text style={styles.mute}> · {pinNote}</Text> : null}
+              </Text>
+            ),
+            action: (
+              <>
+                {d.pin_status !== 'verified' && !finding && !isNew ? <IconButton label="Find it on the map" icon="search" tone="accent" onPress={() => void findPin()} /> : null}
+                <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />
+              </>
+            ),
           })}
+          {pinProblem && editing !== 'address' ? <Notice tone="warn">{pinProblem}</Notice> : null}
           {textRow('local_name', 'translate', { label: 'Local name', display: <Text style={styles.value}>{d.local_name} <Text style={styles.mute}>· for drivers</Text></Text> })}
           {textRow('local_address', 'translate', {
             label: 'Local address',

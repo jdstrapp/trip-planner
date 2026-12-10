@@ -49,6 +49,8 @@ export type PlaceGuide = {
   health_advisories: string | null;
   official_links: string[];
   ai_fields: AiFields;
+  /** Way of getting around when a walk takes over an hour; null = Transit. */
+  travel_mode: 'transit' | 'ride' | 'drive' | null;
 };
 
 export type PlaceGuidePatch = Partial<Omit<PlaceGuide, 'trip_id' | 'place_key'>>;

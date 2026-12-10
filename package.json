@@ -10,7 +10,7 @@
     "lint": "expo lint",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:db": "supabase db query --remote --yes -f supabase/tests/rls_test.sql && supabase db query --remote --yes -f supabase/tests/structure_test.sql && supabase db query --remote --yes -f supabase/tests/booking_stage_test.sql && supabase db query --remote --yes -f supabase/tests/connector_test.sql && supabase db query --remote --yes -f supabase/tests/breakfast_test.sql",
+    "test:db": "supabase db query --remote --yes -f supabase/tests/rls_test.sql && supabase db query --remote --yes -f supabase/tests/structure_test.sql && supabase db query --remote --yes -f supabase/tests/booking_stage_test.sql && supabase db query --remote --yes -f supabase/tests/connector_test.sql && supabase db query --remote --yes -f supabase/tests/breakfast_test.sql && supabase db query --remote --yes -f supabase/tests/travel_mode_test.sql",
     "build:web": "expo export -p web && node scripts/spa-fallback.mjs && node scripts/check-no-secrets.mjs dist",
     "check": "npm run typecheck && node scripts/parse-functions.mjs && npm run lint && npm test"
   },
@@ -31,6 +31,7 @@
     "react-native-web": "~0.21.4"
   },
   "devDependencies": {
+    "@types/google.maps": "^3.67.1",
     "@types/react": "~19.3.0",
     "eslint": "^9.0.0",
     "eslint-config-expo": "~58.0.4",

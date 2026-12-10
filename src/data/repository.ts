@@ -124,7 +124,7 @@ export async function setEntryArchived(id: string, archived: boolean): Promise<v
 }
 
 const GUIDE_COLUMNS =
-  'trip_id,place_key,weather_clothing,airport_arrival,airport_departure,currency_code,currency_exchange,scams,time_zone,language,ride_apps,phrases,visa_border_rules,health_advisories,official_links,ai_fields';
+  'trip_id,place_key,weather_clothing,airport_arrival,airport_departure,currency_code,currency_exchange,scams,time_zone,language,ride_apps,phrases,visa_border_rules,health_advisories,official_links,ai_fields,travel_mode';
 
 export async function fetchPlaceGuides(tripId: string): Promise<PlaceGuide[]> {
   const { data, error } = await supabase.from('place_guides').select(GUIDE_COLUMNS).eq('trip_id', tripId);

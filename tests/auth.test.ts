@@ -77,6 +77,9 @@ describe('public config', () => {
   };
   it('accepts a project URL and publishable key', () => {
     expect(readPublicConfig(ok).buildSha).toBe('local');
+    expect(readPublicConfig(ok).mapsBrowserKey).toBe('');
+    expect(readPublicConfig({ ...ok, EXPO_PUBLIC_GOOGLE_MAPS_BROWSER_KEY: 'AIza' + 'x'.repeat(35) }).mapsBrowserKey).toHaveLength(39);
+    expect(() => readPublicConfig({ ...ok, EXPO_PUBLIC_GOOGLE_MAPS_BROWSER_KEY: 'sk-ant-abc' })).toThrow();
   });
   it('refuses a secret key in the browser config', () => {
     expect(() => readPublicConfig({ ...ok, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'sb_secret_abc' })).toThrow(

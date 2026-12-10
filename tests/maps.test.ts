@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  autocompleteBody,
+  corsHeaders,
+  legFrom,
+  parseRequest,
+  pinFromDetails,
+  pinFromGeocode,
+  routeBody,
+  suggestionsFrom,
+} from '../supabase/functions/maps/logic';
+
+describe('maps function: requests', () => {
+  it('accepts only the four known actions with valid fields', () => {
+    expect(parseRequest({ action: 'geocode', address: ' 12 Hàng Bạc, Hà Nội ' })).toEqual({ action: 'geocode', address: '12 Hàng Bạc, Hà Nội', near: null });
+    expect(parseRequest({ action: 'delete' })).toBe('Unknown action.');
+    expect(parseRequest(null)).toBe('Send a JSON object.');
+    expect(typeof parseRequest({ action: 'autocomplete', input: 'x' })).toBe('string'); // no session token
+    expect(typeof parseRequest({ action: 'details', placeId: '../secret', sessionToken: 't' })).toBe('string');
+    expect(typeof parseRequest({ action: 'route', origin: { lat: 99, lng: 0 }, destination: { lat: 0, lng: 0 }, mode: 'walk' })).toBe('string');
+    expect(typeof parseRequest({ action: 'route', origin: { lat: 1, lng: 2 }, destination: { lat: 3, lng: 4 }, mode: 'boat' })).toBe('string');
+  });
+
+  it('biases suggestions to the trip area when a point is given', () => {
+    const r = parseRequest({ action: 'autocomplete', input: 'Pho', sessionToken: 's1', near: { lat: 21, lng: 105.8 } });
+    expect(autocompleteBody(r as never)).toEqual({ input: 'Pho', sessionToken: 's1', locationBias: { circle: { center: { latitude: 21, longitude: 105.8 }, radius: 50000 } } });
+  });
+
+  it('maps leg modes to Google travel modes and drops past departure times', () => {
+    const now = new Date('2030-01-01T00:00:00Z');
+    const base = { action: 'route' as const, origin: { lat: 1, lng: 2 }, destination: { lat: 3, lng: 4 } };
+    expect(routeBody({ ...base, mode: 'ride', departAt: '2030-02-01T02:00:00Z' }, now)).toMatchObject({ travelMode: 'DRIVE', departureTime: '2030-02-01T02:00:00Z' });
+    expect(routeBody({ ...base, mode: 'transit', departAt: '2029-12-01T02:00:00Z' }, now)).not.toHaveProperty('departureTime');
+    expect(routeBody({ ...base, mode: 'walk', departAt: '2030-02-01T02:00:00Z' }, now)).not.toHaveProperty('departureTime');
+  });
+
+  it('allows only the app\'s own sites in the browser', () => {
+    expect(corsHeaders('https://jdstrapp.github.io')['Access-Control-Allow-Origin']).toBe('https://jdstrapp.github.io');
+    expect(corsHeaders('https://evil.example')['Access-Control-Allow-Origin']).toBe('https://jdstrapp.github.io');
+  });
+});
+
+describe('maps function: answers', () => {
+  it('reads suggestions', () => {
+    const s = suggestionsFrom({
+      suggestions: [
+        { placePrediction: { placeId: 'abc', text: { text: 'Pho 10, Ly Quoc Su, Hanoi' }, structuredFormat: { mainText: { text: 'Pho 10' }, secondaryText: { text: 'Ly Quoc Su, Hanoi' } } } },
+        { queryPrediction: { text: { text: 'pho near me' } } },
+      ],
+    });
+    expect(s).toEqual([{ placeId: 'abc', text: 'Pho 10, Ly Quoc Su, Hanoi', main: 'Pho 10', secondary: 'Ly Quoc Su, Hanoi' }]);
+    expect(suggestionsFrom({})).toEqual([]);
+  });
+
+  it('a chosen place is an exact pin', () => {
+    expect(pinFromDetails({ formattedAddress: '10 Ly Quoc Su', location: { latitude: 21.03, longitude: 105.85 } })).toEqual({ address: '10 Ly Quoc Su', lat: 21.03, lng: 105.85, pin_status: 'verified' });
+    expect(pinFromDetails({})).toBeNull();
+  });
+
+  it('a looked-up address is exact only for a whole-address building match', () => {
+    const res = (location_type: string, partial_match?: boolean) => ({
+      status: 'OK',
+      results: [{ formatted_address: 'A', geometry: { location: { lat: 1, lng: 2 }, location_type }, partial_match }],
+    });
+    expect(pinFromGeocode(res('ROOFTOP'))?.pin_status).toBe('verified');
+    expect(pinFromGeocode(res('ROOFTOP', true))?.pin_status).toBe('approximate');
+    expect(pinFromGeocode(res('APPROXIMATE'))?.pin_status).toBe('approximate');
+    expect(pinFromGeocode({ status: 'ZERO_RESULTS', results: [] })).toBeNull();
+  });
+
+  it('reads a travel leg', () => {
+    expect(legFrom({ routes: [{ duration: '1530s', distanceMeters: 2100, polyline: { encodedPolyline: 'abc' } }] }, 'walk')).toEqual({ mode: 'walk', minutes: 26, meters: 2100, polyline: 'abc' });
+    expect(legFrom({ routes: [] }, 'transit')).toBeNull();
+    expect(legFrom({}, 'transit')).toBeNull();
+  });
+});

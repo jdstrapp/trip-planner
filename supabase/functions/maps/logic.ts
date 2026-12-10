@@ -1,0 +1,158 @@
+// Pure parts of the maps function (tested in tests/maps.test.ts): request checks, the Google
+// requests it is allowed to make, and how answers become pins, suggestions and travel times.
+// The function only ever calls these fixed Google endpoints (the allowlist).
+
+export const GOOGLE = {
+  autocomplete: 'https://places.googleapis.com/v1/places:autocomplete',
+  details: 'https://places.googleapis.com/v1/places/',
+  geocode: 'https://maps.googleapis.com/maps/api/geocode/json',
+  routes: 'https://routes.googleapis.com/directions/v2:computeRoutes',
+} as const;
+
+export type LatLng = { lat: number; lng: number };
+export type PinStatus = 'verified' | 'approximate' | 'missing';
+export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus };
+export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
+/** How a leg is travelled. Ride uses driving time (a taxi or ride app). */
+export type LegMode = 'walk' | 'transit' | 'ride' | 'drive';
+export type Leg = { mode: LegMode; minutes: number; meters: number; polyline: string | null };
+
+export type MapsRequest =
+  | { action: 'autocomplete'; input: string; sessionToken: string; near?: LatLng | null }
+  | { action: 'details'; placeId: string; sessionToken: string }
+  | { action: 'geocode'; address: string; near?: LatLng | null }
+  | { action: 'route'; origin: LatLng; destination: LatLng; mode: LegMode; departAt?: string | null };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+const str = (v: unknown, max: number) => (typeof v === 'string' && v.trim() && v.length <= max ? v.trim() : null);
+const latLng = (v: unknown): LatLng | null =>
+  isObj(v) && typeof v.lat === 'number' && typeof v.lng === 'number' && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180
+    ? { lat: v.lat, lng: v.lng }
+    : null;
+const MODES: LegMode[] = ['walk', 'transit', 'ride', 'drive'];
+
+/** Checks a request body; returns the request or an error message. */
+export function parseRequest(body: unknown): MapsRequest | string {
+  if (!isObj(body)) return 'Send a JSON object.';
+  const token = str(body.sessionToken, 100);
+  switch (body.action) {
+    case 'autocomplete': {
+      const input = str(body.input, 200);
+      if (!input || !token) return 'autocomplete needs input and sessionToken.';
+      return { action: 'autocomplete', input, sessionToken: token, near: latLng(body.near) };
+    }
+    case 'details': {
+      const placeId = str(body.placeId, 300);
+      if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId) || !token) return 'details needs placeId and sessionToken.';
+      return { action: 'details', placeId, sessionToken: token };
+    }
+    case 'geocode': {
+      const address = str(body.address, 300);
+      if (!address) return 'geocode needs an address.';
+      return { action: 'geocode', address, near: latLng(body.near) };
+    }
+    case 'route': {
+      const origin = latLng(body.origin);
+      const destination = latLng(body.destination);
+      const mode = MODES.includes(body.mode as LegMode) ? (body.mode as LegMode) : null;
+      if (!origin || !destination || !mode) return 'route needs origin, destination and mode.';
+      const departAt = typeof body.departAt === 'string' && !Number.isNaN(Date.parse(body.departAt)) ? body.departAt : null;
+      return { action: 'route', origin, destination, mode, departAt };
+    }
+    default:
+      return 'Unknown action.';
+  }
+}
+
+/** A circle around a point, so suggestions and lookups prefer the trip's area. */
+const bias = (near: LatLng | null | undefined) =>
+  near ? { circle: { center: { latitude: near.lat, longitude: near.lng }, radius: 50000 } } : undefined;
+
+export function autocompleteBody(r: Extract<MapsRequest, { action: 'autocomplete' }>) {
+  return { input: r.input, sessionToken: r.sessionToken, ...(r.near ? { locationBias: bias(r.near) } : {}) };
+}
+
+/** Place Details: only the Essentials fields (address and location), to stay in the cheapest tier. */
+export const DETAILS_FIELDS = 'id,formattedAddress,location';
+
+export function geocodeUrl(r: Extract<MapsRequest, { action: 'geocode' }>, key: string): string {
+  const p = new URLSearchParams({ address: r.address, key });
+  if (r.near) p.set('bounds', `${r.near.lat - 0.5},${r.near.lng - 0.5}|${r.near.lat + 0.5},${r.near.lng + 0.5}`);
+  return `${GOOGLE.geocode}?${p}`;
+}
+
+const TRAVEL_MODE: Record<LegMode, string> = { walk: 'WALK', transit: 'TRANSIT', ride: 'DRIVE', drive: 'DRIVE' };
+export const ROUTE_FIELDS = 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline';
+
+export function routeBody(r: Extract<MapsRequest, { action: 'route' }>, now = new Date()) {
+  const point = (p: LatLng) => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+  // Google refuses departure times in the past; trips are planned ahead, so a past time is dropped.
+  const depart = r.departAt && Date.parse(r.departAt) > now.getTime() + 60_000 ? r.departAt : null;
+  return {
+    origin: point(r.origin),
+    destination: point(r.destination),
+    travelMode: TRAVEL_MODE[r.mode],
+    ...(depart && (r.mode === 'transit' || r.mode === 'ride' || r.mode === 'drive') ? { departureTime: depart } : {}),
+  };
+}
+
+// ---- Answers -----------------------------------------------------------------------------------
+
+export function suggestionsFrom(json: unknown): Suggestion[] {
+  const list = isObj(json) && Array.isArray(json.suggestions) ? json.suggestions : [];
+  const out: Suggestion[] = [];
+  for (const s of list) {
+    const p = isObj(s) && isObj(s.placePrediction) ? s.placePrediction : null;
+    if (!p || typeof p.placeId !== 'string') continue;
+    const text = isObj(p.text) && typeof p.text.text === 'string' ? p.text.text : '';
+    const f = isObj(p.structuredFormat) ? p.structuredFormat : {};
+    const main = isObj(f.mainText) && typeof f.mainText.text === 'string' ? f.mainText.text : text;
+    const secondary = isObj(f.secondaryText) && typeof f.secondaryText.text === 'string' ? f.secondaryText.text : '';
+    out.push({ placeId: p.placeId, text, main, secondary });
+  }
+  return out.slice(0, 5);
+}
+
+/** A chosen place is an exact pin. */
+export function pinFromDetails(json: unknown): Pin | null {
+  if (!isObj(json) || !isObj(json.location)) return null;
+  const { latitude, longitude } = json.location as Record<string, unknown>;
+  if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
+  return { address: typeof json.formattedAddress === 'string' ? json.formattedAddress : '', lat: latitude, lng: longitude, pin_status: 'verified' };
+}
+
+/**
+ * A looked-up address. Exact only when Google found the building (ROOFTOP) and matched the
+ * whole address; a street, area or partial match is approximate, so it never gives travel times.
+ */
+export function pinFromGeocode(json: unknown): Pin | null {
+  if (!isObj(json) || json.status !== 'OK' || !Array.isArray(json.results) || !json.results.length) return null;
+  const r = json.results[0] as Record<string, unknown>;
+  const g = isObj(r.geometry) ? r.geometry : null;
+  const loc = g && isObj(g.location) ? g.location : null;
+  if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return null;
+  const exact = g!.location_type === 'ROOFTOP' && !r.partial_match;
+  return { address: typeof r.formatted_address === 'string' ? r.formatted_address : '', lat: loc.lat, lng: loc.lng, pin_status: exact ? 'verified' : 'approximate' };
+}
+
+export function legFrom(json: unknown, mode: LegMode): Leg | null {
+  const route = isObj(json) && Array.isArray(json.routes) && isObj(json.routes[0]) ? json.routes[0] : null;
+  if (!route || typeof route.duration !== 'string') return null;
+  const seconds = Number(route.duration.replace(/s$/, ''));
+  if (!Number.isFinite(seconds)) return null;
+  const polyline = isObj(route.polyline) && typeof route.polyline.encodedPolyline === 'string' ? route.polyline.encodedPolyline : null;
+  return { mode, minutes: Math.max(1, Math.round(seconds / 60)), meters: typeof route.distanceMeters === 'number' ? route.distanceMeters : 0, polyline };
+}
+
+/** Browser origins allowed to call the function. */
+export const ALLOWED_ORIGINS = ['https://jdstrapp.github.io', 'http://localhost:8081'];
+
+export function corsHeaders(origin: string | null): Record<string, string> {
+  const allow = origin && ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
+  return {
+    'Access-Control-Allow-Origin': allow,
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    Vary: 'Origin',
+  };
+}

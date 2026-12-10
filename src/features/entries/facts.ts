@@ -2,6 +2,7 @@
 // The panel never books, pays or cancels: links only open the provider's own page.
 import type { Entry } from '@/data/models';
 import { isPlanned, stayCoversNight } from '@/domain/alerts';
+import { stayTimeOf } from '@/domain/calendar';
 import { addDays } from '@/domain/dates';
 
 export type MapApp = 'google' | 'apple';
@@ -32,18 +33,41 @@ export function stayForNight(entries: Entry[], date: string): Entry | null {
   );
 }
 
+/** When and where an entry happens, for choosing where its directions start. */
+export type OriginAt = {
+  /** Local date of the entry (check-in day for a stay, departure day for a ride). */
+  date: string | null;
+  /** Local start time in minutes after midnight, when timed. */
+  startMin?: number | null;
+  /** The entry's place, for an entry not on a day. */
+  placeId?: string | null;
+};
+
 /**
- * Where directions start. For a stay: the stay of the night before check-in (the previous stop).
- * For anything else on a date: that night's hotel, else the previous night's.
+ * Where directions start (owner decision, Dec 10, 2026, "smart by time"):
+ *  - a stay: the hotel of the night before check-in (the previous stop);
+ *  - a dated entry: the hotel slept in the night before (where you woke up). On a day you
+ *    change hotels, from the planned arrival at the new hotel onwards, the new hotel;
+ *    an untimed entry on that day uses the new hotel. With only one of the two, that one;
+ *  - an entry not on a day: a Planned hotel at the entry's place;
+ *  - otherwise null, and the map app starts from where you are.
  */
-export function directionsOrigin(entries: Entry[], date: string | null, self: { id?: string; isStay: boolean }): Entry | null {
-  if (!date) return null;
-  const pick = (d: string) => {
-    const s = stayForNight(entries, d);
-    return s && s.id !== self.id ? s : null;
-  };
-  if (self.isStay) return pick(addDays(date, -1));
-  return pick(date) ?? pick(addDays(date, -1));
+export function directionsOrigin(entries: Entry[], at: OriginAt, self: { id?: string; isStay: boolean }): Entry | null {
+  const other = (s: Entry | null) => (s && s.id !== self.id ? s : null);
+  if (!at.date) {
+    if (!at.placeId) return null;
+    const here = entries
+      .filter((e) => e.id !== self.id && isPlanned(e) && e.stay && !e.archived_at && e.place_id === at.placeId)
+      .sort((a, b) => a.stay!.check_in_day.localeCompare(b.stay!.check_in_day));
+    return here[0] ?? null;
+  }
+  const lastNight = other(stayForNight(entries, addDays(at.date, -1)));
+  if (self.isStay) return lastNight;
+  const tonight = other(stayForNight(entries, at.date));
+  if (!lastNight || !tonight || lastNight.id === tonight.id) return lastNight ?? tonight;
+  // Moving day: the new hotel only once you have arrived there.
+  if (at.startMin == null) return tonight;
+  return at.startMin >= stayTimeOf(tonight.stay!, 'arrive').min ? tonight : lastNight;
 }
 
 /** Money as the owner reads it, e.g. "₫2,400,000" or "US$38.50". */

@@ -38,12 +38,25 @@ describe('details panel row actions', () => {
     expect(stayForNight(all, '2030-05-05')).toBeNull();
   });
 
-  it('starts directions from that night\'s hotel, or the previous stop for a hotel', () => {
-    expect(directionsOrigin(all, '2030-05-02', { isStay: false })?.title).toBe('Hotel A');
-    expect(directionsOrigin(all, '2030-05-05', { isStay: false })?.title).toBe('Hotel B'); // last day: the night before
-    expect(directionsOrigin(all, '2030-05-03', { id: b.id, isStay: true })?.title).toBe('Hotel A');
-    expect(directionsOrigin(all, '2030-05-01', { id: a.id, isStay: true })).toBeNull();
-    expect(directionsOrigin(all, null, { isStay: false })).toBeNull();
+  it('starts directions from where you woke up, switching to the new hotel once you arrive', () => {
+    const at = (date: string | null, startMin?: number | null, placeId?: string | null) => ({ date, startMin, placeId });
+    expect(directionsOrigin(all, at('2030-05-02', 600), { isStay: false })?.title).toBe('Hotel A');
+    // Moving day (May 3): Hotel B's arrival defaults to its 15:00 check-in.
+    expect(directionsOrigin(all, at('2030-05-03', 10 * 60), { isStay: false })?.title).toBe('Hotel A');
+    expect(directionsOrigin(all, at('2030-05-03', 16 * 60), { isStay: false })?.title).toBe('Hotel B');
+    expect(directionsOrigin(all, at('2030-05-03'), { isStay: false })?.title).toBe('Hotel B'); // untimed
+    // A planned arrival moves the switch.
+    const early = stay('Hotel C', '2030-06-02', 1, { stay: { ...b.stay!, check_in_day: '2030-06-02', nights: 1, planned_arrival_time: '09:00' } });
+    const before = stay('Hotel D', '2030-06-01', 1);
+    expect(directionsOrigin([early, before], at('2030-06-02', 10 * 60), { isStay: false })?.title).toBe('Hotel C');
+    expect(directionsOrigin(all, at('2030-05-05', 600), { isStay: false })?.title).toBe('Hotel B'); // checkout day
+    expect(directionsOrigin(all, at('2030-05-01', 600), { isStay: false })?.title).toBe('Hotel A'); // first day: tonight's
+    expect(directionsOrigin(all, at('2030-05-03'), { id: b.id, isStay: true })?.title).toBe('Hotel A');
+    expect(directionsOrigin(all, at('2030-05-01'), { id: a.id, isStay: true })).toBeNull();
+    // Not on a day: a hotel at the same place.
+    const placed = stay('Hotel P', '2030-07-01', 2, { place_id: 'p1' });
+    expect(directionsOrigin([placed], at(null, null, 'p1'), { isStay: false })?.title).toBe('Hotel P');
+    expect(directionsOrigin(all, at(null), { isStay: false })).toBeNull();
   });
 
   it('builds map, phone and money text', () => {

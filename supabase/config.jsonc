@@ -456,7 +456,10 @@
   // V1.1 Claude connector. verify_jwt is off so the unauthenticated OAuth discovery request reaches
   // the function; the function itself verifies every token (withSupabase auth: user).
   "functions": {
-    "trip-mcp": { "verify_jwt": false }
+    "trip-mcp": { "verify_jwt": false },
+    // Phase 5 maps: the function verifies the owner's session itself (withSupabase auth: user)
+    // and answers the browser's CORS preflight, which carries no token.
+    "maps": { "verify_jwt": false }
   },
 
   "edge_runtime": {
