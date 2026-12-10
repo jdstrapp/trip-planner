@@ -122,7 +122,9 @@ export default function TripScreen() {
         return;
       }
       if (searching || adding || editingTrip) return;
-      if (ev.key === 'Escape') closeDetails();
+      // Escape closes the details panel only when nothing smaller is open: an edit in the panel
+      // (which cancels just that edit and marks the key handled) or a pop-up picker.
+      if (ev.key === 'Escape' && !ev.defaultPrevented && !typingInField() && !document.querySelector('[aria-modal="true"]')) closeDetails();
       if ((ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') && scope.kind === 'day' && !typingInField() && !ev.altKey && !ev.metaKey && !ev.ctrlKey) {
         const i = days.findIndex((d) => d.id === scope.id);
         const next = days[i + (ev.key === 'ArrowLeft' ? -1 : 1)];

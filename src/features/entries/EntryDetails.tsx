@@ -990,7 +990,11 @@ function InlineInput({
         onBlur={() => end(onCommit)}
         onKeyPress={(e) => {
           const ev = e.nativeEvent as { key: string; shiftKey?: boolean };
-          if (ev.key === 'Escape') end(onCancel);
+          if (ev.key === 'Escape') {
+            // Handled here: cancel this edit only, keep the panel open.
+            (e as unknown as { preventDefault?: () => void }).preventDefault?.();
+            end(onCancel);
+          }
           else if (multiline && ev.key === 'Enter' && !ev.shiftKey) {
             (e as unknown as { preventDefault?: () => void }).preventDefault?.();
             end(onCommit);
