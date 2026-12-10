@@ -22,10 +22,15 @@ type PointerLike = { nativeEvent: { clientY: number }; stopPropagation?: () => v
 export function DayGrid(p: CalendarProps) {
   const { date, entries, format } = p;
   const [drag, setDrag] = useState<Drag>(null);
+  const [early, setEarly] = useState(false);
   // Set while an entry is pressed, so releasing it never also counts as a click on the empty timeline.
   const pressing = useRef(false);
   const events = calEvents(date, entries, p.filters);
   const laid = layoutColumns(events);
+  // The timeline starts at 6:00, or at the hour of an earlier entry; "Show early hours" opens 0:00–6:00.
+  const firstMin = events.length ? Math.min(...events.map((x) => x.s)) : DAY_START;
+  const base = early ? 0 : Math.min(DAY_START, Math.floor(firstMin / 60) * 60);
+  const hours = Array.from({ length: (1440 - base) / 60 }, (_, i) => base / 60 + i);
   const allDay = allDayItems(date, { days: p.days, places: p.places, entries, today: p.today, defaultZone: p.trip.home_time_zone }, p.filters);
   const night = nightOf(date, p.days, entries);
   const inTrip = p.days.some((d) => d.date === date);
@@ -44,7 +49,7 @@ export function DayGrid(p: CalendarProps) {
       if (Math.abs(dy) > 4) moved = true;
       if (!moved) return;
       const delta = snap(Math.round(dy / PX) + 10000) - 10000; // snap the change, not the position
-      cur = kind === 'move' ? { s: Math.max(0, Math.min(1440 - (e0 - s0), s0 + delta)), e: 0 } : { s: s0, e: Math.max(s0 + 15, Math.min(1440, snap(e0 + delta))) };
+      cur = kind === 'move' ? { s: Math.max(base, Math.min(1440 - (e0 - s0), s0 + delta)), e: 0 } : { s: s0, e: Math.max(s0 + 15, Math.min(1440, snap(e0 + delta))) };
       if (kind === 'move') cur.e = cur.s + (e0 - s0);
       setDrag({ id: entry.id, kind, ...cur });
     };
@@ -70,7 +75,7 @@ export function DayGrid(p: CalendarProps) {
     if (!inTrip || pressing.current) return;
     const el = e.currentTarget as HTMLElement | undefined;
     const top = el?.getBoundingClientRect?.().top ?? 0;
-    const m = Math.min(1425, snap((e.nativeEvent.clientY - top) / PX - 7));
+    const m = Math.max(base, Math.min(1425, base + snap((e.nativeEvent.clientY - top) / PX - 7)));
     p.onAddAt(date, minutesText(m, '24h'));
   };
 
@@ -82,22 +87,31 @@ export function DayGrid(p: CalendarProps) {
           {allDay.length ? (
             allDay.map((x, i) => <AllDayChip key={i} item={x} format={format} selectedId={p.selectedId} onSelect={p.onSelect} onOpenDay={p.onOpenDay} />)
           ) : (
-            <Text style={styles.quiet}>Nothing all day</Text>
+            <Text style={styles.quiet}>No deadlines, alerts or entries without a time</Text>
           )}
         </View>
       </View>
 
+      {base > 0 ? (
+        <Pressable accessibilityRole="button" onPress={() => setEarly(true)} style={styles.earlyBtn}>
+          <Text style={styles.earlyText}>Show early hours ({minutesText(0, format)}–{minutesText(base, format)})</Text>
+        </Pressable>
+      ) : early ? (
+        <Pressable accessibilityRole="button" onPress={() => setEarly(false)} style={styles.earlyBtn}>
+          <Text style={styles.earlyText}>Hide early hours</Text>
+        </Pressable>
+      ) : null}
       <View
-        style={[styles.timeline, { height: 24 * HOUR }]}
+        style={[styles.timeline, { height: (1440 - base) * PX }]}
         accessibilityLabel={inTrip ? 'Timeline. Click an empty time to add an entry there.' : 'Timeline'}
         onPointerUp={web ? addAt : undefined}
       >
-        <View pointerEvents="none" style={[styles.shade, { top: 0, height: DAY_START * PX, backgroundColor: calColors.moon }]} />
-        <View pointerEvents="none" style={[styles.shade, { top: DAY_START * PX, height: (DAY_END - DAY_START) * PX, backgroundColor: calColors.sun }]} />
-        <View pointerEvents="none" style={[styles.shade, { top: DAY_END * PX, height: (1440 - DAY_END) * PX, backgroundColor: calColors.moon }]} />
-        {Array.from({ length: 24 }, (_, h) => (
-          <View key={h} pointerEvents="none" style={[styles.hour, { top: h * HOUR }]}>
-            <Text style={styles.hourText}>{h ? minutesText(h * 60, format) : ''}</Text>
+        {base < DAY_START ? <View pointerEvents="none" style={[styles.shade, { top: 0, height: (DAY_START - base) * PX, backgroundColor: calColors.moon }]} /> : null}
+        <View pointerEvents="none" style={[styles.shade, { top: (DAY_START - base) * PX, height: (DAY_END - DAY_START) * PX, backgroundColor: calColors.sun }]} />
+        <View pointerEvents="none" style={[styles.shade, { top: (DAY_END - base) * PX, height: (1440 - DAY_END) * PX, backgroundColor: calColors.moon }]} />
+        {hours.map((h) => (
+          <View key={h} pointerEvents="none" style={[styles.hour, { top: (h * 60 - base) * PX }]}>
+            <Text style={styles.hourText}>{h * 60 > base ? minutesText(h * 60, format) : ''}</Text>
           </View>
         ))}
         <View pointerEvents="box-none" style={styles.layer}>
@@ -117,7 +131,7 @@ export function DayGrid(p: CalendarProps) {
               style={[
                 styles.event,
                 {
-                  top: s * PX + 1,
+                  top: (s - base) * PX + 1,
                   height: Math.max(26, (en - s) * PX - 2),
                   left: `${(col / cols) * 100}%`,
                   width: `${100 / cols}%`,
@@ -173,6 +187,8 @@ const styles = StyleSheet.create({
   missingBand: { borderWidth: 2, borderColor: calColors.missing.border },
   bandLabel: { width: 56, fontFamily: font.family, fontSize: 12, fontWeight: '700', color: colors.mute, paddingTop: 6 },
   bandItems: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  earlyBtn: { alignSelf: 'flex-start', paddingVertical: 4 },
+  earlyText: { fontFamily: font.family, fontSize: 13, color: colors.accent, fontWeight: '600' },
   quiet: { fontFamily: font.family, fontSize: 12, color: colors.mute, paddingVertical: 6 },
   timeline: { position: 'relative', borderWidth: 1, borderColor: colors.line, borderRadius: 10, overflow: 'hidden' },
   layer: { position: 'absolute', top: 0, bottom: 0, left: GUTTER, right: 4 },
