@@ -4,6 +4,7 @@ import type { Entry, Place, TripDay } from '../src/data/models';
 import { agendaDates, allDayItems, calEvents, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap } from '../src/domain/calendar';
 import { defaultFilters } from '../src/domain/filters';
 import { canDrag, canResize, movePayloads } from '../src/features/calendar/moves';
+import { withNewTimes } from '../src/data/optimistic';
 
 // Made-up test trip (not the owner's real plans): May 1–4, 2030.
 const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03', '2030-05-04'].map((date, i) => ({ id: `d${i + 1}`, trip_id: 't1', date, place_id: 'p', night_covered: i < 3 }));
@@ -109,6 +110,15 @@ describe('dragging', () => {
     const d = movePayloads(e, { kind: 'day', date: '2030-05-03' }, ctx);
     if ('error' in d) throw new Error(d.error);
     expect(d.apply.start_at).toBe(at('2030-05-03', '10:00'));
+  });
+  it('shows a dropped entry at its new place before the server answers', () => {
+    const e = timed('Walk', '2030-05-02', '10:00', '11:30');
+    const d = movePayloads(e, { kind: 'day', date: '2030-05-03' }, ctx);
+    if ('error' in d) throw new Error(d.error);
+    const shown = withNewTimes(e, d.apply);
+    expect(calEvents('2030-05-03', [shown], defaultFilters('calendar')).map((x) => x.entry.title)).toEqual(['Walk']);
+    expect(calEvents('2030-05-02', [shown], defaultFilters('calendar'))).toEqual([]);
+    expect(shown.title).toBe('Walk');
   });
   it('never drags stays or multi-day entries, and refuses moves past midnight', () => {
     expect(canDrag(hotel)).toBe(false);

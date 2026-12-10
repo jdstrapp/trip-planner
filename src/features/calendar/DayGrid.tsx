@@ -48,17 +48,22 @@ export function DayGrid(p: CalendarProps) {
       if (kind === 'move') cur.e = cur.s + (e0 - s0);
       setDrag({ id: entry.id, kind, ...cur });
     };
-    const up = () => {
+    const finish = (drop: boolean) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
       setDrag(null);
       pressing.current = false;
-      if (!moved) return; // a plain click: the button's onPress selects it
+      if (!drop || !moved) return; // a plain click: the button's onPress selects it
       if (kind === 'move' && cur.s !== s0) p.onMove(entry, { kind: 'time', startMin: cur.s });
       else if (kind === 'resize' && cur.e !== e0) p.onMove(entry, { kind: 'resize', endMin: cur.e });
     };
+    const up = () => finish(true);
+    // The browser took the gesture (for example to scroll): change nothing.
+    const cancel = () => finish(false);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
   };
 
   const addAt = (e: PointerLike & { currentTarget?: unknown }) => {
@@ -121,6 +126,7 @@ export function DayGrid(p: CalendarProps) {
                 },
                 selected && styles.selected,
                 d && styles.dragging,
+                movable && web ? styles.grab : null,
               ]}
               onPointerDown={web && movable ? (e) => startDrag(e, ev.entry, 'move', ev.s, ev.e) : undefined}
             >

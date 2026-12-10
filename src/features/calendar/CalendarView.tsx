@@ -1,6 +1,6 @@
 // Calendar tab: Agenda, Day, Week and Month (02-information-architecture §4, 05-feature-specification §8).
 // Filters are shared by all four views and kept while the app is open.
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import { IconButton, Notice, Segmented } from '@/components/ui';
 import { mondayOf } from '@/domain/calendar';
@@ -58,7 +58,8 @@ export function CalendarView(p: CalendarProps & { onEditTrip: () => void }) {
 
   return (
     <View style={{ gap: space.md }}>
-      <View style={styles.head}>
+      {/* Stays at the top while the calendar scrolls, so ‹ › and the views are always in reach. */}
+      <View style={[styles.head, Platform.OS === 'web' ? stickyTop : null]}>
         <View style={styles.titleLine}>
           <Text accessibilityRole="header" style={styles.title}>
             {title}
@@ -87,8 +88,11 @@ export function CalendarView(p: CalendarProps & { onEditTrip: () => void }) {
   );
 }
 
+// React Native's types do not list CSS sticky positioning; React Native Web passes it through.
+const stickyTop = { position: 'sticky', top: 0, zIndex: 20 } as unknown as ViewStyle;
+
 const styles = StyleSheet.create({
-  head: { gap: space.sm },
+  head: { gap: space.sm, backgroundColor: colors.bg, paddingVertical: space.sm, borderBottomWidth: 1, borderBottomColor: colors.line },
   titleLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.md },
   title: { fontFamily: font.family, fontSize: 24, fontWeight: '700', color: colors.ink },
   place: { fontFamily: font.family, fontSize: 15, color: colors.mute },

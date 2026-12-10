@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { EntryPayload, PlaceGuidePatch, Profile, TripPayload } from './models';
+import type { Entry, EntryPayload, PlaceGuidePatch, Profile, TripPayload } from './models';
+import { withNewTimes } from './optimistic';
 import * as repo from './repository';
 
 export const keys = {
@@ -67,11 +68,28 @@ export function useSetTripArchived() {
   });
 }
 
+/**
+ * Saving an existing entry shows its new times at once (an optimistic update), so a calendar drag
+ * lands where it was dropped instead of jumping back until the server answers. The server's copy
+ * replaces it when the save finishes; on an error the old list comes back.
+ */
 export function useSaveEntry() {
+  const qc = useQueryClient();
   const invalidate = useInvalidateTrip();
   return useMutation({
     mutationFn: (p: EntryPayload) => repo.saveEntry(p),
-    onSuccess: (_id, p) => invalidate(p.trip_id),
+    onMutate: async (p) => {
+      if (!p.id) return { prev: undefined };
+      const key = keys.entries(p.trip_id);
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<Entry[]>(key);
+      if (prev) qc.setQueryData<Entry[]>(key, prev.map((e) => (e.id === p.id ? withNewTimes(e, p) : e)));
+      return { prev };
+    },
+    onError: (_e, p, ctx) => {
+      if (ctx?.prev) qc.setQueryData(keys.entries(p.trip_id), ctx.prev);
+    },
+    onSettled: (_id, _e, p) => invalidate(p.trip_id),
   });
 }
 

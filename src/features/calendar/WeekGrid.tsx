@@ -1,7 +1,7 @@
 // Week view: seven days in All day, Daytime and Night rows (05-feature-specification §8).
 // Drag a timed entry to another day; stays and multi-day entries do not drag.
 import { useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { allDayItems, calEvents, mondayOf, nightOf } from '@/domain/calendar';
@@ -17,8 +17,10 @@ export function WeekGrid(p: CalendarProps) {
   const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const tripDates = new Set(p.days.map((d) => d.date));
   const placeDates = p.scopePlace ? new Set(p.days.filter((d) => d.place_id === p.scopePlace!.id).map((d) => d.date)) : null;
-  const [dragging, setDragging] = useState<{ id: string; over: string | null } | null>(null);
+  const [dragging, setDragging] = useState<{ id: string; title: string; from: string; over: string | null; x: number; y: number } | null>(null);
   const web = Platform.OS === 'web';
+  const dropText = (d: { from: string; over: string | null }) =>
+    !d.over || d.over === d.from ? 'Drop on another day' : tripDates.has(d.over) ? `Move to ${formatDate(d.over, { weekday: true })}` : 'Not a trip day';
 
   const dropDateAt = (x: number, y: number): string | null => {
     const el = document.elementFromPoint(x, y)?.closest('[id^="wkdrop-"]');
@@ -35,19 +37,33 @@ export function WeekGrid(p: CalendarProps) {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) moved = true;
       if (!moved) return;
       over = dropDateAt(ev.clientX, ev.clientY);
-      setDragging({ id: entry.id, over });
+      setDragging({ id: entry.id, title: entry.title, from, over, x: ev.clientX, y: ev.clientY });
     };
-    const up = () => {
+    const finish = (drop: boolean) => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
       setDragging(null);
-      if (moved && over && over !== from && tripDates.has(over)) p.onMove(entry, { kind: 'day', date: over });
+      if (drop && moved && over && over !== from && tripDates.has(over)) p.onMove(entry, { kind: 'day', date: over });
     };
+    const up = () => finish(true);
+    // The browser took the gesture (for example to scroll): drop nothing.
+    const cancel = () => finish(false);
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
   };
 
   return (
+    <View style={{ gap: 6 }}>
+    {dragging ? (
+      <View pointerEvents="none" style={[ghost, { left: dragging.x + 14, top: dragging.y + 10 }]}>
+        <Text style={styles.ghostTitle} numberOfLines={1}>
+          {dragging.title}
+        </Text>
+        <Text style={[styles.ghostWhere, dragging.over && dragging.over !== dragging.from && !tripDates.has(dragging.over) ? { color: colors.red } : null]}>{dropText(dragging)}</Text>
+      </View>
+    ) : null}
     <ScrollView horizontal contentContainerStyle={{ minWidth: '100%' }}>
       <View style={styles.grid}>
         <View style={styles.labels}>
@@ -108,8 +124,26 @@ export function WeekGrid(p: CalendarProps) {
         })}
       </View>
     </ScrollView>
+    {web ? <Text style={styles.free}>Drag an entry onto another day to move it there at the same time. To change its time, click the date to open the Day view.</Text> : null}
+    </View>
   );
 }
+
+// Follows the pointer during a drag; React Native's types do not list fixed positioning.
+const ghost = {
+  position: 'fixed',
+  zIndex: 1000,
+  maxWidth: 240,
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+  borderRadius: 8,
+  backgroundColor: '#ffffff',
+  borderWidth: 2,
+  borderColor: colors.accent,
+  shadowColor: '#000',
+  shadowOpacity: 0.2,
+  shadowRadius: 10,
+} as unknown as ViewStyle;
 
 const styles = StyleSheet.create({
   grid: { flexDirection: 'row', minWidth: 840, flex: 1, borderWidth: 1, borderColor: colors.line, borderRadius: 10, overflow: 'hidden' },
@@ -130,6 +164,8 @@ const styles = StyleSheet.create({
   nightRow: { minHeight: 56 },
   over: { backgroundColor: '#e3eff0', borderWidth: 2, borderColor: colors.accent },
   free: { fontFamily: font.family, fontSize: 11, color: colors.mute, padding: 2 },
+  ghostTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
+  ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
   // @ts-expect-error web-only cursor and touch handling
   grab: { cursor: 'grab', touchAction: 'none', userSelect: 'none' },
 });
