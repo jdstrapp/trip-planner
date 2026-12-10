@@ -6,18 +6,22 @@ import { StyleSheet, Text, View } from 'react-native';
 import { IconButton } from '@/components/ui';
 import type { Entry, TripDay } from '@/data/models';
 import { dayIssues, localSpan, overlapsFor, overlapsOn, quickFixes, rangeOnStartDay, stayRole, isPlanned, plannedOnDay } from '@/domain/alerts';
+import { stayTime } from '@/domain/calendar';
 import { formatDate } from '@/domain/dates';
 import { formatTime, utcToLocal } from '@/domain/time';
 import { CollapsibleGroups, IssueLine, LinkButton, planStyles, SectionHead, type PlanProps } from './shared';
 import { colors, font, space } from '@/theme/tokens';
 
-const hhmm = (t: string | null) => (t ? t.slice(0, 5) : null);
 
 /** Time label for a row on this day, plus a sort key in minutes. */
 export function dayLabel(e: Entry, date: string, fmt: (t: string) => string): { label: string; sort: number } {
   const role = stayRole(e, date);
-  if (role === 'check_in') return { label: `Check-in${e.stay?.check_in_time ? ` ${fmt(hhmm(e.stay.check_in_time)!)}` : ''}`, sort: 15 * 60 };
-  if (role === 'check_out') return { label: `Check-out${e.stay?.check_out_time ? ` ${fmt(hhmm(e.stay.check_out_time)!)}` : ''}`, sort: 11 * 60 };
+  if (role === 'check_in' || role === 'check_out') {
+    // Planned arrival/departure (the itinerary); the hotel's policy time stands in until set.
+    const t = stayTime(e, role === 'check_in' ? 'arrive' : 'leave')!;
+    const word = role === 'check_in' ? 'Arrive' : 'Leave';
+    return { label: `${word} ${fmt(minutes(t.min))}${t.set ? '' : ' (not set)'}`, sort: t.min };
+  }
   if (role === 'tonight') return { label: 'Tonight', sort: 1440 };
   const span = localSpan(e);
   if (!span) return { label: 'No time', sort: 1439 };

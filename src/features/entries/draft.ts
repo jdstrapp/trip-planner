@@ -14,6 +14,10 @@ export type StayDraft = {
   nights: string;
   check_out_time: string;
   accommodation_name: string;
+  /** Itinerary times; blank means not set yet (the policy time shows instead). */
+  planned_arrival_time: string;
+  planned_departure_time: string;
+  breakfast_included: boolean;
 };
 
 export type TransportDraft = {
@@ -90,6 +94,8 @@ export type DraftContext = {
   tripEnd: string | null;
   /** Zone used when an entry has none yet (the trip's home zone). */
   defaultZone: string;
+  /** A stay's local time zone on its check-in day (for generated breakfasts). */
+  stayZone?: (checkInDay: string) => string;
 };
 
 const s = (v: string | number | null | undefined) => (v == null ? '' : String(v));
@@ -138,7 +144,18 @@ export function newDraft(trip_id: string, zone: string, init: Partial<EntryDraft
 }
 
 export function emptyStay(): StayDraft {
-  return { place_name: '', country: '', check_in_day: '', check_in_time: '', nights: '1', check_out_time: '', accommodation_name: '' };
+  return {
+    place_name: '',
+    country: '',
+    check_in_day: '',
+    check_in_time: '',
+    nights: '1',
+    check_out_time: '',
+    accommodation_name: '',
+    planned_arrival_time: '',
+    planned_departure_time: '',
+    breakfast_included: false,
+  };
 }
 
 export function emptyTransport(zone: string): TransportDraft {
@@ -221,6 +238,9 @@ export function entryToDraft(e: Entry, ctx: DraftContext): EntryDraft {
           nights: String(e.stay.nights),
           check_out_time: hhmm(e.stay.check_out_time),
           accommodation_name: s(e.stay.accommodation_name),
+          planned_arrival_time: hhmm(e.stay.planned_arrival_time),
+          planned_departure_time: hhmm(e.stay.planned_departure_time),
+          breakfast_included: !!e.stay.breakfast_included,
         }
       : null,
     transport: t
@@ -335,6 +355,10 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
     if (!Number.isInteger(nights) || nights < 1 || nights > 366) errors['stay.nights'] = 'Enter a whole number of nights (1 or more).';
     if (inTime === null) errors['stay.check_in_time'] = 'Enter a time such as 15:00 or 3 pm.';
     if (outTime === null) errors['stay.check_out_time'] = 'Enter a time such as 11:00 or 11 am.';
+    const arrive = parseTypedTime(st.planned_arrival_time ?? '');
+    const leave = parseTypedTime(st.planned_departure_time ?? '');
+    if (arrive === null) errors['stay.planned_arrival_time'] = 'Enter a time such as 13:30 or 1:30 pm.';
+    if (leave === null) errors['stay.planned_departure_time'] = 'Enter a time such as 10:00 or 10 am.';
     stay = {
       place_name: st.place_name.trim(),
       country: nn(st.country),
@@ -343,6 +367,9 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
       nights,
       check_out_time: outTime || null,
       accommodation_name: nn(st.accommodation_name),
+      planned_arrival_time: arrive || null,
+      planned_departure_time: leave || null,
+      breakfast_included: !!st.breakfast_included,
     };
   }
 
@@ -456,6 +483,7 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
     ok: true,
     payload: {
       ...(d.id ? { id: d.id } : {}),
+      ...(isStay && ctx.stayZone && stay && isIsoDate(stay.check_in_day) ? { breakfast_time_zone: ctx.stayZone(stay.check_in_day) } : {}),
       trip_id: d.trip_id,
       title: d.title.trim(),
       description: nn(d.description),

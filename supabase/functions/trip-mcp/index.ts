@@ -64,8 +64,12 @@ const stayShape = z
     check_in_date: z.string().optional().describe('Check-in date, YYYY-MM-DD'),
     nights: z.number().int().optional().describe('Number of nights. Give this or check_out_date.'),
     check_out_date: z.string().optional().describe('Check-out date, YYYY-MM-DD. The app computes the nights.'),
-    check_in_time: optText('Local check-in time, e.g. 15:00'),
-    check_out_time: optText('Local check-out time, e.g. 11:00'),
+    check_in_time: optText("The hotel's check-in policy time (local), e.g. 15:00. Not the planned arrival."),
+    check_out_time: optText("The hotel's check-out policy time (local), e.g. 11:00. Not the planned departure."),
+    planned_arrival_time: optText('When the owner plans to arrive on the check-in day (local), e.g. 13:30. This is what the calendar shows.'),
+    planned_departure_time: optText('When the owner plans to leave on the check-out day (local), e.g. 10:00.'),
+    breakfast_included: z.boolean().optional().describe('Breakfast included. When true, the app adds a "Breakfast at …" entry on each morning of the stay at the owner's breakfast time.'),
+    time_zone: optText("The stay's local time zone, e.g. Asia/Ho_Chi_Minh. Needed the first time breakfast_included is set to true."),
     accommodation_name: optText('Hotel or property name if different from the title'),
   })
   .nullable()

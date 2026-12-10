@@ -9,7 +9,7 @@ import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, type ZoneContext } from '@/domain/zones';
 import { localSpan, type QuickFix } from '@/domain/alerts';
-import { formatDate, todayIn } from '@/domain/dates';
+import { addDays, formatDate, todayIn } from '@/domain/dates';
 import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
 import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
@@ -157,7 +157,14 @@ export default function TripScreen() {
     );
   }
 
-  const ctx: DraftContext = { days, tripStart: t.exact_start_date, tripEnd: t.exact_end_date, defaultZone: t.home_time_zone };
+  const ctx: DraftContext = {
+    days,
+    tripStart: t.exact_start_date,
+    tripEnd: t.exact_end_date,
+    defaultZone: t.home_time_zone,
+    // Breakfasts happen the morning after check-in, in that place's time.
+    stayZone: (checkIn) => autoZone(zoneCtx, addDays(checkIn, 1)),
+  };
   const today = todayIn(deviceTimeZone());
   const selectedEntry = selected ? all.find((e) => e.id === selected) ?? null : null;
   const detailsOpen = !!selectedEntry || !!newEntry;
@@ -207,7 +214,9 @@ export default function TripScreen() {
         ? `${e.title} moved to ${formatTime(`${String(Math.floor(m.startMin / 60)).padStart(2, '0')}:${String(m.startMin % 60).padStart(2, '0')}`, format)}`
         : m.kind === 'resize'
           ? `${e.title} now ends ${formatTime(`${String(Math.floor(m.endMin / 60)).padStart(2, '0')}:${String(m.endMin % 60).padStart(2, '0')}`, format)}`
-          : `${e.title} moved to ${formatDate(m.date, { weekday: true })}`;
+          : m.kind === 'stay'
+            ? `${m.role === 'arrive' ? 'Planned arrival' : 'Planned departure'} at ${e.title}: ${formatTime(`${String(Math.floor(m.startMin / 60)).padStart(2, '0')}:${String(m.startMin % 60).padStart(2, '0')}`, format)}`
+            : `${e.title} moved to ${formatDate(m.date, { weekday: true })}`;
     void saveWithUndo(movePayloads(e, m, ctx), text);
   }
 

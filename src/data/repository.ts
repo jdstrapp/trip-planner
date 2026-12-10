@@ -38,12 +38,12 @@ const TRIP_COLUMNS =
   'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,archived_at,created_at,updated_at';
 
 export async function fetchProfile(): Promise<Profile | null> {
-  const { data, error } = await supabase.from('profiles').select('id,display_name,time_format,map_app').maybeSingle();
+  const { data, error } = await supabase.from('profiles').select('id,display_name,time_format,map_app,ui_preferences').maybeSingle();
   if (error) fail('Loading preferences', error);
   return data as Profile | null;
 }
 
-export async function updateProfile(id: string, patch: Partial<Pick<Profile, 'time_format' | 'map_app'>>): Promise<void> {
+export async function updateProfile(id: string, patch: Partial<Pick<Profile, 'time_format' | 'map_app' | 'ui_preferences'>>): Promise<void> {
   const { error } = await supabase.from('profiles').update(patch).eq('id', id);
   if (error) fail('Saving preferences', error);
 }

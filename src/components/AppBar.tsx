@@ -2,10 +2,15 @@ import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { useProfile, useUpdateProfile } from '@/data/hooks';
+import { DEFAULT_BREAKFAST_TIME } from '@/data/models';
+import { formatTime } from '@/domain/time';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
 import { ConnectedApps } from './ConnectedApps';
 import { Button, MenuChip } from './ui';
+
+/** Breakfast start choices, 05:00 to 10:00 in half hours. */
+const BREAKFAST_TIMES = Array.from({ length: 11 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 
 /** Top bar: brand or trip title on the left, time format and sign-out on the right. */
 export function AppBar({ left }: { left?: ReactNode }) {
@@ -33,6 +38,20 @@ export function AppBar({ left }: { left?: ReactNode }) {
               { value: '12h', label: '12-hour (3:30 pm)' },
             ]}
             onChange={(v) => update.mutate({ id: profile.data!.id, patch: { time_format: v } })}
+          />
+        ) : null}
+        {profile.data ? (
+          <MenuChip
+            label="Breakfast time"
+            value={profile.data.ui_preferences?.breakfast_time ?? DEFAULT_BREAKFAST_TIME}
+            options={BREAKFAST_TIMES.map((v) => ({
+              value: v,
+              label: `Breakfast ${formatTime(v, profile.data!.time_format)}`,
+              hint: 'For new breakfasts at hotels with breakfast included',
+            }))}
+            onChange={(v) =>
+              update.mutate({ id: profile.data!.id, patch: { ui_preferences: { ...profile.data!.ui_preferences, breakfast_time: v } } })
+            }
           />
         ) : null}
         <ConnectedApps />

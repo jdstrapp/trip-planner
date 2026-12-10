@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   place: { fontFamily: font.family, fontSize: 13, color: colors.mute },
   list: { borderWidth: 1, borderColor: colors.line, borderRadius: 8, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 48, paddingRight: space.md, borderTopWidth: 1, borderTopColor: colors.line, marginTop: -1 },
-  selected: { backgroundColor: '#e3eff0' },
+  selected: { backgroundColor: colors.accentTint },
   bar: { width: 4, alignSelf: 'stretch' },
   time: { width: 150, fontFamily: font.family, fontSize: 13, color: colors.mute },
   title: { fontFamily: font.family, fontSize: 14, fontWeight: '600', color: colors.ink },

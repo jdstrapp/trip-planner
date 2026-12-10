@@ -96,6 +96,17 @@ describe('add_entry payloads', () => {
     expect(r.marked).toEqual(expect.arrayContaining(['stay.place_name', 'stay.check_in_day', 'stay.nights', 'stay.check_in_time', 'booking_status']));
   });
 
+  it('keeps planned times apart from policy times, and needs a zone to start breakfasts', () => {
+    const stay = { place_name: 'Porto', check_in_date: '2030-05-03', nights: 2, check_in_time: '15:00', planned_arrival_time: '1:30 pm' };
+    const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay }, ctx, undefined, NOW));
+    expect(r.payload.stay).toMatchObject({ check_in_time: '15:00', planned_arrival_time: '13:30' });
+    expect(r.payload.stay).not.toHaveProperty('planned_departure_time');
+    expect(r.payload.stay).not.toHaveProperty('breakfast_included');
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay: { ...stay, breakfast_included: true } }, ctx))).toMatch(/stay.time_zone/);
+    const b = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay: { ...stay, breakfast_included: true, time_zone: 'Europe/Lisbon' } }, ctx, undefined, NOW));
+    expect(b.payload).toMatchObject({ breakfast_time_zone: 'Europe/Lisbon', stay: { breakfast_included: true } });
+  });
+
   it('refuses stay details on other types, and a stay without its dates', () => {
     expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', stay: { place_name: 'Porto' } }, ctx))).toMatch(/only entries of type "Stay"/);
     expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Stay' }, ctx))).toMatch(/needs stay.place_name/);

@@ -9,7 +9,7 @@ import { groupEntries } from '@/domain/entryTypes';
 import type { TimeFormat } from '@/domain/time';
 import { EntryRow } from '@/features/entries/EntryList';
 import type { Scope } from '@/features/trip/Sidebar';
-import { colors, font, space } from '@/theme/tokens';
+import { colors, font, grey, space, teal } from '@/theme/tokens';
 
 /** Everything a planning view needs; the trip screen owns the state. */
 export type PlanProps = {
@@ -281,16 +281,16 @@ const styles = StyleSheet.create({
   menuItem: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md },
   menuText: { fontFamily: font.family, fontSize: 15, color: colors.ink },
   menuNote: { fontFamily: font.family, fontSize: 12, color: colors.mute, paddingHorizontal: space.md, paddingTop: space.sm },
-  scopeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 32, paddingHorizontal: 10, borderRadius: 999, backgroundColor: '#e3eff0' },
+  scopeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', minHeight: 32, paddingHorizontal: 10, borderRadius: 999, backgroundColor: colors.accentTint },
   scopeText: { fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.accent },
   scopeX: { fontSize: 16, color: colors.accent },
   card: { minWidth: 240, borderWidth: 1, borderColor: colors.line, borderRadius: 10, padding: space.lg, gap: space.sm, backgroundColor: colors.card },
   cardTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   sectionTitle: { fontFamily: font.family, fontSize: 16, fontWeight: '700', color: colors.ink },
-  toast: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.lg, alignSelf: 'center', maxWidth: 560, flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: '#2f3437', borderRadius: 10, paddingLeft: space.lg, paddingRight: space.xs, paddingVertical: space.xs, minHeight: 48 },
-  toastText: { fontFamily: font.family, fontSize: 14, color: '#fff', flex: 1 },
+  toast: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.lg, alignSelf: 'center', maxWidth: 560, flexDirection: 'row', alignItems: 'center', gap: space.sm, backgroundColor: grey[900], borderRadius: 10, paddingLeft: space.lg, paddingRight: space.xs, paddingVertical: space.xs, minHeight: 48 },
+  toastText: { fontFamily: font.family, fontSize: 14, color: grey[50], flex: 1 },
   toastBtn: { minHeight: 40, minWidth: 40, justifyContent: 'center', alignItems: 'center', paddingHorizontal: space.sm },
-  toastUndo: { fontFamily: font.family, fontSize: 14, fontWeight: '700', color: '#8fd3d8' },
-  toastX: { fontSize: 20, color: '#ccc' },
+  toastUndo: { fontFamily: font.family, fontSize: 14, fontWeight: '700', color: teal[200] },
+  toastX: { fontSize: 20, color: grey[300] },
 });

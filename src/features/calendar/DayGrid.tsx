@@ -9,7 +9,8 @@ import { overlapsFor } from '@/domain/alerts';
 import { allDayItems, calEvents, DAY_END, DAY_START, layoutColumns, nightOf, snap, snapDelta } from '@/domain/calendar';
 import { canDrag, canResize } from '@/features/calendar/moves';
 import { calColors, colors, font, space } from '@/theme/tokens';
-import { AllDayChip, minutesText, NightChip, toneStyle, type CalendarProps } from './parts';
+import { Icon } from '@/components/Icon';
+import { AllDayChip, entryIcon, minutesText, NightChip, statusMark, toneStyle, type CalendarProps } from './parts';
 
 const HOUR = 48;
 const PX = HOUR / 60;
@@ -37,7 +38,7 @@ export function DayGrid(p: CalendarProps) {
   const web = Platform.OS === 'web';
 
   /** Tracks a pointer drag on the window; a tiny movement counts as a click. */
-  const startDrag = (e: PointerLike, entry: Entry, kind: 'move' | 'resize', s0: number, e0: number) => {
+  const startDrag = (e: PointerLike, entry: Entry, kind: 'move' | 'resize', s0: number, e0: number, role?: 'arrive' | 'leave') => {
     e.stopPropagation?.();
     e.preventDefault?.();
     pressing.current = true;
@@ -60,7 +61,7 @@ export function DayGrid(p: CalendarProps) {
       setDrag(null);
       pressing.current = false;
       if (!drop || !moved) return; // a plain click: the button's onPress selects it
-      if (kind === 'move' && cur.s !== s0) p.onMove(entry, { kind: 'time', startMin: cur.s });
+      if (kind === 'move' && cur.s !== s0) p.onMove(entry, role ? { kind: 'stay', role, startMin: cur.s } : { kind: 'time', startMin: cur.s });
       else if (kind === 'resize' && cur.e !== e0) p.onMove(entry, { kind: 'resize', endMin: cur.e });
     };
     const up = () => finish(true);
@@ -120,12 +121,14 @@ export function DayGrid(p: CalendarProps) {
           const d = drag?.id === ev.entry.id ? drag : null;
           const s = d ? d.s : ev.s;
           const en = d ? d.e : ev.e;
-          const movable = ev.movable && canDrag(ev.entry);
-          const resizable = movable && canResize(ev.entry);
+          const movable = ev.movable && (ev.stay ? !ev.entry.archived_at : canDrag(ev.entry));
+          const resizable = movable && !ev.stay && canResize(ev.entry);
           const tone = toneStyle(ev.entry);
+          const mark = statusMark(ev.entry);
           const clash = !ev.entry.stay && overlapsFor(ev.entry, entries).length > 0;
           const selected = ev.entry.id === p.selectedId;
-          const label = `${ev.label ? `${ev.label} · ` : ''}${minutesText(s, format)}${ev.label ? '' : `–${minutesText(en, format)}`}${clash ? ' · overlaps' : ''}`;
+          const stayText = ev.stay ? (ev.stay.notSet ? ` · planned ${ev.stay.role === 'arrive' ? 'arrival' : 'departure'} not set` : ev.stay.note ? ` · ${ev.stay.note}` : '') : '';
+          const label = `${ev.label ? `${ev.label} ` : ''}${minutesText(s, format)}${ev.label ? '' : `–${minutesText(en, format)}`}${clash ? ' · overlaps' : ''}${stayText}`;
           return (
             <View
               key={`${ev.entry.id}-${ev.label}`}
@@ -139,11 +142,12 @@ export function DayGrid(p: CalendarProps) {
                   backgroundColor: tone.bg,
                   borderColor: clash ? colors.red : tone.border,
                 },
+                mark?.dashed && !selected ? { borderStyle: 'dashed' } : null,
                 selected && styles.selected,
                 d && styles.dragging,
                 movable && web ? styles.grab : null,
               ]}
-              onPointerDown={web && movable ? (e) => startDrag(e, ev.entry, 'move', ev.s, ev.e) : undefined}
+              onPointerDown={web && movable ? (e) => startDrag(e, ev.entry, 'move', ev.s, ev.e, ev.stay?.role) : undefined}
             >
               <Pressable
                 accessibilityRole="button"
@@ -151,9 +155,14 @@ export function DayGrid(p: CalendarProps) {
                 onPress={() => p.onSelect(ev.entry.id)}
                 style={[styles.eventInner, movable && web ? styles.grab : null]}
               >
-                <Text style={[styles.eventTime, { color: tone.ink }]} numberOfLines={1}>
-                  {label}
-                </Text>
+                <View style={styles.eventLine}>
+                  <Icon name={entryIcon(ev.entry)} size={12} color={tone.ink} strokeWidth={2} />
+                  <Text style={[styles.eventTime, { color: tone.ink }]} numberOfLines={1}>
+                    {label}
+                  </Text>
+                  {mark ? <Icon name={mark.icon} size={12} color={tone.ink} strokeWidth={2.2} /> : null}
+                  {mark ? <Text style={[styles.eventTime, { color: tone.ink }]}>{mark.word}</Text> : null}
+                </View>
                 <Text style={[styles.eventTitle, { color: tone.ink }]} numberOfLines={2}>
                   {ev.entry.title}
                   {ev.entry.transport?.destination ? ` → ${ev.entry.transport.destination}` : ''}
@@ -197,7 +206,8 @@ const styles = StyleSheet.create({
   hour: { position: 'absolute', left: 0, right: 0, height: HOUR, borderTopWidth: 1, borderTopColor: colors.line },
   hourText: { width: GUTTER - 8, textAlign: 'right', fontFamily: font.family, fontSize: 11, color: colors.mute, marginTop: -7, backgroundColor: 'transparent' },
   event: { position: 'absolute', borderWidth: 1, borderRadius: 6, overflow: 'hidden' },
-  selected: { borderColor: colors.ink, borderWidth: 2 },
+  selected: { borderColor: colors.accent, borderWidth: 2 },
+  eventLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   dragging: { opacity: 0.85, zIndex: 10, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8 },
   eventInner: { flex: 1, paddingHorizontal: 6, paddingVertical: 2 },
   // @ts-expect-error web-only cursor and touch handling

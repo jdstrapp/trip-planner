@@ -5,7 +5,12 @@ import { localSpan, minToHhmm, rangeOnStartDay } from '@/domain/alerts';
 import { addDays, daysBetween } from '@/domain/dates';
 import { draftToPayload, entryToDraft, type DraftContext } from '@/features/entries/draft';
 
-export type Move = { kind: 'time'; startMin: number } | { kind: 'resize'; endMin: number } | { kind: 'day'; date: string };
+export type Move =
+  | { kind: 'time'; startMin: number }
+  | { kind: 'resize'; endMin: number }
+  | { kind: 'day'; date: string }
+  /** A stay's planned arrival or departure time (dates and nights never change by dragging). */
+  | { kind: 'stay'; role: 'arrive' | 'leave'; startMin: number };
 
 export type MoveResult = { apply: EntryPayload; undo: EntryPayload } | { error: string };
 
@@ -22,6 +27,18 @@ export function canResize(e: Entry): boolean {
 }
 
 export function movePayloads(e: Entry, move: Move, ctx: DraftContext): MoveResult {
+  if (move.kind === 'stay') {
+    if (!e.stay || e.archived_at) return { error: 'This stay cannot be changed here. Open it to check.' };
+    if (move.startMin < 0 || move.startMin >= 1440) return { error: 'Keep the time within the day.' };
+    const original = entryToDraft(e, ctx);
+    const d = structuredClone(original);
+    d.stay![move.role === 'arrive' ? 'planned_arrival_time' : 'planned_departure_time'] = minToHhmm(move.startMin);
+    const apply = draftToPayload(d, ctx, original);
+    if (!apply.ok) return { error: Object.values(apply.errors)[0] ?? 'This change could not be saved.' };
+    const undo = draftToPayload(original, ctx);
+    if (!undo.ok) return { error: 'This entry has a value that needs fixing first. Open it to check.' };
+    return { apply: apply.payload, undo: undo.payload };
+  }
   if (!canDrag(e)) return { error: 'Stays and entries spanning several days cannot be dragged. Open the entry to change its dates.' };
   const span = localSpan(e)!;
   const r = rangeOnStartDay(span);

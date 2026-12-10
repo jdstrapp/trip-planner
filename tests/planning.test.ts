@@ -39,7 +39,7 @@ function entry(p: Partial<Entry>): Entry {
     start_at: null, end_at: null, start_time_zone: null, end_time_zone: null,
     address: null, local_address: null, local_name: null, phone: null, website: null, email: null,
     reserve_url: null, notes: null, source: null, source_url: null, checked_at: null,
-    pin_status: 'missing', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null,
+    pin_status: 'missing', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null, breakfast_of: null,
     custom_metadata: {}, created_at: '', updated_at: '', archived_at: null,
     stay: null, transport: null, booking: null, payments: [], deadlines: [],
     ...p,
@@ -55,7 +55,7 @@ const flight = (date: string, p: Partial<Entry> = {}) =>
     ...p,
   });
 const stay = (check_in_day: string, nights: number, p: Partial<Entry> = {}) =>
-  entry({ type: 'Stay', stay: { check_in_day, check_in_time: null, nights, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null }, ...p });
+  entry({ type: 'Stay', stay: { check_in_day, check_in_time: null, nights, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null, planned_arrival_time: null, planned_departure_time: null, breakfast_included: false }, ...p });
 
 describe('times are read in the entry\'s own zone', () => {
   it('uses local wall time and date, not UTC', () => {
@@ -219,7 +219,7 @@ describe('filters', () => {
 describe('places', () => {
   it('builds the location table: stays, arrival travel, to-book and ideas per place', () => {
     const lisStay = stay('2030-05-01', 2, { title: 'Hotel Lis', booking_status: 'booked' });
-    const opoStay = stay('2030-05-03', 1, { title: 'Hotel Opo', booking_status: 'to_book', stay: { check_in_day: '2030-05-03', check_in_time: null, nights: 1, check_out_time: null, accommodation_name: null, place_name: 'Porto', country: null } });
+    const opoStay = stay('2030-05-03', 1, { title: 'Hotel Opo', booking_status: 'to_book', stay: { check_in_day: '2030-05-03', check_in_time: null, nights: 1, check_out_time: null, accommodation_name: null, place_name: 'Porto', country: null, planned_arrival_time: null, planned_departure_time: null, breakfast_included: false } });
     const train = flight('2030-05-03', { title: 'Train', booking_status: 'to_book' });
     const idea = entry({ title: 'Idea', stage: 'idea', place_id: 'opo' });
     const rows = locationRows(places, days, [lisStay, opoStay, train, idea]);

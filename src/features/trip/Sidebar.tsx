@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Place, Trip, TripDay } from '@/data/models';
 import { formatDate } from '@/domain/dates';
-import { colors, font, space } from '@/theme/tokens';
+import { colors, font, space, status, teal } from '@/theme/tokens';
 
 export type Scope = { kind: 'trip' } | { kind: 'place'; id: string } | { kind: 'day'; id: string };
 
@@ -101,7 +101,7 @@ function Item({ label, sub, on, onPress, indent, warn }: { label: string; sub?: 
       accessibilityState={{ selected: on }}
       accessibilityLabel={[label, sub, warn].filter(Boolean).join(', ')}
       onPress={onPress}
-      style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.item, indent && styles.indent, (on || hovered) && styles.itemOn]}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [styles.item, indent && styles.indent, hovered && styles.itemHover, pressed && styles.itemPress, on && styles.itemOn]}
     >
       <View style={styles.itemLine}>
         <Text style={[styles.itemText, on && { fontWeight: '700' }]} numberOfLines={1}>
@@ -117,15 +117,17 @@ function Item({ label, sub, on, onPress, indent, warn }: { label: string; sub?: 
 const styles = StyleSheet.create({
   side: { flex: 1, backgroundColor: colors.side, paddingHorizontal: space.sm, paddingTop: space.sm },
   back: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm },
-  backText: { fontFamily: font.family, fontSize: 14, color: '#cfe3e4', fontWeight: '600' },
-  tripName: { fontFamily: font.family, fontSize: 18, fontWeight: '700', color: '#fff', paddingHorizontal: space.sm, paddingBottom: space.md },
-  heading: { fontFamily: font.family, fontSize: 11, fontWeight: '700', color: '#9fc4c6', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: space.sm, paddingTop: space.lg, paddingBottom: space.xs },
+  backText: { fontFamily: font.family, fontSize: 14, color: teal[100], fontWeight: '600' },
+  tripName: { fontFamily: font.family, fontSize: 18, fontWeight: '700', color: colors.sideInk, paddingHorizontal: space.sm, paddingBottom: space.md },
+  heading: { fontFamily: font.family, fontSize: 11, fontWeight: '700', color: colors.sideMute, textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: space.sm, paddingTop: space.lg, paddingBottom: space.xs },
   item: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.sm, borderRadius: 6 },
   indent: { paddingLeft: space.xl, minHeight: 36 },
-  itemOn: { backgroundColor: 'rgba(255,255,255,0.12)' },
+  itemHover: { backgroundColor: colors.sideHover },
+  itemPress: { backgroundColor: colors.sidePress },
+  itemOn: { backgroundColor: colors.sidePress },
   itemLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  itemText: { fontFamily: font.family, fontSize: 14, color: '#fff', flexShrink: 1 },
-  sub: { fontFamily: font.family, fontSize: 12, color: '#b7d3d4' },
-  warn: { fontFamily: font.family, fontSize: 11, color: '#ffd2a8', fontWeight: '700' },
-  note: { fontFamily: font.family, fontSize: 13, color: '#b7d3d4', padding: space.sm },
+  itemText: { fontFamily: font.family, fontSize: 14, color: colors.sideInk, flexShrink: 1 },
+  sub: { fontFamily: font.family, fontSize: 12, color: colors.sideMute },
+  warn: { fontFamily: font.family, fontSize: 11, color: status.toBook[300], fontWeight: '700' },
+  note: { fontFamily: font.family, fontSize: 13, color: colors.sideMute, padding: space.sm },
 });

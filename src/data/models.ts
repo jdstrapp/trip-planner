@@ -9,7 +9,14 @@ export type Profile = {
   display_name: string | null;
   time_format: TimeFormat;
   map_app: 'google' | 'apple';
+  /** Free-form owner preferences, e.g. breakfast_time ('07:00'). */
+  ui_preferences: UiPreferences;
 };
+
+export type UiPreferences = { breakfast_time?: string } & Record<string, unknown>;
+
+/** Start of generated breakfasts when the owner has not chosen one. */
+export const DEFAULT_BREAKFAST_TIME = '07:00';
 
 export type Place = {
   id: string;
@@ -83,6 +90,10 @@ export type Stay = {
   accommodation_name: string | null;
   place_name: string;
   country: string | null;
+  /** Itinerary times (local, the stay's place zone); separate from the hotel's policy times. */
+  planned_arrival_time: string | null;
+  planned_departure_time: string | null;
+  breakfast_included: boolean;
 };
 
 export type TransportMode = 'flight' | 'train' | 'ride' | 'rental_car';
@@ -164,6 +175,8 @@ export type Entry = {
   longitude: number | null;
   ai_fields: AiFields;
   parent_entry_id: string | null;
+  /** The stay this generated breakfast belongs to (breakfast included). */
+  breakfast_of: string | null;
   custom_metadata: Record<string, unknown>;
   /** 'claude' when created through the V1.1 connector; set by the database, never by the client. */
   created_via: 'app' | 'claude';
@@ -180,9 +193,13 @@ export type Entry = {
 /** Payload for public.save_entry: the entry plus optional parts (see migration). */
 export type EntryPayload = Omit<
   Entry,
-  'id' | 'created_via' | 'created_at' | 'updated_at' | 'archived_at' | 'stay' | 'transport' | 'booking' | 'payments' | 'deadlines'
+  'id' | 'breakfast_of' | 'created_via' | 'created_at' | 'updated_at' | 'archived_at' | 'stay' | 'transport' | 'booking' | 'payments' | 'deadlines'
 > & {
   id?: string;
+  /** Left out by the app: the database keeps the stored link. */
+  breakfast_of?: string | null;
+  /** The stay's local time zone, used by the database for new breakfasts. Not stored. */
+  breakfast_time_zone?: string | null;
   stay?: Omit<Stay, 'check_out_day'> | null;
   transport?: Transport | null;
   booking?: Booking | null;

@@ -110,7 +110,7 @@ export default function Trips() {
 }
 
 const styles = StyleSheet.create({
-  shell: { flex: 1, backgroundColor: '#f7f7f5' },
+  shell: { flex: 1, backgroundColor: colors.hover },
   content: { padding: space.xl, gap: space.lg, maxWidth: 1100, width: '100%', alignSelf: 'center' },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   title: { fontFamily: font.family, fontSize: 28, fontWeight: '700', color: colors.ink },

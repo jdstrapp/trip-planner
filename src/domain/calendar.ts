@@ -28,9 +28,11 @@ export type CalEvent = {
   /** Minutes from local midnight on this date. */
   s: number;
   e: number;
-  label: '' | 'Check-in' | 'Check-out' | 'Starts' | 'Ends' | 'Departs' | 'Arrives';
-  /** Timed drag/resize allowed (never for stays or multi-day entries). */
+  label: '' | 'Arrive' | 'Leave' | 'Starts' | 'Ends' | 'Departs' | 'Arrives';
+  /** Timed drag allowed (never multi-day entries; for stays, only the planned arrive/leave time). */
   movable: boolean;
+  /** Stay moments: which planned time this is, whether it is set, and a gentle note. */
+  stay?: { role: 'arrive' | 'leave'; notSet: boolean; note: string | null };
 };
 
 export type AllDayItem =
@@ -41,7 +43,7 @@ export type AllDayItem =
 
 export type Night = { kind: 'stay'; entry: Entry; inTour: Entry | null } | { kind: 'missing' } | { kind: 'trip_ends' } | { kind: 'outside' };
 
-const toMin = (hhmm: string | null) => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : null);
+const toMin = (hhmm: string | null | undefined) => (hhmm ? Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) : null);
 const isMulti = (span: LocalSpan) => span.endDate !== null && span.endDate !== span.startDate;
 
 export const snap = (m: number) => Math.max(0, Math.min(1440, Math.round(m / SNAP) * SNAP));
@@ -57,13 +59,10 @@ export function calEvents(date: string, entries: Entry[], filters: Filters): Cal
     if (!ok.has(e.id)) continue;
     if (e.stay) {
       if (e.parent_entry_id) continue; // tour nights show in the night band
-      if (e.stay.check_in_day === date) {
-        const s = toMin(e.stay.check_in_time) ?? DEFAULT_CHECK_IN;
-        out.push({ entry: e, s, e: Math.min(1440, s + 30), label: 'Check-in', movable: false });
-      }
-      if (checkOutDay(e) === date) {
-        const s = toMin(e.stay.check_out_time) ?? DEFAULT_CHECK_OUT;
-        out.push({ entry: e, s, e: Math.min(1440, s + 30), label: 'Check-out', movable: false });
+      for (const role of ['arrive', 'leave'] as const) {
+        if ((role === 'arrive' ? e.stay.check_in_day : checkOutDay(e)) !== date) continue;
+        const t = stayTime(e, role)!;
+        out.push({ entry: e, s: t.min, e: Math.min(1440, t.min + 30), label: role === 'arrive' ? 'Arrive' : 'Leave', movable: true, stay: { role, notSet: !t.set, note: t.note } });
       }
       continue;
     }
@@ -79,6 +78,32 @@ export function calEvents(date: string, entries: Entry[], filters: Filters): Cal
   }
   return out.sort((a, b) => a.s - b.s || a.e - b.e || a.entry.title.localeCompare(b.entry.title));
 }
+
+/**
+ * A stay's planned arrival (check-in day) or departure (check-out day). The planned time is the
+ * itinerary; the hotel's check-in/check-out times are policy. Until a planned time is set, the
+ * policy time (else 15:00 / 11:00) stands in. `note` is the gentle early-arrival / late-departure note.
+ */
+export function stayTime(e: Entry, role: 'arrive' | 'leave'): { min: number; set: boolean; note: string | null } | null {
+  return e.stay ? stayTimeOf(e.stay, role) : null;
+}
+
+/** The same, from a stay's four times (saved values or the details panel's draft). */
+export function stayTimeOf(
+  st: { check_in_time: string | null; check_out_time: string | null; planned_arrival_time: string | null; planned_departure_time: string | null },
+  role: 'arrive' | 'leave',
+): { min: number; set: boolean; note: string | null } {
+  const planned = toMin(role === 'arrive' ? st.planned_arrival_time : st.planned_departure_time);
+  const policySet = toMin(role === 'arrive' ? st.check_in_time : st.check_out_time);
+  const policy = policySet ?? (role === 'arrive' ? DEFAULT_CHECK_IN : DEFAULT_CHECK_OUT);
+  const min = planned ?? policy;
+  let note: string | null = null;
+  if (planned !== null && role === 'arrive' && planned < policy) note = `before check-in ${hhmmOf(policy)}: ask about early check-in or bag storage`;
+  if (planned !== null && role === 'leave' && planned > policy) note = `after check-out ${hhmmOf(policy)}: ask about late check-out or bag storage`;
+  return { min, set: planned !== null, note };
+}
+
+const hhmmOf = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
 /** All-day band: missing travel, entries on the day without a time, middle days of long entries, deadlines. */
 export function allDayItems(

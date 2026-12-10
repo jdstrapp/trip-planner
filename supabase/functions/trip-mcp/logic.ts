@@ -36,6 +36,9 @@ export type StayRow = {
   accommodation_name: string | null;
   place_name: string;
   country: string | null;
+  planned_arrival_time?: string | null;
+  planned_departure_time?: string | null;
+  breakfast_included?: boolean;
 };
 export type TransportRow = {
   transport_mode: TransportMode;
@@ -119,6 +122,12 @@ export type StayInput = {
   check_in_time?: Opt<string>;
   check_out_time?: Opt<string>;
   accommodation_name?: Opt<string>;
+  /** Itinerary times (local), separate from the hotel's check-in/check-out policy times. */
+  planned_arrival_time?: Opt<string>;
+  planned_departure_time?: Opt<string>;
+  breakfast_included?: boolean;
+  /** The stay's local zone, used for new breakfasts. */
+  time_zone?: Opt<string>;
 };
 
 export type TransportInput = {
@@ -443,6 +452,7 @@ export function buildEntryPayload(
 
   // Stay.
   let stay: Record<string, unknown> | undefined;
+  let breakfastZone: string | null = null;
   if (isStay && (input.stay || !existing?.stay)) {
     const cur = existing?.stay ?? null;
     const s = input.stay ?? {};
@@ -470,7 +480,21 @@ export function buildEntryPayload(
         check_out_time: outT,
         accommodation_name: has(s, 'accommodation_name') ? clean(s.accommodation_name) : cur?.accommodation_name ?? null,
       };
-      const map: Record<string, string> = { place_name: 'place_name', country: 'country', check_in_date: 'check_in_day', nights: 'nights', check_out_date: 'nights', check_in_time: 'check_in_time', check_out_time: 'check_out_time', accommodation_name: 'accommodation_name' };
+      // Keys left out keep their stored values (the database only changes keys that are sent).
+      for (const k of ['planned_arrival_time', 'planned_departure_time'] as const) {
+        if (has(s, k)) stay[k] = clean(s[k]) ? time(s[k] as string, `stay.${k}`, errors) : null;
+      }
+      if (has(s, 'breakfast_included')) {
+        if (typeof s.breakfast_included !== 'boolean') errors.push('stay.breakfast_included: true or false.');
+        else stay.breakfast_included = s.breakfast_included;
+      }
+      if (has(s, 'time_zone')) {
+        const z = zone(s.time_zone, 'stay.time_zone', errors);
+        if (z) breakfastZone = z;
+      } else if (s.breakfast_included === true && !cur?.breakfast_included) {
+        errors.push("stay.time_zone: give the stay's local time zone (e.g. Asia/Ho_Chi_Minh) so breakfasts are at the right local time.");
+      }
+      const map: Record<string, string> = { place_name: 'place_name', country: 'country', check_in_date: 'check_in_day', nights: 'nights', check_out_date: 'nights', check_in_time: 'check_in_time', check_out_time: 'check_out_time', accommodation_name: 'accommodation_name', planned_arrival_time: 'planned_arrival_time', planned_departure_time: 'planned_departure_time', breakfast_included: 'breakfast_included' };
       for (const k of Object.keys(map)) if (has(s, k)) mark(`stay.${map[k]}`);
     }
   }
@@ -568,6 +592,7 @@ export function buildEntryPayload(
 
   const payload: Record<string, unknown> = { ...p };
   if (stay !== undefined) payload.stay = stay;
+  if (breakfastZone) payload.breakfast_time_zone = breakfastZone;
   if (transport !== undefined) payload.transport = transport;
   if (booking !== undefined) payload.booking = booking;
   return { ok: true, payload, marked: [...new Set(marked)] };
@@ -683,6 +708,11 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
           check_in: e.stay.check_in_day,
           check_out: e.stay.check_out_day ?? addDays(e.stay.check_in_day, e.stay.nights),
           nights: e.stay.nights,
+          check_in_policy: e.stay.check_in_time?.slice(0, 5) ?? null,
+          check_out_policy: e.stay.check_out_time?.slice(0, 5) ?? null,
+          planned_arrival: e.stay.planned_arrival_time?.slice(0, 5) ?? null,
+          planned_departure: e.stay.planned_departure_time?.slice(0, 5) ?? null,
+          breakfast_included: !!e.stay.breakfast_included,
         }
       : undefined,
     transport: e.transport

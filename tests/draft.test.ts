@@ -121,7 +121,7 @@ describe('entry -> draft round trip', () => {
     start_time_zone: 'Europe/Lisbon', end_time_zone: 'Europe/Lisbon',
     address: null, local_address: null, local_name: null, phone: null, website: null, email: null,
     reserve_url: null, notes: 'private', source: null, source_url: null, checked_at: null,
-    pin_status: 'missing', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null,
+    pin_status: 'missing', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null, breakfast_of: null,
     custom_metadata: {}, created_at: '', updated_at: '', archived_at: null,
     stay: null, transport: null, booking: null, payments: [], deadlines: [],
   };

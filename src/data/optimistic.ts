@@ -21,5 +21,9 @@ export function withNewTimes(e: Entry, p: EntryPayload): Entry {
             arrival_time_zone: p.transport.arrival_time_zone,
           }
         : e.transport,
+    stay:
+      e.stay && p.stay
+        ? { ...e.stay, planned_arrival_time: p.stay.planned_arrival_time, planned_departure_time: p.stay.planned_departure_time }
+        : e.stay,
   };
 }

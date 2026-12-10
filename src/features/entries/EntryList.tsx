@@ -118,7 +118,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   rowHover: { backgroundColor: colors.hover },
-  rowOn: { backgroundColor: '#e3eff0' },
+  rowOn: { backgroundColor: colors.accentTint },
   main: { flex: 1, minWidth: 0, gap: 2 },
   titleLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   title: { fontFamily: font.family, fontSize: 15, fontWeight: '600', color: colors.ink, flexShrink: 1 },

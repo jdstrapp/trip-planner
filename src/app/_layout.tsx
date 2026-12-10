@@ -16,6 +16,22 @@ if (typeof window !== 'undefined' && window.location.pathname.includes('//')) {
   window.history.replaceState(null, '', pathname.replace(DOUBLE_SLASH, '/') + search + hash);
 }
 
+// Keyboard focus ring for every clickable thing and field (colour system: teal 600), shown only
+// for keyboard focus, never after a mouse click.
+if (typeof document !== 'undefined' && !document.getElementById('focus-ring')) {
+  const style = document.createElement('style');
+  style.id = 'focus-ring';
+  style.textContent = `
+    [role="button"]:focus-visible, [role="checkbox"]:focus-visible, [role="radio"]:focus-visible,
+    [role="menuitem"]:focus-visible, [role="link"]:focus-visible, a:focus-visible,
+    input:focus-visible, textarea:focus-visible {
+      outline: 2px solid ${colors.accent} !important; outline-offset: 2px;
+    }
+    input:focus, textarea:focus { border-color: ${colors.accent} !important; }
+  `;
+  document.head.appendChild(style);
+}
+
 function RootNavigator() {
   const { loading, session } = useAuth();
 
