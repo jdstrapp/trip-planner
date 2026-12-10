@@ -10,6 +10,7 @@ import { colors, font, space } from '@/theme/tokens';
 
 const PAUSE_MS = 450;
 const MIN_CHARS = 4;
+const BLUR_WAIT_MS = 300;
 
 export function AddressEditor({
   label,
@@ -93,9 +94,12 @@ export function AddressEditor({
           ended.current = false;
         }}
         onSubmitEditing={() => (active >= 0 && shown[active] ? pick(shown[active]) : end(onCommit))}
-        // A click on a suggestion starts before the blur; let the click win.
+        // Pressing a suggestion takes the focus away from this box first. Wait a moment before
+        // saving the typed text, so the press on a suggestion always arrives first and wins.
         onBlur={() => {
-          if (!picking.current) end(onCommit);
+          setTimeout(() => {
+            if (!picking.current) end(onCommit);
+          }, BLUR_WAIT_MS);
         }}
         onKeyPress={(e) => {
           const ev = e.nativeEvent as { key: string };
