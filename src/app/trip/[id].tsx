@@ -88,15 +88,22 @@ export default function TripScreen() {
   const [colsWidth, setColsWidth] = useState<number | null>(null);
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    // Nothing from the columns up to the page itself ever scrolls (only the panes inside do).
     const fix = () => {
-      const cols = columnsRef.current as unknown as HTMLElement | null;
-      for (const el of [document.scrollingElement, document.body, document.getElementById('root'), cols, cols?.parentElement]) {
-        if (el && el.scrollLeft !== 0) el.scrollLeft = 0;
+      let el = columnsRef.current as unknown as HTMLElement | null;
+      while (el) {
+        if (el.scrollLeft !== 0) el.scrollLeft = 0;
+        if (el.scrollTop !== 0) el.scrollTop = 0;
+        el = el.parentElement;
       }
+      const page = document.scrollingElement;
+      if (page && (page.scrollLeft || page.scrollTop)) page.scrollTo(0, 0);
     };
     document.addEventListener('scroll', fix, true);
     window.addEventListener('focusin', fix);
+    window.addEventListener('resize', fix);
     return () => {
+      window.removeEventListener('resize', fix);
       document.removeEventListener('scroll', fix, true);
       window.removeEventListener('focusin', fix);
     };
@@ -604,7 +611,7 @@ export default function TripScreen() {
 }
 
 const styles = StyleSheet.create({
-  shell: { flex: 1, backgroundColor: colors.bg },
+  shell: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   brand: { fontFamily: font.family, fontSize: 17, fontWeight: '700', color: colors.sideInk },
   columns: { flex: 1, flexDirection: 'row', overflow: 'hidden' },
