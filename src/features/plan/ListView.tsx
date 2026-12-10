@@ -10,7 +10,7 @@ import { entriesAtPlace, entriesOnDay } from '@/domain/places';
 import { entrySortKey } from '@/features/entries/present';
 import { colors, font, space } from '@/theme/tokens';
 import { FilterBar } from './FilterBar';
-import { CollapsibleGroups, planStyles, ScopeChip, type PlanProps } from './shared';
+import { CollapsibleGroups, DayNav, planStyles, ScopeChip, type PlanProps } from './shared';
 
 export function ListView(
   p: PlanProps & { place?: Place; day?: TripDay; filters: Filters; onFilters: (f: Filters) => void; quickAdd: ReactNode },
@@ -32,6 +32,12 @@ export function ListView(
           </Text>
           {/* Lists show a scope chip because the heading does not name the place or day. */}
           {scopeLabel ? <ScopeChip label={scopeLabel} onClear={() => p.onScope({ kind: 'trip' })} /> : null}
+          {day ? (
+            <>
+              <View style={{ flex: 1 }} />
+              <DayNav days={days} day={day} onScope={p.onScope} />
+            </>
+          ) : null}
         </View>
         <FilterBar view="list" value={p.filters} onChange={p.onFilters} types={typeOptions(entries)} />
       </View>

@@ -3,13 +3,12 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { IconButton } from '@/components/ui';
 import type { Entry, TripDay } from '@/data/models';
 import { dayIssues, localSpan, overlapsFor, overlapsOn, quickFixes, rangeOnStartDay, stayRole, isPlanned, plannedOnDay } from '@/domain/alerts';
 import { stayTime } from '@/domain/calendar';
 import { formatDate } from '@/domain/dates';
 import { formatTime, utcToLocal } from '@/domain/time';
-import { CollapsibleGroups, IssueLine, LinkButton, planStyles, SectionHead, type PlanProps } from './shared';
+import { CollapsibleGroups, DayNav, IssueLine, LinkButton, planStyles, SectionHead, type PlanProps } from './shared';
 import { colors, font, space } from '@/theme/tokens';
 
 
@@ -52,8 +51,6 @@ export function DayPage(p: PlanProps & { day: TripDay; quickAdd: ReactNode }) {
   const labels = new Map(planned.map((x) => [x.e.id, x.label]));
   const ideas = entries.filter((e) => e.day_id === day.id && !e.archived_at && !isPlanned(e));
   const checkInOrOut = planned.some((x) => x.e.stay && stayRole(x.e, day.date) !== 'tonight');
-  const prev = days[idx - 1];
-  const next = days[idx + 1];
   const nightStay = planned.find((x) => x.e.stay && stayRole(x.e, day.date) === 'tonight');
 
   return (
@@ -78,10 +75,7 @@ export function DayPage(p: PlanProps & { day: TripDay; quickAdd: ReactNode }) {
             </Text>
           </View>
         </View>
-        <View style={styles.inline}>
-          <IconButton label="Previous day" glyph="‹" onPress={() => prev && p.onScope({ kind: 'day', id: prev.id })} />
-          <IconButton label="Next day" glyph="›" onPress={() => next && p.onScope({ kind: 'day', id: next.id })} />
-        </View>
+        <DayNav days={days} day={day} onScope={p.onScope} />
       </View>
 
       {issues.length ? (

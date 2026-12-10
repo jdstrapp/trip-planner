@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AiDot } from '@/components/ui';
+import { AiDot, IconButton } from '@/components/ui';
 import type { Entry, Place, Trip, TripDay } from '@/data/models';
 import type { DayIssue, QuickFix } from '@/domain/alerts';
 import { groupEntries } from '@/domain/entryTypes';
@@ -263,6 +263,7 @@ export const planStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
+  dayNav: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   groupHead: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
   caret: { fontSize: 12, color: colors.mute, width: 12 },
   groupTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
@@ -294,3 +295,25 @@ const styles = StyleSheet.create({
   toastUndo: { fontFamily: font.family, fontSize: 14, fontWeight: '700', color: teal[200] },
   toastX: { fontSize: 20, color: grey[300] },
 });
+
+/**
+ * « ‹ › » for a single day, as on the calendar (owner change, Dec 10, 2026): first day of the
+ * trip, previous day, next day, last day of the trip. Used by the List and the day page.
+ */
+export function DayNav({ days, day, onScope }: { days: TripDay[]; day: TripDay; onScope: (s: Scope) => void }) {
+  const idx = days.findIndex((d) => d.id === day.id);
+  const go = (i: number) => {
+    const d = days[i];
+    if (d && d.id !== day.id) onScope({ kind: 'day', id: d.id });
+  };
+  const atStart = idx <= 0;
+  const atEnd = idx >= days.length - 1;
+  return (
+    <View style={styles.dayNav}>
+      <IconButton label="First day of the trip" icon="first" disabled={atStart} onPress={() => go(0)} />
+      <IconButton label="Previous day" icon="chevronLeft" disabled={atStart} onPress={() => go(idx - 1)} />
+      <IconButton label="Next day" icon="chevronRight" disabled={atEnd} onPress={() => go(idx + 1)} />
+      <IconButton label="Last day of the trip" icon="last" disabled={atEnd} onPress={() => go(days.length - 1)} />
+    </View>
+  );
+}

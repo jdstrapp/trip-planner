@@ -45,6 +45,7 @@ const PATHS = {
   bag: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2',
   tree: 'M12 3l6 9h-4l4 6H6l4-6H6zM12 18v3',
   dot: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+  user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c0-4 3.6-6 8-6s8 2 8 6',
 } as const;
 
 export type IconName = keyof typeof PATHS;
