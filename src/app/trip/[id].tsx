@@ -8,7 +8,7 @@ import { Button, MenuChip, Notice } from '@/components/ui';
 import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, type ZoneContext } from '@/domain/zones';
-import type { QuickFix } from '@/domain/alerts';
+import { localSpan, type QuickFix } from '@/domain/alerts';
 import { formatDate, todayIn } from '@/domain/dates';
 import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
 import { markAiFilled } from '@/domain/review';
@@ -328,8 +328,18 @@ export default function TripScreen() {
         onFilters={setCalFilters}
         view={calView}
         onView={(v) => {
+          // Day view opens on the day in focus (the selected entry's day, or the date being viewed).
+          if (v === 'day') {
+            const focus = calDate ?? effectiveCalDate;
+            const td = days.find((x) => x.date === focus);
+            if (td) {
+              changeScope({ kind: 'day', id: td.id });
+              return;
+            }
+            if (scope.kind === 'day') changeScope({ kind: 'trip' });
+            setCalDate(focus);
+          }
           setCalView(v);
-          if (v === 'day' && scopeDay) setCalDate(scopeDay.date);
         }}
         date={effectiveCalDate}
         onDate={(d) => {
@@ -344,7 +354,13 @@ export default function TripScreen() {
           setCalDate(d);
         }}
         selectedId={selected}
-        onSelect={select}
+        onSelect={(entryId) => {
+          // The selected entry's day becomes the day in focus, so switching to Day view opens on it.
+          const e = all.find((x) => x.id === entryId);
+          const focus = e ? (localSpan(e)?.startDate ?? e.stay?.check_in_day ?? null) : null;
+          if (focus && calView !== 'day') setCalDate(focus);
+          select(entryId);
+        }}
         onOpenDay={openCalDay}
         onMove={moveEntry}
         onAddAt={(date, time) => {
