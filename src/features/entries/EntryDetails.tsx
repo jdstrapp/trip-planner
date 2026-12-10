@@ -3,8 +3,8 @@
 // there: Enter or clicking away saves, Esc cancels. A small teal icon at the end of a row opens
 // it (directions from that night's hotel, call, website, the booking on the provider's site).
 // The app never books, pays, changes or cancels anything with a provider.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { createContext, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { DateField } from '@/components/DateField';
 import { Icon, typeIcon, type IconName } from '@/components/Icon';
@@ -284,6 +284,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const bookingEmpty = !b || (!b.confirmation_number && !b.booked_through && !b.booked_on && !b.total && !b.book_by && !b.booking_phone && !b.terms);
 
   return (
+    <ErrorsContext.Provider value={Object.values(errors)[0]}>
     <View style={styles.panel}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
         {/* Title, Archive/Restore and Close */}
@@ -883,6 +884,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
       />
       {remove.error ? <Notice tone="error">{remove.error.message}</Notice> : null}
     </View>
+    </ErrorsContext.Provider>
   );
 }
 
@@ -995,7 +997,14 @@ function InlineInput({
   );
 }
 
-/** A group of fields edited together, with Done and Cancel. */
+/** The first error of the whole draft, shown by an editor when its own fields have none. */
+const ErrorsContext = createContext<string | undefined>(undefined);
+
+/**
+ * A group of fields edited together. Like a single field: Enter in a text box or clicking
+ * anywhere outside the group saves; Esc cancels. Done and Cancel do the same.
+ * Clicks inside pop-ups (time, zone and menu pickers) do not count as clicking away.
+ */
 function Editor({
   title,
   children,
@@ -1013,11 +1022,48 @@ function Editor({
   doneLabel?: string;
   busy?: boolean;
 }) {
+  const anyError = useContext(ErrorsContext);
+  const shown = error || anyError;
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const handlers = useRef({ onDone, onCancel });
+  useEffect(() => {
+    handlers.current = { onDone, onCancel };
+  });
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = box.current as unknown as HTMLElement | null;
+    if (!node) return;
+    const inPopup = (el: Element) => !!el.closest('[aria-modal="true"]');
+    const down = (ev: PointerEvent) => {
+      const el = ev.target as Element | null;
+      if (!el || node.contains(el) || inPopup(el)) return;
+      handlers.current.onDone();
+    };
+    const key = (ev: KeyboardEvent) => {
+      const el = ev.target as Element | null;
+      if (!el || !node.contains(el)) return;
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        handlers.current.onCancel();
+      } else if (ev.key === 'Enter' && !ev.shiftKey && el.tagName === 'INPUT') {
+        ev.preventDefault();
+        // Let the field tidy its text (e.g. "3pm" to "15:00") before saving.
+        (el as HTMLElement).blur();
+        setTimeout(() => handlers.current.onDone(), 0);
+      }
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, []);
   return (
-    <View style={styles.editor}>
+    <View ref={box} style={styles.editor}>
       {title ? <Text style={styles.editorTitle}>{title}</Text> : null}
       {children}
-      {error ? <Text style={styles.saveError}>{error}</Text> : null}
+      {shown ? <Text style={styles.saveError}>{shown}</Text> : null}
       <View style={styles.editorFoot}>
         <Button label="Cancel" variant="secondary" compact onPress={onCancel} />
         <Button label={doneLabel} variant="secondary" icon="check" compact onPress={onDone} busy={busy} />
