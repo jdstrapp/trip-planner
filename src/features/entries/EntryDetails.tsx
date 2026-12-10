@@ -29,7 +29,9 @@ import {
   type Stage,
 } from '@/domain/entryTypes';
 import { needsCheck } from '@/domain/review';
-import { zoneLabel, type TimeFormat } from '@/domain/time';
+import { deviceTimeZone, zoneLabel, type TimeFormat } from '@/domain/time';
+import { autoZone, offsetText, placeAt, tripZoneOptions, zoneOfPlaceAt, type ZoneContext } from '@/domain/zones';
+import { ZonePicker } from '@/components/ZonePicker';
 import { colors, font, space } from '@/theme/tokens';
 import {
   changeBooking,
@@ -48,6 +50,8 @@ type Props = {
   trip: Trip;
   places: Place[];
   ctx: DraftContext;
+  /** Trip days, places and guides, to work out and offer time zones. */
+  zones: ZoneContext;
   format: TimeFormat;
   /** Existing entry, or a new unsaved draft. */
   entry: Entry | null;
@@ -61,7 +65,7 @@ type Props = {
 /** Shown on every archived entry: archiving never touches a real booking. */
 export const ARCHIVE_PROVIDER_NOTE = 'Any real bookings are unchanged: nothing was cancelled or changed with the provider.';
 
-export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen }: Props) {
+export function EntryDetails({ trip, places, ctx, zones, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen }: Props) {
   const loaded = useMemo(
     () => (entry ? entryToDraft(entry, ctx) : initialDraft ?? newDraft(trip.id, trip.home_time_zone)),
     // Reload when a different entry opens or the saved entry changes on the server.
@@ -74,6 +78,7 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
   const [customType, setCustomType] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'delete' | null>(null);
   const [nightForm, setNightForm] = useState<{ date: string; place: string } | null>(null);
+  const [zoneChosen, setZoneChosen] = useState(false);
 
   const save = useSaveEntry();
   const archive = useSetEntryArchived(trip.id);
@@ -88,6 +93,7 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
     setErrors({});
     setShowAll(!entry);
     setCustomType(null);
+    setZoneChosen(false);
   }
   useEffect(() => {
     save.reset();
@@ -101,6 +107,33 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
   const isTransport = d.type === 'Getting around';
   const ai = d.ai_fields;
   const set = <K extends keyof EntryDraft>(k: K, v: EntryDraft[K]) => setD((p) => ({ ...p, [k]: v }));
+  // A new entry's zone follows its date or place until the owner picks one (zoneChosen).
+  const setWhen = (k: 'date' | 'place_id', v: string | null) =>
+    setD((p) => {
+      const next = { ...p, [k]: v } as EntryDraft;
+      return isNew && !zoneChosen ? { ...next, zone: autoZone(zones, next.date || null, next.place_id) } : next;
+    });
+  const setLeg = (patch: Partial<NonNullable<EntryDraft['transport']>>) =>
+    setD((p) => {
+      if (!p.transport) return p;
+      const t = { ...p.transport, ...patch };
+      if (isNew && !zoneChosen) {
+        if (patch.dep_date !== undefined) t.dep_zone = autoZone(zones, t.dep_date || null);
+        if (patch.arr_date !== undefined) t.arr_zone = autoZone(zones, t.arr_date || null);
+      }
+      return { ...p, transport: t };
+    });
+  const zoneOptions = (date: string | null | undefined, current: string) => tripZoneOptions(zones, { current, device: deviceTimeZone(), date });
+  /** "Ho Chi Minh City uses Ho Chi Minh time (UTC+7)" when the entry's place has a different zone. */
+  const zoneSuggestion = (date: string | null | undefined, placeId?: string | null) => {
+    const place = placeAt(zones, date, placeId);
+    const z = zoneOfPlaceAt(zones, date, placeId);
+    return place && z ? { zone: z, text: `${place.name} uses ${zoneLabel(z)} time (${offsetText(z, date)}).` } : null;
+  };
+  const chooseZone = (apply: () => void) => {
+    setZoneChosen(true);
+    apply();
+  };
   const err = (k: string) => errors[k];
   const visible = (v: string | null | undefined, key?: string) => showAll || !!(v && v.trim()) || (key ? !!errors[key] : false);
 
@@ -293,14 +326,30 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
               <Field label="To" value={d.transport.destination} onChangeText={(v) => set('transport', { ...d.transport!, destination: v })} style={styles.grow} />
             </Row>
             <Row>
-              <DateField label="Departure date" value={d.transport.dep_date} onChange={(v) => set('transport', { ...d.transport!, dep_date: v })} error={err('transport.dep_date')} style={styles.grow} />
-              <TimeField label="Departs" value={d.transport.dep_time} onChange={(v) => set('transport', { ...d.transport!, dep_time: v })} format={format} error={err('transport.dep_time')} style={styles.grow} />
-              <Field label="Departure time zone" value={d.transport.dep_zone} onChangeText={(v) => set('transport', { ...d.transport!, dep_zone: v })} error={err('transport.dep_zone')} autoCapitalize="none" style={styles.grow} />
+              <DateField label="Departure date" value={d.transport.dep_date} onChange={(v) => setLeg({ dep_date: v })} error={err('transport.dep_date')} style={styles.grow} />
+              <TimeField label="Departs" value={d.transport.dep_time} onChange={(v) => setLeg({ dep_time: v })} format={format} error={err('transport.dep_time')} style={styles.grow} />
+              <ZonePicker
+                label="Departure time zone"
+                value={d.transport.dep_zone}
+                options={zoneOptions(d.transport.dep_date, d.transport.dep_zone)}
+                date={d.transport.dep_date}
+                onChange={(z) => chooseZone(() => setLeg({ dep_zone: z }))}
+                error={err('transport.dep_zone')}
+                style={styles.grow}
+              />
             </Row>
             <Row>
-              <DateField label="Arrival date" value={d.transport.arr_date} onChange={(v) => set('transport', { ...d.transport!, arr_date: v })} error={err('transport.arr_date')} style={styles.grow} />
-              <TimeField label="Arrives" value={d.transport.arr_time} onChange={(v) => set('transport', { ...d.transport!, arr_time: v })} format={format} error={err('transport.arr_time')} style={styles.grow} />
-              <Field label="Arrival time zone" value={d.transport.arr_zone} onChangeText={(v) => set('transport', { ...d.transport!, arr_zone: v })} error={err('transport.arr_zone')} autoCapitalize="none" style={styles.grow} />
+              <DateField label="Arrival date" value={d.transport.arr_date} onChange={(v) => setLeg({ arr_date: v })} error={err('transport.arr_date')} style={styles.grow} />
+              <TimeField label="Arrives" value={d.transport.arr_time} onChange={(v) => setLeg({ arr_time: v })} format={format} error={err('transport.arr_time')} style={styles.grow} />
+              <ZonePicker
+                label="Arrival time zone"
+                value={d.transport.arr_zone}
+                options={zoneOptions(d.transport.arr_date || d.transport.dep_date, d.transport.arr_zone)}
+                date={d.transport.arr_date || d.transport.dep_date}
+                onChange={(z) => chooseZone(() => setLeg({ arr_zone: z }))}
+                error={err('transport.arr_zone')}
+                style={styles.grow}
+              />
             </Row>
             <Row>
               {visible(d.transport.provider_number) ? (
@@ -322,7 +371,7 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
               <DateField
                 label="Date"
                 value={d.date}
-                onChange={(v) => set('date', v)}
+                onChange={(v) => setWhen('date', v)}
                 error={err('date')}
                 hint={d.start_time ? undefined : 'Without a time, the entry goes on this trip day.'}
                 style={styles.grow}
@@ -332,13 +381,15 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
             </Row>
             {d.start_time || d.end_time || errors.zone ? (
               <Row>
-                <Field
+                <ZonePicker
                   label="Time zone"
                   value={d.zone}
-                  onChangeText={(v) => set('zone', v)}
+                  options={zoneOptions(d.date, d.zone)}
+                  date={d.date}
+                  onChange={(z) => chooseZone(() => set('zone', z))}
+                  suggestion={zoneSuggestion(d.date, d.place_id)}
                   error={err('zone')}
                   hint={`Times are shown in ${zoneLabel(d.zone || trip.home_time_zone)} time.`}
-                  autoCapitalize="none"
                   style={styles.grow}
                 />
                 {visible(d.end_date, 'end_date') ? (
@@ -353,7 +404,7 @@ export function EntryDetails({ trip, places, ctx, format, entry, initialDraft, a
                   label="Place"
                   value={d.place_id ?? ''}
                   options={[{ value: '', label: 'Whole trip' }, ...places.map((p) => ({ value: p.id, label: `${p.name} (${formatDate(p.first_day)} – ${formatDate(p.last_day)})` }))]}
-                  onChange={(v) => set('place_id', v || null)}
+                  onChange={(v) => setWhen('place_id', v || null)}
                 />
               </View>
             ) : null}

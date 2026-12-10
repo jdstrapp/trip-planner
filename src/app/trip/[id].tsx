@@ -7,6 +7,7 @@ import { Splitter } from '@/components/Splitter';
 import { Button, MenuChip, Notice } from '@/components/ui';
 import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
+import { autoZone, type ZoneContext } from '@/domain/zones';
 import type { QuickFix } from '@/domain/alerts';
 import { formatDate, todayIn } from '@/domain/dates';
 import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
@@ -102,8 +103,9 @@ export default function TripScreen() {
   const scopePlace =
     scope.kind === 'place' ? places.find((p) => p.id === scope.id) : scopeDay?.place_id ? places.find((p) => p.id === scopeDay.place_id) : undefined;
   const guideFor = (key?: string) => (key ? guides.data?.find((g) => g.place_key === key) : undefined);
-  // New timed entries use the place's own time zone when its guide has one.
-  const zone = guideFor(scopePlace?.place_key)?.time_zone || t?.home_time_zone || 'UTC';
+  // New timed entries use their place's zone: the guide's choice, else worked out from its country or town.
+  const zoneCtx: ZoneContext = { days, places, guides: guides.data ?? [], homeZone: t?.home_time_zone || 'UTC' };
+  const zone = autoZone(zoneCtx, scopeDay?.date, scopePlace?.id);
 
   const closeDetails = useCallback(() => {
     setSelected(null);
@@ -233,7 +235,7 @@ export default function TripScreen() {
     if (s.via === 'link') {
       Object.assign(init, { website: s.url, source_url: s.url, source: 'Pasted link', ai_fields: markAiFilled({}, ['title']) });
     }
-    const draft = newDraft(t!.id, zone, init);
+    const draft = newDraft(t!.id, autoZone(zoneCtx, init.date || null, init.place_id ?? null), init);
     if (draft.stay && scopeDay) draft.stay.check_in_day = scopeDay.date;
     if (draft.stay && scopePlace) draft.stay.place_name = scopePlace.name;
     if (draft.transport && scopeDay) draft.transport.dep_date = scopeDay.date;
@@ -462,6 +464,7 @@ export default function TripScreen() {
       trip={t}
       places={places}
       ctx={ctx}
+      zones={zoneCtx}
       format={format}
       entry={selectedEntry}
       initialDraft={newEntry ?? undefined}

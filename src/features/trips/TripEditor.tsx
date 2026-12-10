@@ -17,9 +17,20 @@ import {
 import { useSaveTrip, useSetTripArchived } from '@/data/hooks';
 import type { Trip, TripPayload } from '@/data/models';
 import { isIsoDate } from '@/domain/dates';
-import { deviceTimeZone, isValidTimeZone } from '@/domain/time';
+import { deviceTimeZone, isValidTimeZone, zoneLabel } from '@/domain/time';
 import { SEASONS, validateTripForm, type Season } from '@/domain/trips';
+import { offsetText } from '@/domain/zones';
 import { space } from '@/theme/tokens';
+import { ZonePicker } from '@/components/ZonePicker';
+
+/** This device's zone first, then the current choice; Other time zone… searches the rest. */
+function homeZoneOptions(current: string) {
+  const device = deviceTimeZone();
+  const label = (z: string) => `${zoneLabel(z)} (${offsetText(z)})`;
+  const out = [{ value: device, label: `This device · ${label(device)}` }];
+  if (current && current !== device && isValidTimeZone(current)) out.push({ value: current, label: label(current) });
+  return out;
+}
 
 const INTERESTS = ['Food', 'Culture', 'Fashion', 'Crafts', 'Music', 'Nature', 'Cycling', 'Nightlife'];
 
@@ -220,13 +231,13 @@ export function TripEditor({
         </View>
 
         <Row>
-          <Field
+          <ZonePicker
             label="Home time zone"
             value={f.home_time_zone}
-            onChangeText={(v) => set('home_time_zone', v)}
+            options={homeZoneOptions(f.home_time_zone)}
+            onChange={(z) => set('home_time_zone', z)}
             error={errors.home_time_zone}
-            hint="Used for deadlines and as the default for new times."
-            autoCapitalize="none"
+            hint="Used for deadlines, and for new times when the place's zone isn't known."
             style={styles.half}
           />
           <Field

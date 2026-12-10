@@ -7,6 +7,9 @@ import { AiDot, Button, Field, Notice } from '@/components/ui';
 import { useSavePlaceGuide } from '@/data/hooks';
 import type { Place, PlaceGuide, PlaceGuidePatch, Trip } from '@/data/models';
 import { borderPlace } from '@/domain/places';
+import { zoneLabel } from '@/domain/time';
+import { countryZones, offsetText, placeZone } from '@/domain/zones';
+import { ZonePicker } from '@/components/ZonePicker';
 import { colors, font, space } from '@/theme/tokens';
 import { GUIDE_SECTIONS, fromText, isEmpty, toText, type Section } from './guideFields';
 
@@ -40,6 +43,17 @@ export function GuideView({ trip, place, places, guide, pending }: { trip: Trip;
       ))}
     </View>
   );
+}
+
+/** Automatic (worked out), the country's zones, home and the current choice. Value '' means Automatic. */
+function guideZoneOptions(place: Place, trip: Trip, current: string) {
+  const auto = placeZone(place);
+  const label = (z: string) => `${zoneLabel(z)} (${offsetText(z, place.first_day)})`;
+  const out = [{ value: '', label: auto ? `Automatic · ${label(auto.zone)}` : 'Automatic · not known, pick one' }];
+  for (const z of [...countryZones(place.country), trip.home_time_zone, current]) {
+    if (z && !out.some((o) => o.value === z)) out.push({ value: z, label: z === trip.home_time_zone ? `Home · ${label(z)}` : label(z) });
+  }
+  return out;
 }
 
 function GuideSection({ trip, place, section, guide }: { trip: Trip; place: Place; section: Section; guide: PlaceGuide | undefined }) {
@@ -93,7 +107,18 @@ function GuideSection({ trip, place, section, guide }: { trip: Trip; place: Plac
       </View>
       {editing ? (
         <View style={{ gap: space.md }}>
-          {section.fields.map((f) => (
+          {section.fields.map((f) =>
+            f.key === 'time_zone' ? (
+              <ZonePicker
+                key={f.key}
+                label={f.label}
+                value={editing[f.key]}
+                options={guideZoneOptions(place, trip, editing[f.key])}
+                onChange={(z) => setEditing({ ...editing, [f.key]: z })}
+                error={errors[f.key]}
+                hint="Entries at this place use this zone. Automatic works it out from the country or town."
+              />
+            ) : (
             <Field
               key={f.key}
               label={f.label}
@@ -104,7 +129,8 @@ function GuideSection({ trip, place, section, guide }: { trip: Trip; place: Plac
               multiline={f.kind !== 'short'}
               autoCapitalize={f.key === 'currency_code' ? 'characters' : 'sentences'}
             />
-          ))}
+            ),
+          )}
           {save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
           <View style={styles.actions}>
             <Button label="Cancel" variant="secondary" compact onPress={() => setEditing(null)} />
