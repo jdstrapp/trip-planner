@@ -120,15 +120,11 @@ export function AddressEditor({
               key={s.placeId}
               accessibilityRole="button"
               accessibilityLabel={`Use ${s.text}`}
+              // Choose on press-down, before the box loses focus, so the click can never be
+              // overtaken by the save-on-leaving. (Enter on a focused suggestion uses onPress.)
               onPressIn={() => {
                 picking.current = true;
-              }}
-              // A press that slid off the suggestion: save what was typed instead.
-              onPressOut={() => {
-                setTimeout(() => {
-                  picking.current = false;
-                  end(onCommit);
-                }, 0);
+                pick(s);
               }}
               onPress={() => pick(s)}
               style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.item, (hovered || i === active) && styles.itemOn]}
