@@ -10,6 +10,7 @@ import { canDrag } from '@/features/calendar/moves';
 import { calColors, colors, font } from '@/theme/tokens';
 import { AllDayChip, EventChip, NightChip, type CalendarProps } from './parts';
 
+const MIN_WEEK = 840;
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function WeekGrid(p: CalendarProps) {
@@ -19,6 +20,10 @@ export function WeekGrid(p: CalendarProps) {
   const placeDates = p.scopePlace ? new Set(p.days.filter((d) => d.place_id === p.scopePlace!.id).map((d) => d.date)) : null;
   const [dragging, setDragging] = useState<{ id: string; title: string; from: string; over: string | null; x: number; y: number } | null>(null);
   const web = Platform.OS === 'web';
+  // The week fills the space it is given (at least MIN_WEEK wide, then it scrolls sideways).
+  // Without a set width, long titles would stretch each day to the length of its longest line.
+  const [boxWidth, setBoxWidth] = useState<number | null>(null);
+  const gridWidth = Math.max(MIN_WEEK, boxWidth ?? MIN_WEEK);
   const dropText = (d: { from: string; over: string | null }) =>
     !d.over || d.over === d.from ? 'Drop on another day' : tripDates.has(d.over) ? `Move to ${formatDate(d.over, { weekday: true })}` : 'Not a trip day';
 
@@ -64,8 +69,8 @@ export function WeekGrid(p: CalendarProps) {
         <Text style={[styles.ghostWhere, dragging.over && dragging.over !== dragging.from && !tripDates.has(dragging.over) ? { color: colors.red } : null]}>{dropText(dragging)}</Text>
       </View>
     ) : null}
-    <ScrollView horizontal contentContainerStyle={{ minWidth: '100%' }}>
-      <View style={styles.grid}>
+    <ScrollView horizontal onLayout={(e) => setBoxWidth(Math.floor(e.nativeEvent.layout.width))}>
+      <View style={[styles.grid, { width: gridWidth }]}>
         <View style={styles.labels}>
           <View style={styles.headCell} />
           <Text style={[styles.rowLabel, styles.allRow]}>All day</Text>
@@ -146,10 +151,10 @@ const ghost = {
 } as unknown as ViewStyle;
 
 const styles = StyleSheet.create({
-  grid: { flexDirection: 'row', minWidth: 840, flex: 1, borderWidth: 1, borderColor: colors.line, borderRadius: 10, overflow: 'hidden' },
+  grid: { flexDirection: 'row', borderWidth: 1, borderColor: colors.line, borderRadius: 10, overflow: 'hidden' },
   labels: { width: 56, backgroundColor: colors.hover },
   rowLabel: { fontFamily: font.family, fontSize: 11, fontWeight: '700', color: colors.mute, padding: 6 },
-  col: { flex: 1, minWidth: 110 },
+  col: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, overflow: 'hidden' },
   sep: { borderLeftWidth: 1, borderLeftColor: colors.line },
   faded: { opacity: 0.45 },
   headCell: { height: 64, padding: 6, borderBottomWidth: 1, borderBottomColor: colors.line, gap: 1 },
