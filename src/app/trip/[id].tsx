@@ -245,9 +245,11 @@ export default function TripScreen() {
       Object.assign(init, { website: s.url, source_url: s.url, source: 'Pasted link', ai_fields: markAiFilled({}, ['title']) });
     }
     const draft = newDraft(t!.id, autoZone(zoneCtx, init.date || null, init.place_id ?? null), init);
-    if (draft.stay && scopeDay) draft.stay.check_in_day = scopeDay.date;
+    // Stays and rides always need a date: start at the chosen day, else the place's first day, else the trip's first day (never today).
+    const firstDay = scopeDay?.date ?? scopePlace?.first_day ?? days[0]?.date ?? t!.exact_start_date ?? '';
+    if (draft.stay) draft.stay.check_in_day = firstDay;
     if (draft.stay && scopePlace) draft.stay.place_name = scopePlace.name;
-    if (draft.transport && scopeDay) draft.transport.dep_date = scopeDay.date;
+    if (draft.transport) draft.transport.dep_date = firstDay;
     setNewEntry(draft);
   }
 

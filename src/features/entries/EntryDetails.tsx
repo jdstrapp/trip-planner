@@ -106,9 +106,16 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
 
   // ---- Editing ------------------------------------------------------------------------------
 
+  /** Where an empty date starts (so the picker opens at the trip, not today): the entry's place, else the trip's first day. */
+  const startDate = () => places.find((p) => p.id === d.place_id)?.first_day ?? ctx.tripStart ?? '';
   const startEdit = (k: string, from: EntryDraft = d) => {
     setSnapshot(from);
     setEditing(k);
+    const day = startDate();
+    if (!day) return;
+    if (k === 'when' && !from.date) setWhen('date', day);
+    if (k === 'stay' && from.stay && !from.stay.check_in_day) setStay({ check_in_day: day });
+    if (k === 'transport' && from.transport && !from.transport.dep_date) setLeg({ dep_date: day });
   };
   const cancel = () => {
     if (snapshot) setD(snapshot);
