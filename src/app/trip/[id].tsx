@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { AppBar } from '@/components/AppBar';
@@ -32,11 +32,13 @@ import type { CalView } from '@/features/calendar/parts';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TripEditor } from '@/features/trips/TripEditor';
 import { setLastTrip } from '@/lib/lastTrip';
-import { clampPane, readPanes, writePanes, type Panes } from '@/lib/panes';
+import { clampPane, PANE_LIMITS, readPanes, writePanes, type Panes } from '@/lib/panes';
 import { colors, font, space } from '@/theme/tokens';
 
 const WIDE = 1180;
 const MEDIUM = 760;
+/** The middle column never gets narrower than this when the side panes are open. */
+const MIN_MAIN = 420;
 
 type Tab = 'plan' | 'list' | 'calendar';
 const TABS: { value: Tab; label: string }[] = [
@@ -79,6 +81,24 @@ export default function TripScreen() {
   const [searching, setSearching] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: EntryPayload } | null>(null);
   const [panes, setPanes] = useState<Panes>(() => readPanes());
+  // The layout never scrolls sideways. A browser may still slide it to show a focused box that is
+  // partly outside the window, pushing the sidebar off screen: put it straight back.
+  const columnsRef = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const fix = () => {
+      const cols = columnsRef.current as unknown as HTMLElement | null;
+      for (const el of [document.scrollingElement, document.body, document.getElementById('root'), cols, cols?.parentElement]) {
+        if (el && el.scrollLeft !== 0) el.scrollLeft = 0;
+      }
+    };
+    document.addEventListener('scroll', fix, true);
+    window.addEventListener('focusin', fix);
+    return () => {
+      document.removeEventListener('scroll', fix, true);
+      window.removeEventListener('focusin', fix);
+    };
+  }, []);
 
   useEffect(() => {
     if (id) setLastTrip(id);
@@ -348,6 +368,9 @@ export default function TripScreen() {
 
   const wide = width >= WIDE;
   const medium = width >= MEDIUM;
+  // The panes always fit the window, leaving the middle column at least MIN_MAIN wide.
+  const sideW = medium ? Math.min(panes.side, Math.max(PANE_LIMITS.side.min, width - MIN_MAIN - (wide && selected ? panes.details : 0))) : 0;
+  const detailsW = Math.max(PANE_LIMITS.details.min, Math.min(panes.details, width - (wide ? sideW + MIN_MAIN : 0)));
 
   let body: React.ReactNode;
   if (tab === 'calendar') {
@@ -547,10 +570,10 @@ export default function TripScreen() {
           </Pressable>
         }
       />
-      <View style={styles.columns}>
+      <View ref={columnsRef} style={styles.columns}>
         {medium ? (
           <>
-            <View style={{ width: panes.side }}>
+            <View style={{ width: sideW, flexShrink: 0 }}>
               <Sidebar trip={t} places={places} days={days} scope={scope} onScope={changeScope} onBack={() => router.replace('/trips')} />
             </View>
             {wide ? <Splitter label="Resize sidebar" value={panes.side} dir={1} onChange={setPane('side')} /> : null}
@@ -560,10 +583,10 @@ export default function TripScreen() {
         {details && wide ? (
           <>
             <Splitter label="Resize details panel" value={panes.details} dir={-1} onChange={setPane('details')} />
-            <View style={{ width: panes.details }}>{details}</View>
+            <View style={{ width: detailsW, flexShrink: 0 }}>{details}</View>
           </>
         ) : null}
-        {details && !wide ? <View style={[styles.overlay, medium ? { width: panes.details, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
+        {details && !wide ? <View style={[styles.overlay, medium ? { width: detailsW, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
       </View>
 
       <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
@@ -578,7 +601,7 @@ const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   brand: { fontFamily: font.family, fontSize: 17, fontWeight: '700', color: colors.sideInk },
-  columns: { flex: 1, flexDirection: 'row' },
+  columns: { flex: 1, flexDirection: 'row', overflow: 'hidden' },
   mainCol: { flex: 1, minWidth: 0 },
   overlay: { position: 'absolute', top: 0, bottom: 0, right: 0, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 20 },
   overlayFull: { left: 0 },
