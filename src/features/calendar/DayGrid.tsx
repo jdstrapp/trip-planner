@@ -71,8 +71,9 @@ export function DayGrid(p: CalendarProps) {
     window.addEventListener('pointercancel', cancel);
   };
 
-  const addAt = (e: PointerLike & { currentTarget?: unknown }) => {
-    if (!inTrip || pressing.current) return;
+  const addAt = (e: PointerLike & { currentTarget?: unknown; target?: unknown }) => {
+    // Only a click on the empty timeline itself adds: never one that lands on (or started on) an entry.
+    if (!inTrip || pressing.current || e.target !== e.currentTarget) return;
     const el = e.currentTarget as HTMLElement | undefined;
     const top = el?.getBoundingClientRect?.().top ?? 0;
     const m = Math.max(base, Math.min(1425, base + snap((e.nativeEvent.clientY - top) / PX - 7)));
