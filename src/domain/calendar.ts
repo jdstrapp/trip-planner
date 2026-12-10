@@ -46,6 +46,9 @@ const isMulti = (span: LocalSpan) => span.endDate !== null && span.endDate !== s
 
 export const snap = (m: number) => Math.max(0, Math.min(1440, Math.round(m / SNAP) * SNAP));
 
+/** A drag of `dy` pixels (at `pxPerMin`) as a change in minutes, in whole 15-minute steps, up or down. */
+export const snapDelta = (dy: number, pxPerMin: number) => Math.round(dy / pxPerMin / SNAP) * SNAP || 0;
+
 /** Timed events on a date: entries starting or ending that day, and stay check-in/check-out moments. */
 export function calEvents(date: string, entries: Entry[], filters: Filters): CalEvent[] {
   const ok = new Set(applyFilters(entries, filters).map((e) => e.id));

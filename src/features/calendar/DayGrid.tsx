@@ -6,7 +6,7 @@ import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { overlapsFor } from '@/domain/alerts';
-import { allDayItems, calEvents, DAY_END, DAY_START, layoutColumns, nightOf, snap } from '@/domain/calendar';
+import { allDayItems, calEvents, DAY_END, DAY_START, layoutColumns, nightOf, snap, snapDelta } from '@/domain/calendar';
 import { canDrag, canResize } from '@/features/calendar/moves';
 import { calColors, colors, font, space } from '@/theme/tokens';
 import { AllDayChip, minutesText, NightChip, toneStyle, type CalendarProps } from './parts';
@@ -48,7 +48,7 @@ export function DayGrid(p: CalendarProps) {
       const dy = ev.clientY - y0;
       if (Math.abs(dy) > 4) moved = true;
       if (!moved) return;
-      const delta = snap(Math.round(dy / PX) + 10000) - 10000; // snap the change, not the position
+      const delta = snapDelta(dy, PX); // snap the change, not the position
       cur = kind === 'move' ? { s: Math.max(base, Math.min(1440 - (e0 - s0), s0 + delta)), e: 0 } : { s: s0, e: Math.max(s0 + 15, Math.min(1440, snap(e0 + delta))) };
       if (kind === 'move') cur.e = cur.s + (e0 - s0);
       setDrag({ id: entry.id, kind, ...cur });

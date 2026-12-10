@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { StyleProp, ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { formatTime, parseTypedTime, type TimeFormat } from '@/domain/time';
+import { colors, font } from '@/theme/tokens';
+import { TimePicker } from './TimePicker';
 import { Field } from './ui';
 
 /**
- * Typed time input (no browser time picker). Accepts 15:30, 1530, 3:30 pm, 4pm.
+ * Time input: type it (15:30, 1530, 3:30 pm, 4pm, noon is 12pm), or tap the clock to pick
+ * an hour and 15-minute step (TimePicker). No browser time picker: it ignores the 12/24-hour preference.
  * Every keystroke is passed up as typed text (so a Save never misses it); on leaving the
  * field a valid time is rewritten in the owner's 12/24-hour format, and an invalid one
  * stays visible with an explanation. The save step re-parses and rejects invalid text.
@@ -34,6 +37,7 @@ export function TimeField({
   const [text, setText] = useState(() => display(value));
   const [local, setLocal] = useState<string | undefined>();
   const lastSent = useRef(value);
+  const [picking, setPicking] = useState(false);
 
   // Follow outside changes (e.g. a different entry opened), not our own echoes.
   useEffect(() => {
@@ -63,6 +67,7 @@ export function TimeField({
   }
 
   return (
+    <View style={[styles.row, style]}>
     <Field
       label={label}
       value={text}
@@ -78,7 +83,37 @@ export function TimeField({
       autoCapitalize="none"
       error={local ?? error}
       aiFilled={aiFilled}
-      style={style}
+      style={styles.grow}
     />
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Pick ${label.toLowerCase()} from a list`}
+      onPress={() => setPicking(true)}
+      style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.clock, hovered && { backgroundColor: colors.hover }]}
+    >
+      <Text style={styles.clockText}>🕒</Text>
+    </Pressable>
+    <TimePicker
+      label={label}
+      value={text}
+      format={format}
+      open={picking}
+      onClose={() => setPicking(false)}
+      onPick={(hhmm) => {
+        const shown = hhmm ? formatTime(hhmm, format) : '';
+        setText(shown);
+        setLocal(undefined);
+        send(shown);
+      }}
+    />
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 4, minWidth: 0 },
+  grow: { flex: 1 },
+  // Lines up with the input box, under the field's label.
+  clock: { marginTop: 22, width: 40, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 8, borderWidth: 1, borderColor: colors.line },
+  clockText: { fontFamily: font.family, fontSize: 18 },
+});

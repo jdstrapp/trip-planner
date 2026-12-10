@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry, Place, TripDay } from '../src/data/models';
-import { agendaDates, allDayItems, calEvents, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap } from '../src/domain/calendar';
+import { agendaDates, allDayItems, calEvents, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap, snapDelta } from '../src/domain/calendar';
 import { defaultFilters } from '../src/domain/filters';
 import { canDrag, canResize, movePayloads } from '../src/features/calendar/moves';
 import { withNewTimes } from '../src/data/optimistic';
@@ -98,6 +98,16 @@ describe('grids', () => {
 });
 
 describe('dragging', () => {
+  it('turns a drag distance into whole 15-minute steps, both up and down', () => {
+    const px = 48 / 60; // Day view: 48 pixels an hour
+    expect(snapDelta(0, px)).toBe(0);
+    expect(snapDelta(5, px)).toBe(0);
+    expect(snapDelta(12, px)).toBe(15);
+    expect(snapDelta(48, px)).toBe(60);
+    expect(snapDelta(-48, px)).toBe(-60);
+    expect(snapDelta(-130, px)).toBe(-165);
+    expect(snapDelta(48 * 30, px)).toBe(1800); // not capped: the caller keeps the result within the day
+  });
   it('moves keeping the length, resizes in place, and moves to another day', () => {
     const e = timed('Walk', '2030-05-02', '10:00', '11:30');
     const m = movePayloads(e, { kind: 'time', startMin: 14 * 60 + 15 }, ctx);
