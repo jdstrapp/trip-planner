@@ -113,6 +113,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const startEdit = (k: string, from: EntryDraft = d) => {
     setSnapshot(from);
     setEditing(k);
+    setFinder(null);
     const day = startDate();
     if (!day) return;
     if (k === 'when' && !from.date) setWhen('date', day);
@@ -224,6 +225,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const near = pinOf(d) ?? pinOf(origin) ?? pinOf(allEntries.find((e) => e.stay && e.latitude != null)) ?? null;
   const [pinProblem, setPinProblem] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  /** Text to search for when the owner asked to find the entry on the map. */
+  const [finder, setFinder] = useState<string | null>(null);
   /** A chosen suggestion: exact pin and Google's address. */
   const pickAddress = async (s: Suggestion, token: string) => {
     setFinding(true);
@@ -255,26 +258,19 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
       setFinding(false);
     }
   };
-  /** Find a pin for an address that has none (or only an approximate one). */
-  const findPin = async () => {
-    const q = (d.address || d.local_address).trim();
-    if (!q) return;
-    setFinding(true);
+  /**
+   * Find the entry on the map: open the address box with Google's suggestions for the name and
+   * address already showing; choosing one gives an exact pin.
+   */
+  const findPin = () => {
     setPinProblem(null);
-    try {
-      const pin = await pinForAddress(q, near);
-      if (!pin) setPinProblem('Google could not find this address. Edit it, or choose a suggestion while typing.');
-      else await commit({ ...d, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status });
-    } catch (e) {
-      setPinProblem((e as Error).message);
-    } finally {
-      setFinding(false);
-    }
+    startEdit('address');
+    setFinder([d.title, d.address || d.local_address].filter((x) => x.trim()).join(', '));
   };
   const pinNote = finding
     ? 'Finding it on the map…'
     : d.pin_status === 'approximate'
-      ? 'Approximate pin: no travel times until it is exact'
+      ? 'Approximate pin: use 🔍 and choose the place for an exact one'
       : d.pin_status === 'missing' && (d.address || d.local_address).trim()
         ? 'Not on the map yet'
         : null;
@@ -311,6 +307,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               near={near}
               error={err('address') ?? pinProblem ?? undefined}
               inputStyle={styles.inline}
+              searchFor={finder ?? undefined}
             />
           ) : (
           <InlineInput
@@ -649,7 +646,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             ),
             action: (
               <>
-                {d.pin_status !== 'verified' && !finding && !isNew ? <IconButton label="Find it on the map" icon="search" tone="accent" onPress={() => void findPin()} /> : null}
+                {d.pin_status !== 'verified' && !finding && !isNew ? <IconButton label="Find it on the map" icon="search" tone="accent" onPress={findPin} /> : null}
                 <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />
               </>
             ),

@@ -21,6 +21,7 @@ export function AddressEditor({
   near,
   error,
   inputStyle,
+  searchFor,
 }: {
   label: string;
   value: string;
@@ -33,12 +34,15 @@ export function AddressEditor({
   near?: LatLng | null;
   error?: string;
   inputStyle?: object;
+  /** Opened to find a place: show suggestions for this text straight away. */
+  searchFor?: string;
 }) {
   const [session] = useState(newSessionToken);
   const [list, setList] = useState<Suggestion[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
   const [active, setActive] = useState(-1);
-  const typed = useRef(false);
+  // Suggestions follow the owner's typing; before any typing, only a "find on map" search.
+  const [userTyped, setUserTyped] = useState(false);
   const ended = useRef(false);
   const picking = useRef(false);
   const end = (fn: () => void) => {
@@ -47,12 +51,13 @@ export function AddressEditor({
     fn();
   };
 
-  // Suggestions after a pause in typing (never for the value the editor opened with).
+  // Suggestions after a pause in typing (for the opening text only when asked to find a place).
+  const query = userTyped ? value : searchFor ?? '';
   useEffect(() => {
-    if (!typed.current || value.trim().length < MIN_CHARS) return;
+    if (query.trim().length < MIN_CHARS) return;
     let live = true;
     const t = setTimeout(() => {
-      suggestPlaces(value.trim(), session, near)
+      suggestPlaces(query.trim(), session, near)
         .then((s) => {
           if (!live) return;
           setList(s);
@@ -67,9 +72,9 @@ export function AddressEditor({
     };
     // near is a fresh object each render; the text and session decide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, session]);
+  }, [query, session]);
 
-  const shown = value.trim().length >= MIN_CHARS ? list : [];
+  const shown = query.trim().length >= MIN_CHARS ? list : [];
   const pick = (s: Suggestion) => end(() => onPick(s, session));
 
   return (
@@ -79,7 +84,7 @@ export function AddressEditor({
         accessibilityLabel={label}
         value={value}
         onChangeText={(v) => {
-          typed.current = true;
+          setUserTyped(true);
           onChangeText(v);
         }}
         placeholder="Type an address or a place name"

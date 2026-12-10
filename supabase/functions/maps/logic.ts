@@ -122,8 +122,9 @@ export function pinFromDetails(json: unknown): Pin | null {
 }
 
 /**
- * A looked-up address. Exact only when Google found the building (ROOFTOP) and matched the
- * whole address; a street, area or partial match is approximate, so it never gives travel times.
+ * A looked-up address. Exact when Google matched the whole address to the building (ROOFTOP)
+ * or to the house number along the street (RANGE_INTERPOLATED, usually within a few doors).
+ * The middle of a street or area, or a partial match, is approximate: no travel times.
  */
 export function pinFromGeocode(json: unknown): Pin | null {
   if (!isObj(json) || json.status !== 'OK' || !Array.isArray(json.results) || !json.results.length) return null;
@@ -131,7 +132,7 @@ export function pinFromGeocode(json: unknown): Pin | null {
   const g = isObj(r.geometry) ? r.geometry : null;
   const loc = g && isObj(g.location) ? g.location : null;
   if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return null;
-  const exact = g!.location_type === 'ROOFTOP' && !r.partial_match;
+  const exact = (g!.location_type === 'ROOFTOP' || g!.location_type === 'RANGE_INTERPOLATED') && !r.partial_match;
   return { address: typeof r.formatted_address === 'string' ? r.formatted_address : '', lat: loc.lat, lng: loc.lng, pin_status: exact ? 'verified' : 'approximate' };
 }
 

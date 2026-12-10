@@ -65,6 +65,8 @@ describe('maps function: answers', () => {
     });
     expect(pinFromGeocode(res('ROOFTOP'))?.pin_status).toBe('verified');
     expect(pinFromGeocode(res('ROOFTOP', true))?.pin_status).toBe('approximate');
+    expect(pinFromGeocode(res('RANGE_INTERPOLATED'))?.pin_status).toBe('verified');
+    expect(pinFromGeocode(res('GEOMETRIC_CENTER'))?.pin_status).toBe('approximate');
     expect(pinFromGeocode(res('APPROXIMATE'))?.pin_status).toBe('approximate');
     expect(pinFromGeocode({ status: 'ZERO_RESULTS', results: [] })).toBeNull();
   });
