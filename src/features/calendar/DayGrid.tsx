@@ -157,15 +157,15 @@ export function DayGrid(p: CalendarProps) {
               >
                 <View style={styles.eventLine}>
                   <Icon name={entryIcon(ev.entry)} size={12} color={tone.ink} strokeWidth={2} />
-                  <Text style={[styles.eventTime, { color: tone.ink }]} numberOfLines={1}>
-                    {label}
+                  <Text style={[styles.eventTitle, { color: tone.ink }]} numberOfLines={1}>
+                    {ev.entry.title}
+                    {ev.entry.transport?.destination ? ` → ${ev.entry.transport.destination}` : ''}
                   </Text>
                   {mark ? <Icon name={mark.icon} size={12} color={tone.ink} strokeWidth={2.2} /> : null}
-                  {mark ? <Text style={[styles.eventTime, { color: tone.ink }]}>{mark.word}</Text> : null}
+                  {mark ? <Text style={[styles.eventMark, { color: tone.ink }]}>{mark.word}</Text> : null}
                 </View>
-                <Text style={[styles.eventTitle, { color: tone.ink }]} numberOfLines={2}>
-                  {ev.entry.title}
-                  {ev.entry.transport?.destination ? ` → ${ev.entry.transport.destination}` : ''}
+                <Text style={[styles.eventTime, { color: tone.ink }]} numberOfLines={2}>
+                  {label}
                 </Text>
               </Pressable>
               {resizable && web ? (
@@ -212,8 +212,10 @@ const styles = StyleSheet.create({
   eventInner: { flex: 1, paddingHorizontal: 6, paddingVertical: 2 },
   // @ts-expect-error web-only cursor and touch handling
   grab: { cursor: 'grab', touchAction: 'none', userSelect: 'none' },
-  eventTime: { fontFamily: font.family, fontSize: 11, fontWeight: '700' },
-  eventTitle: { fontFamily: font.family, fontSize: 12 },
+  // Title first (it is what short entries must show), then the time underneath.
+  eventTitle: { fontFamily: font.family, fontSize: 12, fontWeight: '700', flexShrink: 1 },
+  eventMark: { fontFamily: font.family, fontSize: 11, fontWeight: '700', flexShrink: 0 },
+  eventTime: { fontFamily: font.family, fontSize: 11 },
   // @ts-expect-error web-only cursor
   resize: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 8, cursor: 'ns-resize', touchAction: 'none' },
 });

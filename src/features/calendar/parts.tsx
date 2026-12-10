@@ -93,22 +93,19 @@ export function Chip({
         selected && styles.selected,
       ]}
     >
-      {label ? (
-        <View style={styles.chipLine}>
-          {icon ? <Icon name={icon} size={11} color={tone.ink} strokeWidth={2} /> : null}
-          <Text style={[styles.chipLabel, { color: tone.ink }]} numberOfLines={1}>
-            {label}
-          </Text>
-          {mark ? <Icon name={mark.icon} size={11} color={tone.ink} strokeWidth={2.2} /> : null}
-          {mark && !dense ? <Text style={[styles.chipLabel, { color: tone.ink }]}>{mark.word}</Text> : null}
-        </View>
-      ) : null}
       <View style={styles.chipLine}>
-        {icon && !label ? <Icon name={icon} size={11} color={tone.ink} strokeWidth={2} /> : null}
+        {icon ? <Icon name={icon} size={11} color={tone.ink} strokeWidth={2} /> : null}
         <Text style={[styles.chipTitle, { color: tone.ink }]} numberOfLines={dense ? 1 : 2}>
           {title}
         </Text>
+        {mark ? <Icon name={mark.icon} size={11} color={tone.ink} strokeWidth={2.2} /> : null}
+        {mark && !dense ? <Text style={[styles.chipLabel, { color: tone.ink }]}>{mark.word}</Text> : null}
       </View>
+      {label ? (
+        <Text style={[styles.chipTime, { color: tone.ink }]} numberOfLines={1}>
+          {label}
+        </Text>
+      ) : null}
     </Pressable>
   );
 }
@@ -213,7 +210,8 @@ const styles = StyleSheet.create({
   selected: { borderColor: colors.accent, borderWidth: 2, borderStyle: 'solid' },
   chipLine: { flexDirection: 'row', alignItems: 'center', gap: 3, minWidth: 0 },
   chipLabel: { fontFamily: font.family, fontSize: 11, fontWeight: '700' },
-  chipTitle: { flexShrink: 1, fontFamily: font.family, fontSize: 12 },
+  chipTitle: { flexShrink: 1, fontFamily: font.family, fontSize: 12, fontWeight: '700' },
+  chipTime: { fontFamily: font.family, fontSize: 11 },
   quiet: { fontFamily: font.family, fontSize: 12, color: colors.mute },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, alignItems: 'center', paddingTop: space.sm },
   legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
