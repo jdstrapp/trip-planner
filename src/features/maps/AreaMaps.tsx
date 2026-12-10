@@ -7,7 +7,9 @@ import { Icon } from '@/components/Icon';
 import { TripMap, type MapLine, type MapPoint } from '@/components/TripMap';
 import type { Entry, Place } from '@/data/models';
 import { isLive, isPlanned } from '@/domain/alerts';
+import { Button } from '@/components/ui';
 import { pinState } from '@/domain/route';
+import { needsPin } from './findAll';
 import { colors, font, grey, space, teal } from '@/theme/tokens';
 
 function Collapsible({ title, open, onToggle, extra, children }: { title: string; open: boolean; onToggle: () => void; extra?: string; children: ReactNode }) {
@@ -54,6 +56,24 @@ export function useTripRegion(entries: Entry[], placeId?: string | null): { lat:
   );
 }
 
+/** "Find all on the map" with its progress, under a map. */
+export function FindAll({ count, busy, onFind }: { count: number; busy: string | null | undefined; onFind?: () => void }) {
+  if (!onFind || (!count && !busy)) return null;
+  return (
+    <View style={styles.findRow}>
+      <Button
+        label={busy ? `Finding places… ${busy}` : `Find all on the map (${count})`}
+        icon="search"
+        variant="secondary"
+        compact
+        disabled={!!busy}
+        onPress={onFind}
+      />
+      <Text style={styles.mute}>Looks up each entry without an exact pin; asks you only when more than one place matches.</Text>
+    </View>
+  );
+}
+
 /** The key under each map: what the pins and lines mean. */
 export function MapKey({ airports, numbered }: { airports?: boolean; numbered?: boolean }) {
   return (
@@ -84,6 +104,8 @@ export function TripOverviewMap({
   onSelect,
   open,
   onToggle,
+  onFindPins,
+  findingPins,
 }: {
   places: Place[];
   entries: Entry[];
@@ -91,6 +113,8 @@ export function TripOverviewMap({
   onSelect: (id: string) => void;
   open: boolean;
   onToggle: () => void;
+  onFindPins?: () => void;
+  findingPins?: string | null;
 }) {
   const ordered = [...places].sort((a, b) => a.first_day.localeCompare(b.first_day) || a.sort_order - b.sort_order);
   const hotelOf = (pl: Place) =>
@@ -111,6 +135,7 @@ export function TripOverviewMap({
     <Collapsible title="Trip map" open={open} onToggle={onToggle} extra={places.length ? `${places.length} places` : undefined}>
       <TripMap points={points} lines={lines} onSelect={onSelect} height={320} label="Map of the whole trip" />
       <MapKey numbered />
+      <FindAll count={entries.filter(needsPin).length} busy={findingPins} onFind={onFindPins} />
       {missing.length ? <Text style={styles.mute}>Not on the map yet: {missing.join(', ')}. Add the hotel&apos;s address to place it.</Text> : null}
     </Collapsible>
   );
@@ -125,6 +150,8 @@ export function PlaceMap({
   onSelect,
   open,
   onToggle,
+  onFindPins,
+  findingPins,
 }: {
   place: Place;
   here: Entry[];
@@ -134,6 +161,8 @@ export function PlaceMap({
   onSelect: (id: string) => void;
   open: boolean;
   onToggle: () => void;
+  onFindPins?: () => void;
+  findingPins?: string | null;
 }) {
   const live = here.filter((e) => isLive(e) && !e.transport);
   const sig = live.map((e) => `${e.id}:${e.latitude}:${e.longitude}:${e.pin_status}`).join('|');
@@ -148,6 +177,7 @@ export function PlaceMap({
     <Collapsible title={`Map of ${place.name}`} open={open} onToggle={onToggle} extra={`${points.length} on the map`}>
       <TripMap points={points} onSelect={onSelect} height={300} label={`Map of ${place.name}`} region={region} />
       <MapKey />
+      <FindAll count={here.filter(needsPin).length} busy={findingPins} onFind={onFindPins} />
       {missing.length ? (
         <Text style={styles.mute}>
           Not on the map yet: {missing.slice(0, 8).map((e) => e.title).join(', ')}
@@ -164,6 +194,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.mute, textTransform: 'uppercase', letterSpacing: 0.4 },
   count: { fontFamily: font.family, fontSize: 12, color: colors.faint },
   mute: { fontFamily: font.family, fontSize: 12, color: colors.mute },
+  findRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' },
   key: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.md, rowGap: 4 },
   keyItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   keyText: { fontFamily: font.family, fontSize: 11, color: colors.mute },

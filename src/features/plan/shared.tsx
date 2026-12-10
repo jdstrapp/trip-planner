@@ -28,6 +28,10 @@ export type PlanProps = {
   onToggle: (key: string, closedNow: boolean) => void;
   onFix: (fix: QuickFix) => void;
   onAdd: () => void;
+  /** "Find all on the map": pins for entries without one (the whole trip, or one place). */
+  onFindPins?: (placeId?: string) => void;
+  /** Progress while finding pins ("3 of 12"), else null. */
+  findingPins?: string | null;
 };
 
 /** Entry groups (Stay, Getting around, …) with collapsible headings. */

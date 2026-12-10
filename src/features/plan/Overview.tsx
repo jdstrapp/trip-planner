@@ -93,6 +93,8 @@ export function Overview(p: PlanProps & { onList: (alert: AlertFilter) => void; 
           onSelect={p.onSelect}
           open={!p.closed['map:trip']}
           onToggle={() => p.onToggle('map:trip', !p.closed['map:trip'])}
+          onFindPins={p.onFindPins ? () => p.onFindPins!() : undefined}
+          findingPins={p.findingPins}
         />
       ) : null}
 

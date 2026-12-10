@@ -15,6 +15,8 @@ import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
+import { findPlaces } from '@/data/maps';
+import { judge, needsPin, pinQuery } from '@/features/maps/findAll';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { EntryDetails } from '@/features/entries/EntryDetails';
@@ -81,6 +83,7 @@ export default function TripScreen() {
   const [searching, setSearching] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: EntryPayload } | null>(null);
   const [panes, setPanes] = useState<Panes>(() => readPanes());
+  const [findingPins, setFindingPins] = useState<string | null>(null);
   // The layout never scrolls sideways. A browser may still slide it to show a focused box that is
   // partly outside the window, pushing the sidebar off screen: put it straight back.
   const columnsRef = useRef<ComponentRef<typeof View>>(null);
@@ -257,6 +260,62 @@ export default function TripScreen() {
     void saveWithUndo({ apply: apply.payload, undo: undo.payload }, `Getting to ${e.title}: ${how}`);
   }
 
+  /**
+   * Find all on the map: search every entry without an exact pin (by its address, else by its
+   * name in its place) and pin the clear answers. One at a time, so the daily limit lasts.
+   */
+  async function findPins(placeId?: string) {
+    if (findingPins) return;
+    const hotelPin = (pid: string | null) => {
+      const h = all.find((e) => e.stay && !e.archived_at && e.latitude != null && e.longitude != null && (!pid || e.place_id === pid));
+      return h ? { lat: h.latitude!, lng: h.longitude! } : null;
+    };
+    const todo = all.filter((e) => needsPin(e) && (!placeId || e.place_id === placeId));
+    let pinned = 0;
+    const choose: string[] = [];
+    const missed: string[] = [];
+    for (const [i, e] of todo.entries()) {
+      setFindingPins(`${i + 1} of ${todo.length}`);
+      const pl = e.place_id ? places.find((x) => x.id === e.place_id) : undefined;
+      const q = pinQuery(e, pl ? [pl.name, pl.country].filter(Boolean).join(', ') : null);
+      if (!q) {
+        missed.push(e.title);
+        continue;
+      }
+      const near = hotelPin(e.place_id) ?? hotelPin(null);
+      try {
+        const res = judge(await findPlaces(q.query, near), q.byName, near);
+        if (res.kind === 'choose') choose.push(e.title);
+        if (res.kind !== 'one') {
+          if (res.kind === 'none') missed.push(e.title);
+          continue;
+        }
+        const before = entryToDraft(e, ctx);
+        const f = res.found;
+        const out = draftToPayload(
+          { ...before, address: before.address.trim() ? before.address : f.address, latitude: f.lat, longitude: f.lng, pin_status: f.pin_status },
+          ctx,
+          before,
+        );
+        if (!out.ok) {
+          missed.push(e.title);
+          continue;
+        }
+        await save.mutateAsync(out.payload);
+        pinned += 1;
+      } catch (err) {
+        setFindingPins(null);
+        setToast({ message: `${pinned} placed on the map, then: ${err instanceof Error ? err.message : 'the map service did not answer.'}` });
+        return;
+      }
+    }
+    setFindingPins(null);
+    const parts = [`${pinned} placed on the map.`];
+    if (choose.length) parts.push(`More than one place matches: ${choose.join(', ')} (open each and use 🔍 to choose).`);
+    if (missed.length) parts.push(`Not found: ${missed.join(', ')}.`);
+    setToast({ message: todo.length ? parts.join(' ') : 'Everything with an address is already on the map.' });
+  }
+
   function setPlaceMode(placeKey: string, mode: PlaceMode) {
     saveGuide.mutate({ placeKey, patch: { travel_mode: mode } }, { onError: (err) => setToast({ message: err instanceof Error ? err.message : 'Could not save.' }) });
   }
@@ -373,6 +432,8 @@ export default function TripScreen() {
     onToggle: (key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow })),
     onFix: applyFix,
     onAdd: () => setAdding({}),
+    onFindPins: (pid) => void findPins(pid),
+    findingPins,
   };
 
   const wide = width >= WIDE;

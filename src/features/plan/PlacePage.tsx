@@ -69,6 +69,8 @@ export function PlacePage(
             onSelect={p.onSelect}
             open={!p.closed['map:place']}
             onToggle={() => p.onToggle('map:place', !p.closed['map:place'])}
+            onFindPins={p.onFindPins ? () => p.onFindPins!(place.id) : undefined}
+            findingPins={p.findingPins}
           />
           <View style={{ gap: space.sm }}>
             <SectionHead title="Planned" count={planned.length} />
