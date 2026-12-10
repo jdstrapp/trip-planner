@@ -33,7 +33,7 @@ const point = (e: Entry, mark: string, selectedId: string | null): MapPoint => (
   mark,
   title: e.title,
   kind: e.stay ? 'hotel' : 'stop',
-  label: e.stay ? e.title : undefined,
+  label: e.title,
   approximate: pinState(e) === 'approximate',
   selected: e.id === selectedId,
 });

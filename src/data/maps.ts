@@ -8,6 +8,9 @@ export type LatLng = { lat: number; lng: number };
 export type PinStatus = 'verified' | 'approximate' | 'missing';
 export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus };
 export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
+/** A place found by a text search: a pin plus the place's own name. */
+export type Found = Pin & { placeId: string; name: string };
+export type FindKind = 'airport' | 'train_station';
 export type LegMode = 'walk' | 'transit' | 'ride' | 'drive';
 export type Leg = { mode: LegMode; minutes: number; meters: number; polyline: string | null };
 
@@ -37,6 +40,10 @@ export const pinForPlace = (placeId: string, sessionToken: string) =>
 
 export const pinForAddress = (address: string, near?: LatLng | null) =>
   callMaps<{ pin: Pin | null }>({ action: 'geocode', address, near: near ?? null }).then((r) => r.pin);
+
+/** Up to five places for a text (an address, a name, "TPE airport"), best first. */
+export const findPlaces = (query: string, near?: LatLng | null, kind?: FindKind | null) =>
+  callMaps<{ places: Found[] }>({ action: 'find', query, near: near ?? null, kind: kind ?? null }).then((r) => r.places);
 
 // Travel times are kept in this browser for 30 days, so opening a day again costs nothing.
 const LEG_CACHE_DAYS = 30;
@@ -71,8 +78,8 @@ export async function travelLeg(origin: LatLng, destination: LatLng, mode: LegMo
  * A place found by name (an airport, a station, a town), kept in this browser for 30 days so a
  * day page does not look up the same airport again.
  */
-export async function pinForText(query: string, near?: LatLng | null): Promise<Pin | null> {
-  const key = `trip-pin:${query.toLowerCase()}`;
+export async function pinForText(query: string, near?: LatLng | null, kind?: FindKind | null): Promise<Pin | null> {
+  const key = `trip-pin:v2:${kind ?? ''}:${query.toLowerCase()}`;
   try {
     const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
     if (raw) {
@@ -82,7 +89,7 @@ export async function pinForText(query: string, near?: LatLng | null): Promise<P
   } catch {
     // Unreadable entry: look it up again.
   }
-  const pin = await pinForAddress(query, near);
+  const pin: Pin | null = (await findPlaces(query, near, kind))[0] ?? null;
   try {
     localStorage.setItem(key, JSON.stringify({ at: Date.now(), pin }));
   } catch {

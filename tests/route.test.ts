@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry } from '../src/data/models';
-import { bookedText, chooseMode, durationText, legPlan, legText, pinState, routeStops, transportQuery } from '../src/domain/route';
+import { bookedText, chooseMode, durationText, legPlan, legText, onePlace, pinState, routeStops, transportQuery } from '../src/domain/route';
 
 // Made-up test data: one day with a hotel, two sights and a ride.
 let n = 0;
@@ -76,8 +76,27 @@ describe('day route', () => {
     expect(routeStops({ entries: [flight], startHotel: null, endHotel: null, timeOf: () => null, transportTimes: () => ({ dep: 1380, arr: null }) })).toHaveLength(1);
   });
 
+  it('treats a ride with no From or To as the booked way to the next stop', () => {
+    const flight = entry({ title: 'BR 391', transport: { transport_mode: 'flight', origin: 'Taipei (TPE)', destination: 'Ho Chi Minh City (SGN)' } as Entry['transport'] });
+    const transfer = entry({ title: 'Airport transfer', transport: { transport_mode: 'ride', origin: null, destination: null } as unknown as Entry['transport'] });
+    const pin = { lat: 1, lng: 1, pin: 'exact' as const };
+    const stops = routeStops({
+      entries: [flight, transfer],
+      startHotel: a,
+      endHotel: b,
+      timeOf: () => null,
+      transportTimes: (e) => (e.id === flight.id ? { dep: 550, arr: 690 } : { dep: 720, arr: 765 }),
+      endpoint: () => pin,
+    });
+    expect(stops.map((s) => s.mark)).toEqual(['H', '✈', '✈', 'H']);
+    expect(stops[3].via?.id).toBe(transfer.id);
+    expect(legPlan(stops[2], stops[3], 45)).toEqual({ kind: 'booked', minutes: 45 });
+  });
+
   it('looks up airports and stations by their names', () => {
     expect(transportQuery('TPE', 'flight')).toBe('TPE airport');
+    expect(transportQuery('Taipei (TPE)', 'flight')).toBe('TPE Taipei airport');
+    expect(transportQuery('Ho Chi Minh City (SGN)', 'flight')).toBe('SGN Ho Chi Minh City airport');
     expect(transportQuery('Tan Son Nhat Airport', 'flight')).toBe('Tan Son Nhat Airport');
     expect(transportQuery('Hanoi', 'train')).toBe('Hanoi station');
     expect(transportQuery('Hotel lobby', 'ride')).toBe('Hotel lobby');
@@ -96,5 +115,15 @@ describe('day route', () => {
     expect(durationText(120)).toBe('2 h');
     expect(bookedText('flight', 185)).toBe('Flight · 3 h 05 min');
     expect(bookedText('flight', null)).toBe('Flight');
+  });
+});
+
+describe('checking a typed address', () => {
+  it('takes the only answer, or the first when all are at the same spot; else asks', () => {
+    const p = (lat: number, lng: number) => ({ lat, lng });
+    expect(onePlace([])).toBeNull();
+    expect(onePlace([p(10.77, 106.7)])).toEqual(p(10.77, 106.7));
+    expect(onePlace([p(10.77, 106.7), p(10.7705, 106.7005)])).toEqual(p(10.77, 106.7));
+    expect(onePlace([p(10.77, 106.7), p(10.8, 106.66)])).toBeNull();
   });
 });

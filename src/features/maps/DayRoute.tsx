@@ -87,7 +87,7 @@ export function DayRoute({
         mark: s.mark,
         title: s.title,
         kind: s.kind === 'hotel' ? 'hotel' : flight ? 'airport' : 'stop',
-        label: s.kind === 'hotel' || end ? s.title : undefined,
+        label: s.title,
         approximate: s.at.pin === 'approximate',
         selected: s.entry.id === selectedId,
       });
@@ -154,7 +154,7 @@ export function DayRoute({
 
 function LegRow({ leg, onSelect, onLegMode }: { leg: RouteLeg; onSelect: (id: string) => void; onLegMode: (e: Entry, m: LegMode | null) => void }) {
   const text = leg.booked
-    ? bookedText(leg.to.entry.transport?.transport_mode, leg.booked.minutes)
+    ? bookedText((leg.to.via ?? leg.to.entry).transport?.transport_mode, leg.booked.minutes)
     : leg.skip
       ? leg.skip
       : leg.loading

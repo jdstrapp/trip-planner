@@ -31,7 +31,7 @@ const bookedMinutes = (e: Entry): number | null => {
 };
 
 export function useRouteLegs(stops: Stop[], placeMode: PlaceMode | null): RouteLeg[] {
-  const pairs = stops.slice(1).map((to, i) => ({ from: stops[i], to, plan: legPlan(stops[i], to, bookedMinutes(to.entry)) }));
+  const pairs = stops.slice(1).map((to, i) => ({ from: stops[i], to, plan: legPlan(stops[i], to, bookedMinutes(to.via ?? to.entry)) }));
   const results = useQueries({
     queries: pairs.map(({ from, to, plan }) => ({
       queryKey: plan.kind === 'fetch' ? ['leg', from.at, to.at, plan.override, placeMode] : ['leg', 'none'],
@@ -76,17 +76,17 @@ export function useTransportEnds(transports: Entry[], near: { lat: number; lng: 
     (['from', 'to'] as const).map((end) => ({
       key: `${e.id}:${end}`,
       // Airports can be far from the trip; only rides and trains look near the trip first.
-      flight: e.transport?.transport_mode === 'flight',
+      kind: e.transport?.transport_mode === 'flight' ? ('airport' as const) : e.transport?.transport_mode === 'train' ? ('train_station' as const) : null,
       query: transportQuery(end === 'from' ? e.transport?.origin : e.transport?.destination, e.transport?.transport_mode ?? ''),
     })),
   );
   const results = useQueries({
     queries: asks.map((a) => ({
-      queryKey: ['place-pin', a.query],
+      queryKey: ['place-pin', a.query, a.kind],
       enabled: !!a.query,
       staleTime: Infinity,
       retry: false,
-      queryFn: () => pinForText(a.query!, a.flight ? null : near),
+      queryFn: () => pinForText(a.query!, a.kind === 'airport' ? null : near, a.kind),
     })),
   });
   const found = new Map<string, StopPin>();

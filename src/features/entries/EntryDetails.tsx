@@ -34,7 +34,8 @@ import {
 } from './draft';
 import { AddressEditor } from './AddressEditor';
 import { directionsOrigin, directionsUrl, money, placeQuery, telUrl } from './facts';
-import { pinForAddress, pinForPlace, type LatLng, type Suggestion } from '@/data/maps';
+import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
+import { onePlace } from '@/domain/route';
 import { whenText } from './present';
 
 type Props = {
@@ -225,10 +226,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const near = pinOf(d) ?? pinOf(origin) ?? pinOf(allEntries.find((e) => e.stay && e.latitude != null)) ?? null;
   const [pinProblem, setPinProblem] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
+  /** Several places matched the typed address: the owner chooses (or keeps it off the map). */
+  const [choices, setChoices] = useState<Found[] | null>(null);
   /** Text to search for when the owner asked to find the entry on the map. */
   const [finder, setFinder] = useState<string | null>(null);
   /** A chosen suggestion: exact pin and Google's address. */
   const pickAddress = async (s: Suggestion, token: string) => {
+    setChoices(null);
     setFinding(true);
     setPinProblem(null);
     try {
@@ -241,14 +245,26 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
       setFinding(false);
     }
   };
-  /** Typed text: look it up, unless it did not change. */
+  /**
+   * Typed text: check it with Google straight away. One place (or several at the same spot) gives
+   * its pin; several different places are offered to choose from; none falls back to the address
+   * lookup, which may give only an approximate pin.
+   */
   const commitAddress = async () => {
     const typed = d.address.trim();
+    setChoices(null);
     if (typed === loaded.address.trim()) return commit(d, 'address');
     if (!typed) return commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
     setFinding(true);
     setPinProblem(null);
     try {
+      const found = await findPlaces(typed, near);
+      const one = onePlace(found);
+      if (one) return await commit({ ...d, latitude: one.lat, longitude: one.lng, pin_status: one.pin_status }, 'address');
+      if (found.length > 1) {
+        setChoices(found);
+        return await commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+      }
       const pin = await pinForAddress(typed, near);
       await commit(pin ? { ...d, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status } : { ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
     } catch (e) {
@@ -262,7 +278,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
    * Find the entry on the map: open the address box with Google's suggestions for the name and
    * address already showing; choosing one gives an exact pin.
    */
+  /** The owner chose one of several matching places. */
+  const chooseFound = async (f: Found) => {
+    setChoices(null);
+    await commit({ ...d, address: f.address || d.address, latitude: f.lat, longitude: f.lng, pin_status: f.pin_status }, 'address');
+  };
   const findPin = () => {
+    setChoices(null);
     setPinProblem(null);
     startEdit('address');
     setFinder([d.title, d.address || d.local_address].filter((x) => x.trim()).join(', '));
@@ -652,6 +674,33 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             ),
           })}
           {pinProblem && editing !== 'address' ? <Notice tone="warn">{pinProblem}</Notice> : null}
+          {choices && editing !== 'address' ? (
+            <View accessibilityRole="list" accessibilityLabel="Which place is it?" style={styles.choices}>
+              <Text style={styles.mute}>Google found more than one place. Which one is it?</Text>
+              {choices.map((f) => (
+                <Pressable
+                  key={f.placeId}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use ${f.name}, ${f.address}`}
+                  onPress={() => void chooseFound(f)}
+                  style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.choice, hovered && styles.choiceOn]}
+                >
+                  <Icon name="pin" size={14} color={colors.mute} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.value} numberOfLines={1}>
+                      {f.name || f.address}
+                    </Text>
+                    {f.name ? (
+                      <Text style={styles.mute} numberOfLines={1}>
+                        {f.address}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              ))}
+              <Button label="None of these" variant="link" compact onPress={() => setChoices(null)} />
+            </View>
+          ) : null}
           {textRow('local_name', 'translate', { label: 'Local name', display: <Text style={styles.value}>{d.local_name} <Text style={styles.mute}>· for drivers</Text></Text> })}
           {textRow('local_address', 'translate', {
             label: 'Local address',
@@ -1204,6 +1253,9 @@ const styles = StyleSheet.create({
   strong: { fontWeight: '700' },
   amberStrong: { color: colors.amber, fontWeight: '600' },
   mute: { fontFamily: font.family, fontSize: 12.5, color: colors.mute },
+  choices: { borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: space.sm, gap: 2 },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xs, paddingVertical: 4, borderRadius: 6 },
+  choiceOn: { backgroundColor: colors.accentTint },
   link: { color: colors.accent },
   facts: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: 4, marginTop: 2 },
   fact: { flexDirection: 'row', alignItems: 'flex-start', gap: 2, minHeight: ROW },

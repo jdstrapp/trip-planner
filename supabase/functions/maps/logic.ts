@@ -5,6 +5,7 @@
 export const GOOGLE = {
   autocomplete: 'https://places.googleapis.com/v1/places:autocomplete',
   details: 'https://places.googleapis.com/v1/places/',
+  search: 'https://places.googleapis.com/v1/places:searchText',
   geocode: 'https://maps.googleapis.com/maps/api/geocode/json',
   routes: 'https://routes.googleapis.com/directions/v2:computeRoutes',
 } as const;
@@ -13,6 +14,10 @@ export type LatLng = { lat: number; lng: number };
 export type PinStatus = 'verified' | 'approximate' | 'missing';
 export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus };
 export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
+/** A place found by a text search: a pin plus the place's own name. */
+export type Found = Pin & { placeId: string; name: string };
+/** Narrow a search to airports or stations (the ends of flights and trains). */
+export type FindKind = 'airport' | 'train_station';
 /** How a leg is travelled. Ride uses driving time (a taxi or ride app). */
 export type LegMode = 'walk' | 'transit' | 'ride' | 'drive';
 export type Leg = { mode: LegMode; minutes: number; meters: number; polyline: string | null };
@@ -21,6 +26,7 @@ export type MapsRequest =
   | { action: 'autocomplete'; input: string; sessionToken: string; near?: LatLng | null }
   | { action: 'details'; placeId: string; sessionToken: string }
   | { action: 'geocode'; address: string; near?: LatLng | null }
+  | { action: 'find'; query: string; near?: LatLng | null; kind?: FindKind | null }
   | { action: 'route'; origin: LatLng; destination: LatLng; mode: LegMode; departAt?: string | null };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -51,6 +57,12 @@ export function parseRequest(body: unknown): MapsRequest | string {
       if (!address) return 'geocode needs an address.';
       return { action: 'geocode', address, near: latLng(body.near) };
     }
+    case 'find': {
+      const query = str(body.query, 300);
+      if (!query) return 'find needs a query.';
+      const kind = body.kind === 'airport' || body.kind === 'train_station' ? body.kind : null;
+      return { action: 'find', query, near: latLng(body.near), kind };
+    }
     case 'route': {
       const origin = latLng(body.origin);
       const destination = latLng(body.destination);
@@ -74,6 +86,18 @@ export function autocompleteBody(r: Extract<MapsRequest, { action: 'autocomplete
 
 /** Place Details: only the Essentials fields (address and location), to stay in the cheapest tier. */
 export const DETAILS_FIELDS = 'id,formattedAddress,location';
+
+/** Text Search: up to five places, so the app can ask "which one?" only when it is unclear. */
+export const SEARCH_FIELDS = 'places.id,places.displayName,places.formattedAddress,places.location,places.types';
+
+export function searchBody(r: Extract<MapsRequest, { action: 'find' }>) {
+  return {
+    textQuery: r.query,
+    pageSize: 5,
+    ...(r.kind ? { includedType: r.kind, strictTypeFiltering: true } : {}),
+    ...(r.near ? { locationBias: bias(r.near) } : {}),
+  };
+}
 
 export function geocodeUrl(r: Extract<MapsRequest, { action: 'geocode' }>, key: string): string {
   const p = new URLSearchParams({ address: r.address, key });
@@ -140,6 +164,23 @@ export function pinFromGeocode(json: unknown): Pin | null {
   const specific = types.some((x) => typeof x === 'string' && SPECIFIC_PLACES.includes(x));
   const exact = (g!.location_type === 'ROOFTOP' || g!.location_type === 'RANGE_INTERPOLATED' || specific) && !r.partial_match;
   return { address: typeof r.formatted_address === 'string' ? r.formatted_address : '', lat: loc.lat, lng: loc.lng, pin_status: exact ? 'verified' : 'approximate' };
+}
+
+/** Areas, not places: a town, a region or a street gives only an approximate pin. */
+const AREAS = ['locality', 'administrative_area_level_1', 'administrative_area_level_2', 'administrative_area_level_3', 'country', 'postal_code', 'route', 'sublocality', 'sublocality_level_1', 'neighborhood', 'colloquial_area', 'political'];
+
+export function foundFrom(json: unknown): Found[] {
+  if (!isObj(json) || !Array.isArray(json.places)) return [];
+  return json.places.flatMap((p): Found[] => {
+    if (!isObj(p) || typeof p.id !== 'string' || !isObj(p.location)) return [];
+    const { latitude, longitude } = p.location;
+    if (typeof latitude !== 'number' || typeof longitude !== 'number') return [];
+    const types = Array.isArray(p.types) ? (p.types as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+    const area = types.length > 0 && types.every((x) => AREAS.includes(x));
+    const name = isObj(p.displayName) && typeof p.displayName.text === 'string' ? p.displayName.text : '';
+    const address = typeof p.formattedAddress === 'string' ? p.formattedAddress : name;
+    return [{ placeId: p.id, name, address, lat: latitude, lng: longitude, pin_status: area ? 'approximate' : 'verified' }];
+  });
 }
 
 export function legFrom(json: unknown, mode: LegMode): Leg | null {

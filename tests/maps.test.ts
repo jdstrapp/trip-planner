@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   autocompleteBody,
   corsHeaders,
+  foundFrom,
   legFrom,
   parseRequest,
   pinFromDetails,
   pinFromGeocode,
   routeBody,
+  searchBody,
   suggestionsFrom,
 } from '../supabase/functions/maps/logic';
 
@@ -77,5 +79,31 @@ describe('maps function: answers', () => {
     expect(legFrom({ routes: [{ duration: '1530s', distanceMeters: 2100, polyline: { encodedPolyline: 'abc' } }] }, 'walk')).toEqual({ mode: 'walk', minutes: 26, meters: 2100, polyline: 'abc' });
     expect(legFrom({ routes: [] }, 'transit')).toBeNull();
     expect(legFrom({}, 'transit')).toBeNull();
+  });
+});
+
+describe('maps function: place search', () => {
+  it('narrows to airports and keeps the trip area as a preference', () => {
+    const r = parseRequest({ action: 'find', query: 'TPE Taipei airport', kind: 'airport', near: { lat: 25, lng: 121.5 } });
+    expect(r).toEqual({ action: 'find', query: 'TPE Taipei airport', kind: 'airport', near: { lat: 25, lng: 121.5 } });
+    expect(parseRequest({ action: 'find', query: 'x', kind: 'casino' })).toEqual({ action: 'find', query: 'x', kind: null, near: null });
+    const b = searchBody(r as Extract<typeof r, { action: 'find' }>);
+    expect(b).toMatchObject({ textQuery: 'TPE Taipei airport', pageSize: 5, includedType: 'airport', strictTypeFiltering: true });
+    expect(b.locationBias?.circle.center).toEqual({ latitude: 25, longitude: 121.5 });
+  });
+  it('turns places into pins: a building is exact, a town is approximate', () => {
+    const found = foundFrom({
+      places: [
+        { id: 'a', displayName: { text: 'Taiwan Taoyuan International Airport' }, formattedAddress: 'Dayuan, Taoyuan', location: { latitude: 25.08, longitude: 121.23 }, types: ['airport', 'point_of_interest'] },
+        { id: 'b', displayName: { text: 'Taipei' }, formattedAddress: 'Taipei, Taiwan', location: { latitude: 25.03, longitude: 121.56 }, types: ['locality', 'political'] },
+        { id: 'c', displayName: { text: 'broken' } },
+      ],
+    });
+    expect(found.map((f) => [f.placeId, f.pin_status])).toEqual([
+      ['a', 'verified'],
+      ['b', 'approximate'],
+    ]);
+    expect(found[0].name).toBe('Taiwan Taoyuan International Airport');
+    expect(foundFrom(null)).toEqual([]);
   });
 });

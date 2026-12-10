@@ -13,6 +13,7 @@ import {
   autocompleteBody,
   corsHeaders,
   DETAILS_FIELDS,
+  foundFrom,
   geocodeUrl,
   GOOGLE,
   legFrom,
@@ -21,6 +22,8 @@ import {
   pinFromGeocode,
   ROUTE_FIELDS,
   routeBody,
+  SEARCH_FIELDS,
+  searchBody,
   suggestionsFrom,
 } from './logic.ts';
 
@@ -58,6 +61,8 @@ const handle = pipeline([withSupabase({ auth: 'user' })], async (req: Request) =
       }
       case 'geocode':
         return json({ pin: pinFromGeocode(await google(geocodeUrl(r, KEY))) });
+      case 'find':
+        return json({ places: foundFrom(await google(GOOGLE.search, { method: 'POST', body: JSON.stringify(searchBody(r)) }, SEARCH_FIELDS)) });
       case 'route':
         return json({ leg: legFrom(await google(GOOGLE.routes, { method: 'POST', body: JSON.stringify(routeBody(r)) }, ROUTE_FIELDS), r.mode) });
     }

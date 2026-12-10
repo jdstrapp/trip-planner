@@ -35,6 +35,8 @@ export type Stop = {
   kind: 'hotel' | 'stop' | 'from' | 'to';
   title: string;
   at: StopPin;
+  /** A booked ride with no From or To of its own that takes you to this stop (an airport transfer). */
+  via?: Entry;
 };
 
 const pinOfEntry = (e: Entry): StopPin => {
@@ -46,7 +48,13 @@ const pinOfEntry = (e: Entry): StopPin => {
 export function transportQuery(text: string | null | undefined, mode: string): string | null {
   const q = (text ?? '').trim();
   if (!q) return null;
-  if (mode === 'flight') return /airport/i.test(q) ? q : `${q} airport`;
+  if (mode === 'flight') {
+    // "Taipei (TPE)" is searched as "TPE Taipei airport": the code picks the right one of a city's airports.
+    const code = /\(([A-Z]{3})\)/.exec(q)?.[1];
+    const rest = q.replace(/\(([A-Z]{3})\)/, '').trim();
+    const text = code ? `${code} ${rest}`.trim() : q;
+    return /airport/i.test(text) ? text : `${text} airport`;
+  }
   if (mode === 'train') return /station|ga/i.test(q) ? q : `${q} station`;
   return q;
 }
@@ -69,11 +77,17 @@ export function routeStops(opts: {
 }): Stop[] {
   type Item = { t: number; stop: Omit<Stop, 'mark' | 'role'> };
   const items: Item[] = [];
+  const rides: { t: number; entry: Entry }[] = [];
   for (const e of opts.entries) {
     if (e.archived_at) continue;
     if (e.transport) {
       const times = opts.transportTimes?.(e) ?? { dep: null, arr: null };
       const tr = e.transport;
+      // No From or To (e.g. "Airport transfer"): it is the booked way to the next stop.
+      if (!tr.origin?.trim() && !tr.destination?.trim()) {
+        if (times.dep !== null) rides.push({ t: times.dep, entry: e });
+        continue;
+      }
       if (times.dep !== null)
         items.push({ t: times.dep, stop: { key: `${e.id}:from`, entry: e, kind: 'from', title: tr.origin || `${e.title} (departure)`, at: opts.endpoint?.(e, 'from') ?? null } });
       if (times.arr !== null)
@@ -84,6 +98,12 @@ export function routeStops(opts: {
     if (t !== null) items.push({ t, stop: { key: e.id, entry: e, kind: e.stay ? 'hotel' : 'stop', title: e.title, at: pinOfEntry(e) } });
   }
   items.sort((a, b) => a.t - b.t || a.stop.title.localeCompare(b.stop.title));
+  let endVia: Entry | undefined;
+  for (const r of rides) {
+    const next = items.find((x) => x.t >= r.t);
+    if (next) next.stop = { ...next.stop, via: r.entry };
+    else if (opts.endHotel) endVia = r.entry;
+  }
   const list: { stop: Omit<Stop, 'mark' | 'role'>; role: Stop['role'] }[] = [];
   const push = (stop: Omit<Stop, 'mark' | 'role'>, role: Stop['role']) => {
     if (list.length && list[list.length - 1].stop.key === stop.key) return; // no leg from a place to itself
@@ -93,6 +113,7 @@ export function routeStops(opts: {
   if (opts.startHotel) push(hotel(opts.startHotel), 'start');
   for (const x of items) push(x.stop, 'stop');
   if (opts.endHotel) push(hotel(opts.endHotel), 'end');
+  if (endVia && list.length && list[list.length - 1].role === 'end') list[list.length - 1].stop = { ...list[list.length - 1].stop, via: endVia };
   let n = 0;
   return list.map(({ stop, role }) => ({
     ...stop,
@@ -116,7 +137,7 @@ export type LegPlan =
 
 /** What to do for the leg between two stops: approximate or missing pins give no travel time. */
 export function legPlan(from: Stop, to: Stop, bookedMinutes?: number | null): LegPlan {
-  if (from.kind === 'from' && to.kind === 'to' && from.entry.id === to.entry.id) return { kind: 'booked', minutes: bookedMinutes ?? null };
+  if (to.via || (from.kind === 'from' && to.kind === 'to' && from.entry.id === to.entry.id)) return { kind: 'booked', minutes: bookedMinutes ?? null };
   if (!from.at || !to.at) return { kind: 'skip', reason: 'No travel time: a stop is not on the map yet.' };
   if (from.at.pin === 'approximate' || to.at.pin === 'approximate') return { kind: 'skip', reason: 'No travel time: a pin is only approximate.' };
   return { kind: 'fetch', override: legOverride(to.entry) };
@@ -155,4 +176,26 @@ export function legText(minutes: number, mode: LegMode): string {
   const time = durationText(minutes);
   const how = { walk: 'walk', transit: 'by transit', ride: 'by ride', drive: 'drive' }[mode];
   return `${time} ${how}`;
+}
+
+/** Metres between two points (good enough for "is it the same spot?"). */
+export function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
+  const R = 6371000;
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Places this close together count as one answer (a hotel and its street address, say). */
+export const SAME_SPOT_M = 150;
+
+/**
+ * The one place a typed address means: the only answer, or the first when every answer is at the
+ * same spot. Null when there is no answer or several different places (then the owner chooses).
+ */
+export function onePlace<T extends { lat: number; lng: number }>(found: T[]): T | null {
+  if (!found.length) return null;
+  return found.every((f) => metresBetween(f, found[0]) <= SAME_SPOT_M) ? found[0] : null;
 }

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -273,11 +273,19 @@ export function MenuChip<T extends string>({
 /** A teal text button ("+ Add detail") that opens a short list of actions. */
 export function ActionMenu({ label, icon = 'add', title, items }: { label: string; icon?: IconName; title?: string; items: { label: string; onPress: () => void }[] }) {
   const [open, setOpen] = useState(false);
+  // The chosen item runs only after the list has closed: closing gives the focus back to the
+  // button, which would otherwise take it from a box the item just opened (and close that box).
+  const pending = useRef<(() => void) | null>(null);
+  const runPending = () => {
+    const fn = pending.current;
+    pending.current = null;
+    if (fn) setTimeout(fn, 0);
+  };
   if (!items.length) return null;
   return (
     <>
       <Button label={label} icon={icon} variant="link" compact onPress={() => setOpen(true)} accessibilityHint="Opens a list" />
-      <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
+      <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)} onDismiss={runPending}>
         <Pressable accessibilityLabel="Close list" style={styles.menuBackdrop} onPress={() => setOpen(false)}>
           <Pressable style={styles.menu} onPress={() => undefined} accessibilityRole="menu">
             <Text style={styles.menuTitle}>{title ?? label}</Text>
@@ -287,8 +295,10 @@ export function ActionMenu({ label, icon = 'add', title, items }: { label: strin
                   key={it.label}
                   accessibilityRole="menuitem"
                   onPress={() => {
+                    pending.current = it.onPress;
                     setOpen(false);
-                    it.onPress();
+                    // In case the closing is not reported (it is on the web): run it after the fade.
+                    setTimeout(runPending, 350);
                   }}
                   style={({ hovered, pressed }: PressState) => [styles.menuItem, hovered && styles.menuItemOn, pressed && styles.chipPress]}
                 >
