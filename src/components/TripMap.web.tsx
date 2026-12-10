@@ -1,0 +1,173 @@
+// Google map for the website (Phase 5): numbered pins and route lines. Loads Google's map script
+// only when a map is first shown (lazy). Uses the site-locked browser key and Advanced Markers
+// (the current marker API; the older google.maps.Marker is deprecated).
+/// <reference types="google.maps" />
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { publicConfig } from '@/config/env';
+import { colors, font, grey, space, teal } from '@/theme/tokens';
+import type { MapLine, MapPoint, TripMapProps } from './tripMapTypes';
+
+export type { MapLine, MapPoint, TripMapProps } from './tripMapTypes';
+
+let loading: Promise<void> | null = null;
+let authFailed = false;
+
+function loadGoogleMaps(key: string): Promise<void> {
+  if (loading) return loading;
+  loading = new Promise<void>((resolve, reject) => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__tripMapsReady = () => resolve();
+    // Google calls this when the key is refused (wrong site, API not allowed, billing off).
+    w.gm_authFailure = () => {
+      authFailed = true;
+      window.dispatchEvent(new Event('trip-maps-auth-failed'));
+    };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly&loading=async&callback=__tripMapsReady`;
+    s.async = true;
+    s.onerror = () => {
+      loading = null;
+      reject(new Error('The map did not load. Check the connection and try again.'));
+    };
+    document.head.appendChild(s);
+  });
+  return loading;
+}
+
+/** The look of one pin: hotels filled, stops outlined, approximate pins dashed and faded. */
+function pinElement(p: MapPoint): HTMLElement {
+  const el = document.createElement('div');
+  const hotel = p.kind === 'hotel';
+  const size = p.selected ? 30 : 24;
+  Object.assign(el.style, {
+    width: `${size}px`,
+    height: `${size}px`,
+    borderRadius: '50%',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    font: `700 ${p.selected ? 13 : 12}px ${font.family}`,
+    color: hotel ? '#ffffff' : teal[800],
+    background: hotel ? teal[700] : '#ffffff',
+    border: `2px ${p.approximate ? 'dashed' : 'solid'} ${p.approximate ? grey[500] : teal[700]}`,
+    opacity: p.approximate ? '0.8' : '1',
+    boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 3px rgba(0,0,0,0.3)',
+    cursor: 'pointer',
+  });
+  el.textContent = p.mark;
+  el.title = p.approximate ? `${p.title} (approximate pin)` : p.title;
+  return el;
+}
+
+export function TripMap({ points, lines = [], onSelect, height = 280, label }: TripMapProps) {
+  const box = useRef<ComponentRef<typeof View>>(null);
+  const map = useRef<google.maps.Map | null>(null);
+  const drawn = useRef<{ markers: google.maps.marker.AdvancedMarkerElement[]; lines: google.maps.Polyline[] }>({ markers: [], lines: [] });
+  const [ready, setReady] = useState(false);
+  const [problem, setProblem] = useState<string | null>(publicConfig.mapsBrowserKey ? null : 'Maps are not set up on this site yet.');
+  const select = useRef(onSelect);
+  useEffect(() => {
+    select.current = onSelect;
+  });
+
+  // Load Google's script and create the map once.
+  useEffect(() => {
+    if (!publicConfig.mapsBrowserKey) return;
+    let live = true;
+    const onAuth = () => live && setProblem('Google refused the map key for this site.');
+    window.addEventListener('trip-maps-auth-failed', onAuth);
+    if (authFailed) onAuth();
+    loadGoogleMaps(publicConfig.mapsBrowserKey)
+      .then(async () => {
+        const { Map } = (await google.maps.importLibrary('maps')) as google.maps.MapsLibrary;
+        await google.maps.importLibrary('marker');
+        await google.maps.importLibrary('geometry');
+        const node = box.current as unknown as HTMLElement | null;
+        if (!live || !node) return;
+        map.current = new Map(node, {
+          mapId: publicConfig.mapsMapId,
+          center: { lat: 0, lng: 0 },
+          zoom: 2,
+          streetViewControl: false,
+          mapTypeControl: false,
+          fullscreenControl: true,
+          clickableIcons: false,
+          gestureHandling: 'cooperative',
+        });
+        setReady(true);
+      })
+      .catch((e: Error) => live && setProblem(e.message));
+    return () => {
+      live = false;
+      window.removeEventListener('trip-maps-auth-failed', onAuth);
+    };
+  }, []);
+
+  // Draw pins and lines whenever they change, and fit the view to them.
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m) return;
+    for (const mk of drawn.current.markers) mk.map = null;
+    for (const ln of drawn.current.lines) ln.setMap(null);
+    drawn.current = { markers: [], lines: [] };
+    const bounds = new google.maps.LatLngBounds();
+    for (const p of points) {
+      const mk = new google.maps.marker.AdvancedMarkerElement({
+        map: m,
+        position: { lat: p.lat, lng: p.lng },
+        content: pinElement(p),
+        title: p.title,
+        zIndex: p.selected ? 1000 : p.kind === 'hotel' ? 10 : 100,
+        gmpClickable: true,
+      });
+      mk.addListener('gmp-click', () => select.current?.(p.id));
+      drawn.current.markers.push(mk);
+      bounds.extend({ lat: p.lat, lng: p.lng });
+    }
+    for (const l of lines) drawn.current.lines.push(drawLine(m, l));
+    if (points.length === 1) {
+      m.setCenter({ lat: points[0].lat, lng: points[0].lng });
+      m.setZoom(15);
+    } else if (points.length > 1) {
+      m.fitBounds(bounds, 40);
+    }
+  }, [ready, points, lines]);
+
+  return (
+    <View style={[styles.wrap, { height }]} accessibilityLabel={label}>
+      <View ref={box} style={StyleSheet.absoluteFill} />
+      {problem ? (
+        <View style={styles.cover}>
+          <Text style={styles.coverText}>{problem}</Text>
+        </View>
+      ) : !ready ? (
+        <View style={styles.cover} pointerEvents="none">
+          <Text style={styles.coverText}>Loading map…</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function drawLine(m: google.maps.Map, l: MapLine): google.maps.Polyline {
+  const path = l.encoded ? google.maps.geometry.encoding.decodePath(l.encoded) : (l.path ?? []).map((p) => new google.maps.LatLng(p.lat, p.lng));
+  // Straight lines (no route known) are dashed so they never look like a real road.
+  const dashed = !l.encoded;
+  return new google.maps.Polyline({
+    map: m,
+    path,
+    geodesic: dashed,
+    strokeColor: teal[500],
+    strokeOpacity: dashed ? 0 : 0.85,
+    strokeWeight: 4,
+    icons: dashed ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 0.8, strokeColor: teal[500], scale: 3 }, offset: '0', repeat: '14px' }] : undefined,
+  });
+}
+
+const styles = StyleSheet.create({
+  wrap: { borderRadius: 10, overflow: 'hidden', borderWidth: 1, borderColor: colors.line, backgroundColor: grey[100] },
+  cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', padding: space.lg },
+  coverText: { fontFamily: font.family, fontSize: 13, color: colors.mute, textAlign: 'center' },
+});

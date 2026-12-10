@@ -38,5 +38,44 @@ export const pinForPlace = (placeId: string, sessionToken: string) =>
 export const pinForAddress = (address: string, near?: LatLng | null) =>
   callMaps<{ pin: Pin | null }>({ action: 'geocode', address, near: near ?? null }).then((r) => r.pin);
 
-export const travelLeg = (origin: LatLng, destination: LatLng, mode: LegMode, departAt?: string | null) =>
-  callMaps<{ leg: Leg | null }>({ action: 'route', origin, destination, mode, departAt: departAt ?? null }).then((r) => r.leg);
+// Travel times are kept in this browser for 30 days, so opening a day again costs nothing.
+const LEG_CACHE_DAYS = 30;
+const legKey = (o: LatLng, d: LatLng, mode: LegMode) => `trip-leg:${mode}:${o.lat.toFixed(5)},${o.lng.toFixed(5)}>${d.lat.toFixed(5)},${d.lng.toFixed(5)}`;
+
+function cachedLeg(key: string): { leg: Leg | null } | undefined {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    if (!raw) return undefined;
+    const v = JSON.parse(raw) as { at: number; leg: Leg | null };
+    if (Date.now() - v.at > LEG_CACHE_DAYS * 86_400_000) return undefined;
+    return { leg: v.leg };
+  } catch {
+    return undefined;
+  }
+}
+
+export async function travelLeg(origin: LatLng, destination: LatLng, mode: LegMode): Promise<Leg | null> {
+  const key = legKey(origin, destination, mode);
+  const hit = cachedLeg(key);
+  if (hit) return hit.leg;
+  const { leg } = await callMaps<{ leg: Leg | null }>({ action: 'route', origin, destination, mode });
+  try {
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), leg }));
+  } catch {
+    // Storage full or blocked: the time is simply asked again next time.
+  }
+  return leg;
+}
+
+/** Forget saved travel times (on sign-out, with the rest of the private data). */
+export function clearSavedLegs(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k?.startsWith('trip-leg:')) localStorage.removeItem(k);
+    }
+  } catch {
+    // Storage blocked: nothing was saved.
+  }
+}

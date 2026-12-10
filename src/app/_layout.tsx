@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { clearSavedLegs } from '@/data/maps';
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
 import { colors } from '@/theme/tokens';
 
@@ -70,7 +71,12 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <AuthProvider onSignedOut={() => queryClient.clear()}>
+        <AuthProvider
+          onSignedOut={() => {
+            queryClient.clear();
+            clearSavedLegs();
+          }}
+        >
           <StatusBar style="dark" />
           <RootNavigator />
         </AuthProvider>

@@ -5,7 +5,7 @@ import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, u
 import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
 import { Button, MenuChip, Notice } from '@/components/ui';
-import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
+import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, type ZoneContext } from '@/domain/zones';
 import { localSpan, type QuickFix } from '@/domain/alerts';
@@ -15,7 +15,8 @@ import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
-import { newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
+import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
+import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { EntryDetails } from '@/features/entries/EntryDetails';
 import { QuickAdd, type QuickAddScope } from '@/features/entries/QuickAdd';
 import { DayPage } from '@/features/plan/DayPage';
@@ -60,6 +61,7 @@ export default function TripScreen() {
   const guides = usePlaceGuides(id);
   const format = useTimeFormat();
   const save = useSaveEntry();
+  const saveGuide = useSavePlaceGuide(id);
 
   const [chosenScope, setScope] = useState<Scope>({ kind: 'trip' });
   const [tab, setTab] = useState<Tab>('plan');
@@ -208,6 +210,26 @@ export default function TripScreen() {
     } catch (e) {
       setToast({ message: e instanceof Error ? e.message : 'The change could not be saved.' });
     }
+  }
+
+  /** The owner's way of getting to an entry on the day route (null = automatic). */
+  function setLegMode(e: Entry, mode: LegMode | null) {
+    const before = entryToDraft(e, ctx);
+    const meta = { ...before.custom_metadata };
+    if (mode) meta.leg_mode = mode;
+    else delete meta.leg_mode;
+    const apply = draftToPayload({ ...before, custom_metadata: meta }, ctx, before);
+    const undo = draftToPayload(before, ctx, before);
+    if (!apply.ok || !undo.ok) {
+      setToast({ message: `Open ${e.title} and fix its details first; then the leg can change.` });
+      return;
+    }
+    const how = mode ? LEG_MODES.find((m) => m.value === mode)!.label.toLowerCase() : 'automatic';
+    void saveWithUndo({ apply: apply.payload, undo: undo.payload }, `Getting to ${e.title}: ${how}`);
+  }
+
+  function setPlaceMode(placeKey: string, mode: PlaceMode) {
+    saveGuide.mutate({ placeKey, patch: { travel_mode: mode } }, { onError: (err) => setToast({ message: err instanceof Error ? err.message : 'Could not save.' }) });
   }
 
   function moveEntry(e: Entry, m: Move) {
@@ -389,7 +411,17 @@ export default function TripScreen() {
   } else if (tab === 'list') {
     body = <ListView {...planProps} place={scope.kind === 'place' ? scopePlace : undefined} day={scopeDay} filters={listFilters} onFilters={setListFilters} quickAdd={quickAdd} />;
   } else if (scopeDay) {
-    body = <DayPage {...planProps} day={scopeDay} quickAdd={quickAdd} />;
+    const dayPlace = places.find((x) => x.id === scopeDay.place_id);
+    body = (
+      <DayPage
+        {...planProps}
+        day={scopeDay}
+        quickAdd={quickAdd}
+        guide={guideFor(dayPlace?.place_key)}
+        onLegMode={setLegMode}
+        onPlaceMode={dayPlace ? (mode) => setPlaceMode(dayPlace.place_key, mode) : null}
+      />
+    );
   } else if (scope.kind === 'place' && scopePlace) {
     body = (
       <PlacePage

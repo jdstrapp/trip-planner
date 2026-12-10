@@ -12,6 +12,7 @@ import { locationRows } from '@/domain/places';
 import { needsCheck } from '@/domain/review';
 import { lengthAndCountdown, timingLabel } from '@/domain/trips';
 import { colors, font, space, stageColors } from '@/theme/tokens';
+import { TripOverviewMap } from '@/features/maps/AreaMaps';
 import { Card, IssueLine, LinkButton, planStyles, SectionHead, type PlanProps } from './shared';
 
 const STAGE_ORDER: DisplayStage[] = ['idea', 'shortlisted', 'planned', 'done', 'archived'];
@@ -83,6 +84,17 @@ export function Overview(p: PlanProps & { onList: (alert: AlertFilter) => void; 
           {allClear ? <Text style={planStyles.quiet}>All clear.</Text> : null}
         </Card>
       </View>
+
+      {places.length ? (
+        <TripOverviewMap
+          places={places}
+          entries={entries}
+          selectedId={p.selectedId}
+          onSelect={p.onSelect}
+          open={!p.closed['map:trip']}
+          onToggle={() => p.onToggle('map:trip', !p.closed['map:trip'])}
+        />
+      ) : null}
 
       {rows.length ? (
         <View style={{ gap: space.sm }}>

@@ -11,6 +11,7 @@ import { entriesAtPlace } from '@/domain/places';
 import { entrySortKey } from '@/features/entries/present';
 import { colors, space } from '@/theme/tokens';
 import { GuideView } from './GuideView';
+import { PlaceMap } from '@/features/maps/AreaMaps';
 import { CollapsibleGroups, planStyles, SectionHead, type PlanProps } from './shared';
 
 export type PlaceTab = 'plan' | 'guide';
@@ -60,6 +61,14 @@ export function PlacePage(
         <GuideView trip={p.trip} place={place} places={places} guide={p.guide} pending={p.guidePending} />
       ) : (
         <>
+          <PlaceMap
+            place={place}
+            here={here}
+            selectedId={p.selectedId}
+            onSelect={p.onSelect}
+            open={!p.closed['map:place']}
+            onToggle={() => p.onToggle('map:place', !p.closed['map:place'])}
+          />
           <View style={{ gap: space.sm }}>
             <SectionHead title="Planned" count={planned.length} />
             {planned.length ? (
