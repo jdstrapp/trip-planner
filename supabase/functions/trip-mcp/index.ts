@@ -116,7 +116,7 @@ const entryFields = {
   booking_status: z.enum(['not_needed', 'to_book', 'booked']).optional().describe('Booking state, separate from stage. Default depends on type.'),
   description: optText('Short description'),
   notes: optText('Notes'),
-  address: optText('Address'),
+  address: optText('Address as found in the source (the app looks it up with Google and flags doubts)'),
   local_name: optText('Name in the local language'),
   local_address: optText('Address in the local language'),
   phone: optText('Phone'),

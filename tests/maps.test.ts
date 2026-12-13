@@ -75,6 +75,23 @@ describe('maps function: answers', () => {
     expect(pinFromGeocode({ status: 'ZERO_RESULTS', results: [] })).toBeNull();
   });
 
+  it('passes on the partial match and the address parts (change G)', () => {
+    const pin = pinFromGeocode({
+      status: 'OK',
+      results: [{
+        formatted_address: '5 Via Roma, 00184 Roma RM, Italy',
+        partial_match: true,
+        geometry: { location: { lat: 41.9, lng: 12.5 }, location_type: 'ROOFTOP' },
+        types: ['street_address'],
+        address_components: [{ long_name: '5', short_name: '5' }, { long_name: 'Rome', short_name: 'Roma' }, { long_name: '00184', short_name: '00184' }],
+      }],
+    });
+    expect(pin?.partial).toBe(true);
+    expect(pin?.parts).toEqual(['5', 'Rome', 'Roma', '00184']);
+    const [p] = foundFrom({ places: [{ id: 'x', displayName: { text: 'Hotel Roma' }, formattedAddress: 'Via Roma 5', location: { latitude: 41.9, longitude: 12.5 }, types: ['lodging'], addressComponents: [{ longText: 'Via Roma', shortText: 'Via Roma' }] }] });
+    expect(p.parts).toEqual(['Hotel Roma', 'Via Roma']);
+  });
+
   it('reads a travel leg', () => {
     expect(legFrom({ routes: [{ duration: '1530s', distanceMeters: 2100, polyline: { encodedPolyline: 'abc' } }] }, 'walk')).toEqual({ mode: 'walk', minutes: 26, meters: 2100, polyline: 'abc' });
     expect(legFrom({ routes: [] }, 'transit')).toBeNull();

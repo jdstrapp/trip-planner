@@ -79,6 +79,8 @@ export type EntryRow = {
   start_time_zone: string | null;
   end_time_zone: string | null;
   address: string | null;
+  /** Google's lookup of the original address (change G); set by the app, never by the connector. */
+  address_lookup?: { google: string | null; flag: string | null; at: string } | null;
   local_address: string | null;
   local_name: string | null;
   phone: string | null;
@@ -725,6 +727,9 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
         }
       : undefined,
     address: e.address,
+    // The app looks the original address up with Google; Claude sees the result and any doubt.
+    google_address: e.address_lookup?.google ?? undefined,
+    address_check: e.address_lookup?.flag ?? undefined,
     website: e.website,
     source_url: e.source_url,
     notes: e.notes,

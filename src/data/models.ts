@@ -1,4 +1,5 @@
 // Row shapes returned by the data layer (mirrors supabase/migrations).
+import type { AddressLookup } from '@/domain/addressCheck';
 import type { BookingStatus, Stage } from '@/domain/entryTypes';
 import type { AiFields } from '@/domain/review';
 import type { TimeFormat } from '@/domain/time';
@@ -161,7 +162,10 @@ export type Entry = {
   end_at: string | null;
   start_time_zone: string | null;
   end_time_zone: string | null;
+  /** The original address, as entered (change G). */
   address: string | null;
+  /** Google's lookup of the original address and its Check flag; null until looked up. */
+  address_lookup: AddressLookup | null;
   local_address: string | null;
   local_name: string | null;
   phone: string | null;

@@ -2,6 +2,7 @@
 // save_entry payload, with field-level validation. Invalid input is never committed.
 import type { Entry, EntryPayload, TransportMode, TripDay } from '@/data/models';
 import { formatDateRange, isIsoDate } from '@/domain/dates';
+import type { AddressLookup } from '@/domain/addressCheck';
 import { defaultBookingStatus, type BookingStatus, type Stage } from '@/domain/entryTypes';
 import { clearEditedFields, type AiFields } from '@/domain/review';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '@/domain/time';
@@ -66,6 +67,7 @@ export type EntryDraft = {
   end_time: string;
   zone: string;
   address: string;
+  address_lookup: AddressLookup | null;
   local_name: string;
   local_address: string;
   phone: string;
@@ -119,6 +121,7 @@ export function newDraft(trip_id: string, zone: string, init: Partial<EntryDraft
     end_time: '',
     zone,
     address: '',
+    address_lookup: null,
     local_name: '',
     local_address: '',
     phone: '',
@@ -214,6 +217,7 @@ export function entryToDraft(e: Entry, ctx: DraftContext): EntryDraft {
     end_time: end?.time ?? '',
     zone,
     address: s(e.address),
+    address_lookup: e.address_lookup ?? null,
     local_name: s(e.local_name),
     local_address: s(e.local_address),
     phone: s(e.phone),
@@ -497,6 +501,7 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
       start_time_zone,
       end_time_zone,
       address: nn(d.address),
+      address_lookup: nn(d.address) ? d.address_lookup : null,
       local_address: nn(d.local_address),
       local_name: nn(d.local_name),
       phone: nn(d.phone),

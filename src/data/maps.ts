@@ -6,7 +6,7 @@ import { supabase } from './supabase/client';
 
 export type LatLng = { lat: number; lng: number };
 export type PinStatus = 'verified' | 'approximate' | 'missing';
-export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus };
+export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus; partial?: boolean; parts?: string[] };
 export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
 /** A place found by a text search: a pin plus the place's own name. */
 export type Found = Pin & { placeId: string; name: string };

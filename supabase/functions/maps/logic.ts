@@ -12,7 +12,11 @@ export const GOOGLE = {
 
 export type LatLng = { lat: number; lng: number };
 export type PinStatus = 'verified' | 'approximate' | 'missing';
-export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus };
+/**
+ * A pin. partial: Google matched only part of the text. parts: the address's parts (long and
+ * short names), so the app can check them against the owner's original address (change G).
+ */
+export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus; partial?: boolean; parts?: string[] };
 export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
 /** A place found by a text search: a pin plus the place's own name. */
 export type Found = Pin & { placeId: string; name: string };
@@ -88,7 +92,21 @@ export function autocompleteBody(r: Extract<MapsRequest, { action: 'autocomplete
 export const DETAILS_FIELDS = 'id,formattedAddress,location';
 
 /** Text Search: up to five places, so the app can ask "which one?" only when it is unclear. */
-export const SEARCH_FIELDS = 'places.id,places.displayName,places.formattedAddress,places.location,places.types';
+export const SEARCH_FIELDS = 'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.addressComponents';
+
+/** Long and short names of an address's parts, from either Google answer shape. */
+function partsOf(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const out = new Set<string>();
+  for (const c of list) {
+    if (!isObj(c)) continue;
+    for (const k of ['longText', 'shortText', 'long_name', 'short_name']) {
+      const v = c[k];
+      if (typeof v === 'string' && v.trim()) out.add(v.trim());
+    }
+  }
+  return [...out].slice(0, 30);
+}
 
 export function searchBody(r: Extract<MapsRequest, { action: 'find' }>) {
   return {
@@ -162,8 +180,16 @@ export function pinFromGeocode(json: unknown): Pin | null {
   if (!loc || typeof loc.lat !== 'number' || typeof loc.lng !== 'number') return null;
   const types = Array.isArray(r.types) ? (r.types as unknown[]) : [];
   const specific = types.some((x) => typeof x === 'string' && SPECIFIC_PLACES.includes(x));
-  const exact = (g!.location_type === 'ROOFTOP' || g!.location_type === 'RANGE_INTERPOLATED' || specific) && !r.partial_match;
-  return { address: typeof r.formatted_address === 'string' ? r.formatted_address : '', lat: loc.lat, lng: loc.lng, pin_status: exact ? 'verified' : 'approximate' };
+  const partial = r.partial_match === true;
+  const exact = (g!.location_type === 'ROOFTOP' || g!.location_type === 'RANGE_INTERPOLATED' || specific) && !partial;
+  return {
+    address: typeof r.formatted_address === 'string' ? r.formatted_address : '',
+    lat: loc.lat,
+    lng: loc.lng,
+    pin_status: exact ? 'verified' : 'approximate',
+    partial,
+    parts: partsOf(r.address_components),
+  };
 }
 
 /** Areas, not places: a town, a region or a street gives only an approximate pin. */
@@ -179,7 +205,7 @@ export function foundFrom(json: unknown): Found[] {
     const area = types.length > 0 && types.every((x) => AREAS.includes(x));
     const name = isObj(p.displayName) && typeof p.displayName.text === 'string' ? p.displayName.text : '';
     const address = typeof p.formattedAddress === 'string' ? p.formattedAddress : name;
-    return [{ placeId: p.id, name, address, lat: latitude, lng: longitude, pin_status: area ? 'approximate' : 'verified' }];
+    return [{ placeId: p.id, name, address, lat: latitude, lng: longitude, pin_status: area ? 'approximate' : 'verified', parts: [name, ...partsOf(p.addressComponents)].filter(Boolean) }];
   });
 }
 

@@ -61,6 +61,7 @@ export function QuickAdd({
       start_time_zone: timed ? zone : null,
       end_time_zone: null,
       address: null,
+      address_lookup: null,
       local_address: null,
       local_name: null,
       phone: null,

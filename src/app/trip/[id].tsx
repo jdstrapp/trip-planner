@@ -15,8 +15,10 @@ import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
-import { findPlaces } from '@/data/maps';
-import { judge, needsPin, pinQuery } from '@/features/maps/findAll';
+import { findPlaces, pinForAddress } from '@/data/maps';
+import { lookUp, outcomeOf } from '@/domain/addressCheck';
+import { AutoLookup } from '@/features/maps/AutoLookup';
+import { hotelRef, judge, needsPin, pinQuery } from '@/features/maps/findAll';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { EntryDetails } from '@/features/entries/EntryDetails';
@@ -261,6 +263,22 @@ export default function TripScreen() {
   }
 
   /**
+   * Looks up an entry's original address with Google and saves Google's address, the Check flag
+   * and the pin (change G). Null when the entry cannot be saved as it is.
+   */
+  async function lookUpEntry(e: Entry) {
+    const h = all.find((x) => x.stay && !x.archived_at && x.latitude != null && x.longitude != null && x.place_id === e.place_id) ??
+      all.find((x) => x.stay && !x.archived_at && x.latitude != null && x.longitude != null);
+    const near = h ? { lat: h.latitude!, lng: h.longitude! } : null;
+    const { outcome } = await lookUp((e.address ?? '').trim(), hotelRef(e, all), (q) => findPlaces(q, near), (q) => pinForAddress(q, near));
+    const before = entryToDraft(e, ctx);
+    const out = draftToPayload({ ...before, address_lookup: outcome.lookup, latitude: outcome.latitude, longitude: outcome.longitude, pin_status: outcome.pin_status }, ctx, before);
+    if (!out.ok) return null;
+    await save.mutateAsync(out.payload);
+    return outcome;
+  }
+
+  /**
    * Find all on the map: search every entry without an exact pin (by its address, else by its
    * name in its place) and pin the clear answers. One at a time, so the daily limit lasts.
    */
@@ -274,6 +292,7 @@ export default function TripScreen() {
     let pinned = 0;
     const choose: string[] = [];
     const missed: string[] = [];
+    const check: string[] = [];
     for (const [i, e] of todo.entries()) {
       setFindingPins(`${i + 1} of ${todo.length}`);
       const pl = e.place_id ? places.find((x) => x.id === e.place_id) : undefined;
@@ -284,6 +303,18 @@ export default function TripScreen() {
       }
       const near = hotelPin(e.place_id) ?? hotelPin(null);
       try {
+        // An original address: the full lookup with its Check flag (change G).
+        if ((e.address ?? '').trim()) {
+          const outcome = await lookUpEntry(e);
+          if (!outcome) continue;
+          const f = outcome.lookup.flag;
+          if (f === 'failed') throw new Error('The map service did not answer.');
+          if (!f) pinned += 1;
+          else if (f === 'several') choose.push(e.title);
+          else if (f === 'not_found') missed.push(e.title);
+          else check.push(e.title);
+          continue;
+        }
         const res = judge(await findPlaces(q.query, near), q.byName, near);
         if (res.kind === 'choose') choose.push(e.title);
         if (res.kind !== 'one') {
@@ -292,8 +323,10 @@ export default function TripScreen() {
         }
         const before = entryToDraft(e, ctx);
         const f = res.found;
+        // Found by its name: Google's address becomes the original too, already checked.
+        const o = outcomeOf(f.address, f, hotelRef(e, all));
         const out = draftToPayload(
-          { ...before, address: before.address.trim() ? before.address : f.address, latitude: f.lat, longitude: f.lng, pin_status: f.pin_status },
+          { ...before, address: before.address.trim() ? before.address : f.address, address_lookup: o.lookup, latitude: o.latitude, longitude: o.longitude, pin_status: o.pin_status },
           ctx,
           before,
         );
@@ -311,7 +344,8 @@ export default function TripScreen() {
     }
     setFindingPins(null);
     const parts = [`${pinned} placed on the map.`];
-    if (choose.length) parts.push(`More than one place matches: ${choose.join(', ')} (open each and use 🔍 to choose).`);
+    if (choose.length) parts.push(`More than one place matches: ${choose.join(', ')} (open each and choose the place).`);
+    if (check.length) parts.push(`To check: ${check.join(', ')} (open each: Google's address may be wrong).`);
     if (missed.length) parts.push(`Not found: ${missed.join(', ')}.`);
     setToast({ message: todo.length ? parts.join(' ') : 'Everything with an address is already on the map.' });
   }
@@ -663,6 +697,7 @@ export default function TripScreen() {
         {details && !wide ? <View style={[styles.overlay, medium ? { width: detailsW, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
       </View>
 
+      <AutoLookup entries={all} lookUp={lookUpEntry} />
       <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
       <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
       <AddDialog visible={adding !== null} onClose={() => setAdding(null)} onStart={startAdd} initial={adding ?? undefined} />

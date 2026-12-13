@@ -20,6 +20,24 @@ export function pinQuery(e: Entry, placeName: string | null): { query: string; b
   return { query: `${e.title.trim()}, ${placeName}`, byName: true };
 }
 
+/**
+ * An address added without a Google lookup (by the Claude connector, or before change G) that
+ * is not on the map yet: the app looks it up once, automatically, when the trip is open.
+ */
+export function needsAutoLookup(e: Entry): boolean {
+  return !e.archived_at && !e.transport && !e.breakfast_of && !!(e.address ?? '').trim() && !e.address_lookup && e.pin_status === 'missing';
+}
+
+/**
+ * Where an entry should be, for the "more than 50 km away" check: another hotel in its place,
+ * else any hotel of the trip. Null when the trip has no hotel on the map yet.
+ */
+export function hotelRef(e: Entry, all: Entry[]): { lat: number; lng: number } | null {
+  const hotels = all.filter((x) => x.stay && x.id !== e.id && !x.archived_at && x.latitude != null && x.longitude != null);
+  const h = hotels.find((x) => e.place_id && x.place_id === e.place_id) ?? hotels[0];
+  return h ? { lat: h.latitude!, lng: h.longitude! } : null;
+}
+
 export type Judged<T> = { kind: 'one'; found: T } | { kind: 'choose' } | { kind: 'none' };
 
 /**

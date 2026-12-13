@@ -119,7 +119,7 @@ describe('entry -> draft round trip', () => {
     booking_status: 'to_book', place_id: null, day_id: 'day-2', created_via: 'app',
     start_at: '2030-05-02T18:30:00.000Z', end_at: '2030-05-02T20:00:00.000Z',
     start_time_zone: 'Europe/Lisbon', end_time_zone: 'Europe/Lisbon',
-    address: null, local_address: null, local_name: null, phone: null, website: null, email: null,
+    address: null, address_lookup: null, local_address: null, local_name: null, phone: null, website: null, email: null,
     reserve_url: null, notes: 'private', source: null, source_url: null, checked_at: null,
     pin_status: 'missing', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null, breakfast_of: null,
     custom_metadata: {}, created_at: '', updated_at: '', archived_at: null,

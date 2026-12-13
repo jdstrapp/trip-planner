@@ -35,7 +35,7 @@ import {
 import { AddressEditor } from './AddressEditor';
 import { directionsOrigin, directionsUrl, money, placeQuery, telUrl } from './facts';
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
-import { onePlace } from '@/domain/route';
+import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
 
 type Props = {
@@ -213,7 +213,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const startMin = startParsed ? Number(startParsed.slice(0, 2)) * 60 + Number(startParsed.slice(3, 5)) : null;
   const origin = directionsOrigin(allEntries, { date: entryDate, startMin, placeId: d.place_id }, { id: d.id, isStay });
   const open = (url: string) => void Linking.openURL(url);
-  const destination = placeQuery({ title: d.title, address: d.address || null, local_address: d.local_address || null });
+  const destination = placeQuery({ title: d.title, address: d.address || null, address_lookup: d.address_lookup, local_address: d.local_address || null });
   const originText = origin ? placeQuery(origin) : null;
   const directionsLabel = origin ? `Directions from ${origin.title}` : 'Directions';
   const directions = () => open(directionsUrl(mapApp, destination, originText));
@@ -224,78 +224,75 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const pinOf = (e: { latitude: number | null; longitude: number | null } | null | undefined): LatLng | null =>
     e && e.latitude != null && e.longitude != null ? { lat: e.latitude, lng: e.longitude } : null;
   const near = pinOf(d) ?? pinOf(origin) ?? pinOf(allEntries.find((e) => e.stay && e.latitude != null)) ?? null;
-  const [pinProblem, setPinProblem] = useState<string | null>(null);
+  /** For "more than 50 km away": a hotel in this entry's place, else the previous night's, else any hotel. */
+  const hotelHere = allEntries.find((e) => e.stay && e.id !== d.id && !e.archived_at && e.place_id === d.place_id && e.latitude != null);
+  const ref = pinOf(hotelHere) ?? (origin && origin.id !== d.id ? pinOf(origin) : null) ?? pinOf(allEntries.find((e) => e.stay && e.id !== d.id && e.latitude != null)) ?? null;
   const [finding, setFinding] = useState(false);
-  /** Several places matched the typed address: the owner chooses (or keeps it off the map). */
+  /** Several places matched the original address: the owner chooses (or keeps it off the map). */
   const [choices, setChoices] = useState<Found[] | null>(null);
   /** Text to search for when the owner asked to find the entry on the map. */
   const [finder, setFinder] = useState<string | null>(null);
-  /** A chosen suggestion: exact pin and Google's address. */
+  /** The draft with a lookup's outcome: Google's address, the flag and the pin. */
+  const withOutcome = (base: EntryDraft, o: LookupOutcome): EntryDraft => ({ ...base, address_lookup: o.lookup, latitude: o.latitude, longitude: o.longitude, pin_status: o.pin_status });
+  /** A chosen suggestion: the owner picked the place, so it is right; its text is the original. */
   const pickAddress = async (s: Suggestion, token: string) => {
     setChoices(null);
     setFinding(true);
-    setPinProblem(null);
+    // Finding the place for an existing address keeps the original; otherwise the suggestion is it.
+    const base = { ...d, address: finder != null && loaded.address.trim() ? loaded.address : s.text };
     try {
       const pin = await pinForPlace(s.placeId, token);
-      await commit(pin ? { ...d, address: pin.address || s.text, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status } : { ...d, address: s.text }, 'address');
-    } catch (e) {
-      setPinProblem((e as Error).message);
-      await commit({ ...d, address: s.text, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+      await commit(pin ? withOutcome(base, chosen(pin)) : withOutcome(base, noPin('not_found')), 'address');
+    } catch {
+      await commit(withOutcome(base, noPin('failed')), 'address');
     } finally {
       setFinding(false);
     }
   };
-  /**
-   * Typed text: check it with Google straight away. One place (or several at the same spot) gives
-   * its pin; several different places are offered to choose from; none falls back to the address
-   * lookup, which may give only an approximate pin.
-   */
+  /** Looks up an original address: Google's address, the Check flag and the pin (change G). */
+  const runLookup = async (base: EntryDraft, key?: string) => {
+    setChoices(null);
+    setFinding(true);
+    try {
+      const { outcome, choices: several } = await lookUp(
+        base.address.trim(),
+        ref,
+        (q) => findPlaces(q, near),
+        (q) => pinForAddress(q, near),
+      );
+      if (several.length) setChoices(several as Found[]);
+      await commit(withOutcome(base, outcome), key);
+    } finally {
+      setFinding(false);
+    }
+  };
+  /** Enter or clicking away: a changed original is looked up straight away. */
   const commitAddress = async () => {
     const typed = d.address.trim();
     setChoices(null);
     if (typed === loaded.address.trim()) return commit(d, 'address');
-    if (!typed) return commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
-    setFinding(true);
-    setPinProblem(null);
-    try {
-      const found = await findPlaces(typed, near);
-      const one = onePlace(found);
-      if (one) return await commit({ ...d, latitude: one.lat, longitude: one.lng, pin_status: one.pin_status }, 'address');
-      if (found.length > 1) {
-        setChoices(found);
-        return await commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
-      }
-      const pin = await pinForAddress(typed, near);
-      await commit(pin ? { ...d, latitude: pin.lat, longitude: pin.lng, pin_status: pin.pin_status } : { ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
-    } catch (e) {
-      setPinProblem((e as Error).message);
-      await commit({ ...d, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
-    } finally {
-      setFinding(false);
-    }
+    if (!typed) return commit({ ...d, address_lookup: null, latitude: null, longitude: null, pin_status: 'missing' }, 'address');
+    await runLookup(d, 'address');
   };
-  /**
-   * Find the entry on the map: open the address box with Google's suggestions for the name and
-   * address already showing; choosing one gives an exact pin.
-   */
-  /** The owner chose one of several matching places. */
+  /** The owner chose one of several matching places: Google's address is that place's. */
   const chooseFound = async (f: Found) => {
     setChoices(null);
-    await commit({ ...d, address: f.address || d.address, latitude: f.lat, longitude: f.lng, pin_status: f.pin_status }, 'address');
+    await commit(withOutcome(d, chosen(f)));
+  };
+  /** "Looks right": the owner vouches for Google's address; the flag clears and the pin is exact. */
+  const looksRight = () => {
+    if (!d.address_lookup) return;
+    apply({ ...d, address_lookup: confirmed(d.address_lookup), pin_status: d.latitude != null ? 'verified' : d.pin_status });
   };
   const findPin = () => {
     setChoices(null);
-    setPinProblem(null);
     startEdit('address');
     setFinder([d.title, d.address || d.local_address].filter((x) => x.trim()).join(', '));
   };
-  const pinNote = finding
-    ? 'Finding it on the map…'
-    : d.pin_status === 'approximate'
-      ? 'Approximate pin: use 🔍 and choose the place for an exact one'
-      : d.pin_status === 'missing' && (d.address || d.local_address).trim()
-        ? 'Not on the map yet'
-        : null;
+  const lookup = d.address_lookup;
+  const flag = lookup?.flag ?? null;
+  /** Retry shows only when the lookup failed or is flagged, or an address was never looked up. */
+  const canRetry = !isNew && !finding && !!d.address.trim() && (!!flag || !lookup);
 
   const children = entry ? allEntries.filter((e) => e.parent_entry_id === entry.id) : [];
   const parent = d.parent_entry_id ? allEntries.find((e) => e.id === d.parent_entry_id) : undefined;
@@ -327,7 +324,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               onCommit={() => void commitAddress()}
               onCancel={cancel}
               near={near}
-              error={err('address') ?? pinProblem ?? undefined}
+              error={err('address')}
               inputStyle={styles.inline}
               searchFor={finder ?? undefined}
             />
@@ -661,19 +658,22 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           {textRow('address', 'pin', {
             label: 'Address',
             display: (
-              <Text style={styles.value}>
-                {d.address}
-                {pinNote ? <Text style={styles.mute}> · {pinNote}</Text> : null}
-              </Text>
+              <View style={{ gap: 2 }}>
+                <Text style={styles.value}>{d.address}</Text>
+                <GoogleLine lookup={lookup} finding={finding} />
+              </View>
             ),
-            action: (
-              <>
-                {d.pin_status !== 'verified' && !finding && !isNew ? <IconButton label="Find it on the map" icon="search" tone="accent" onPress={findPin} /> : null}
-                <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />
-              </>
-            ),
+            action: <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />,
           })}
-          {pinProblem && editing !== 'address' ? <Notice tone="warn">{pinProblem}</Notice> : null}
+          {editing !== 'address' && (canRetry || (flag && CAN_CONFIRM.includes(flag))) ? (
+            <View style={styles.lookupActions}>
+              {canRetry ? <Button label="Look up again" icon="search" variant="link" compact onPress={() => void runLookup(d)} /> : null}
+              {canRetry && (flag === 'several' || flag === 'imprecise' || flag === 'not_found') ? (
+                <Button label="Choose the place" icon="pin" variant="link" compact onPress={findPin} />
+              ) : null}
+              {flag && CAN_CONFIRM.includes(flag) ? <Button label="Looks right" icon="check" variant="link" compact onPress={looksRight} /> : null}
+            </View>
+          ) : null}
           {choices && editing !== 'address' ? (
             <View accessibilityRole="list" accessibilityLabel="Which place is it?" style={styles.choices}>
               <Text style={styles.mute}>Google found more than one place. Which one is it?</Text>
@@ -1042,6 +1042,30 @@ const hoverRow = ({ hovered, pressed }: PressState) => [styles.titleRow, hovered
 const hoverBlock = ({ hovered, pressed }: PressState) => [styles.block, hovered && { backgroundColor: colors.hover }, pressed && { backgroundColor: colors.sel }];
 
 /** One fact: icon (or a short label), the value, and an optional action icon at the end. */
+/**
+ * Google's address under the original (change G): grey with a tick when it looks right; amber,
+ * with the reason, when it needs checking. Not editable: the original is what the owner edits.
+ */
+function GoogleLine({ lookup, finding }: { lookup: Entry['address_lookup']; finding: boolean }) {
+  if (finding) return <Text style={styles.mute}>Looking it up with Google…</Text>;
+  if (!lookup) return <Text style={styles.mute}>Not looked up with Google yet</Text>;
+  if (!lookup.flag)
+    return (
+      <View style={styles.googleLine}>
+        <Icon name="check" size={12} color={colors.green} />
+        <Text style={[styles.mute, { flex: 1 }]}>Google: {lookup.google}</Text>
+      </View>
+    );
+  return (
+    <View style={styles.googleLine} accessibilityLabel={`Check: ${FLAG_TEXT[lookup.flag]}`}>
+      <Icon name="alert" size={12} color={colors.amber} />
+      <Text style={[styles.mute, { flex: 1, color: colors.amber }]}>
+        {lookup.google ? `Google: ${lookup.google} · ` : ''}Check: {FLAG_TEXT[lookup.flag]}
+      </Text>
+    </View>
+  );
+}
+
 function FactRow({
   icon,
   label,
@@ -1254,6 +1278,8 @@ const styles = StyleSheet.create({
   amberStrong: { color: colors.amber, fontWeight: '600' },
   mute: { fontFamily: font.family, fontSize: 12.5, color: colors.mute },
   choices: { borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: space.sm, gap: 2 },
+  googleLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  lookupActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingLeft: 28 },
   choice: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: space.xs, paddingVertical: 4, borderRadius: 6 },
   choiceOn: { backgroundColor: colors.accentTint },
   link: { color: colors.accent },

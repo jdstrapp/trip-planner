@@ -19,9 +19,12 @@ export function telUrl(phone: string): string {
   return `tel:${phone.replace(/[^\d+]/g, '')}`;
 }
 
-/** Where to send the map: the address, else the local address, else the name. */
-export function placeQuery(e: Pick<Entry, 'title' | 'address' | 'local_address'>): string {
-  return (e.address || e.local_address || e.title).trim();
+/**
+ * Where to send the map: Google's address from the lookup (change G), else the original
+ * address, else the local address, else the name.
+ */
+export function placeQuery(e: Pick<Entry, 'title' | 'address' | 'local_address'> & { address_lookup?: Entry['address_lookup'] }): string {
+  return (e.address_lookup?.google || e.address || e.local_address || e.title).trim();
 }
 
 /** The Planned stay you sleep at on a night (latest check-in wins, as in the calendar). */

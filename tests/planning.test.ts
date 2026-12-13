@@ -37,7 +37,7 @@ function entry(p: Partial<Entry>): Entry {
     id: `e${String(n).padStart(2, '0')}`, trip_id: 't1', title: `Entry ${n}`, description: null, type: 'Sites', stage: 'planned',
     booking_status: 'not_needed', place_id: null, day_id: null, created_via: 'app',
     start_at: null, end_at: null, start_time_zone: null, end_time_zone: null,
-    address: null, local_address: null, local_name: null, phone: null, website: null, email: null,
+    address: null, address_lookup: null, local_address: null, local_name: null, phone: null, website: null, email: null,
     reserve_url: null, notes: null, source: null, source_url: null, checked_at: null,
     pin_status: 'missing', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null, breakfast_of: null,
     custom_metadata: {}, created_at: '', updated_at: '', archived_at: null,
