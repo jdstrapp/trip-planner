@@ -459,7 +459,9 @@
     "trip-mcp": { "verify_jwt": false },
     // Phase 5 maps: the function verifies the owner's session itself (withSupabase auth: user)
     // and answers the browser's CORS preflight, which carries no token.
-    "maps": { "verify_jwt": false }
+    "maps": { "verify_jwt": false },
+    // Phase 5 capture: same as maps (reads a pasted link; asks Claude for suggestions).
+    "capture": { "verify_jwt": false }
   },
 
   "edge_runtime": {

@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { Button, Dialog, Field, MenuChip, Segmented, text } from '@/components/ui';
+import { captureLink, type Captured } from '@/data/capture';
 import { STANDARD_TYPES } from '@/domain/entryTypes';
 import { titleFromUrl } from '@/domain/quickAdd';
 import { space } from '@/theme/tokens';
 
 export type AddStart =
   | { via: 'manual'; title: string; type: string }
-  | { via: 'link'; url: string; title: string; type: string };
+  /** captured: what the page says (null when the owner chose to add it without reading the page). */
+  | { via: 'link'; url: string; title: string; type: string; captured: Captured | null };
 
 type Tab = 'link' | 'manual' | 'claude';
 
@@ -32,6 +34,9 @@ export function AddDialog({
   const [title, setTitle] = useState('');
   const [type, setType] = useState<string>('Sites');
   const [error, setError] = useState<string | undefined>();
+  const [reading, setReading] = useState(false);
+  /** The page could not be read: the owner may still add the link without its details. */
+  const [readFailed, setReadFailed] = useState(false);
 
   // Reset the form each time the dialog opens (adjusting state during render, not in an effect).
   const [openedWith, setOpenedWith] = useState<{ visible: boolean; initial: typeof initial }>({ visible: false, initial: undefined });
@@ -43,17 +48,33 @@ export function AddDialog({
       setTitle(initial?.title ?? '');
       setType(initial?.type ?? 'Sites');
       setError(undefined);
+      setReading(false);
+      setReadFailed(false);
     }
   }
 
-  function next() {
+  async function next() {
     if (tab === 'link') {
       const u = url.trim();
       if (!/^https?:\/\/\S+$/i.test(u)) {
         setError('Paste a full link starting with https://');
         return;
       }
-      onStart({ via: 'link', url: u, title: titleFromUrl(u), type });
+      if (readFailed) {
+        onStart({ via: 'link', url: u, title: titleFromUrl(u), type, captured: null });
+        return;
+      }
+      setReading(true);
+      setError(undefined);
+      try {
+        const captured = await captureLink(u);
+        onStart({ via: 'link', url: u, title: titleFromUrl(u), type, captured });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'The page could not be read.');
+        setReadFailed(true);
+      } finally {
+        setReading(false);
+      }
     } else {
       if (!title.trim()) {
         setError('Enter a name.');
@@ -74,7 +95,11 @@ export function AddDialog({
         ) : (
           <>
             <Button label="Cancel" variant="secondary" onPress={onClose} />
-            <Button label="Continue" onPress={next} />
+            <Button
+              label={tab === 'link' ? (reading ? 'Reading the page…' : readFailed ? 'Add without reading it' : 'Read the page') : 'Continue'}
+              onPress={() => void next()}
+              busy={reading}
+            />
           </>
         )
       }
@@ -100,7 +125,9 @@ export function AddDialog({
             onChangeText={(v) => {
               setUrl(v);
               setError(undefined);
+              setReadFailed(false);
             }}
+            onSubmitEditing={() => void next()}
             placeholder="https://"
             autoCapitalize="none"
             autoCorrect={false}
@@ -109,8 +136,9 @@ export function AddDialog({
             autoFocus
           />
           <Text style={text.mute}>
-            The link is kept as the entry&apos;s source. A name is guessed from the link and marked for review; you complete
-            the rest. Reading details from the page itself comes in a later build phase.
+            Claude reads the page and fills in what it says: name, type, description, address, phone, website and opening
+            hours. Everything it fills in has an amber dot for you to check, and nothing is saved until you press Save entry.
+            The link is kept as the entry&apos;s source.
           </Text>
         </View>
       ) : null}
