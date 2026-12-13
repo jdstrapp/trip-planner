@@ -2,7 +2,7 @@
 // has a header (dates, nights, to book, Guide); each day has three bands: All day, the timed
 // entries in order with the travel between them and the free time left, and the Night. Not
 // scheduled closes each place: its entries with no date yet, as a list with stars.
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/Icon';
@@ -41,6 +41,8 @@ import {
   toBookAt,
   tripCounts,
 } from './itineraryRules';
+import { DropTarget, Draggable, TimePrompt, useItineraryDrag, type DragApi } from './ItineraryDrag';
+import type { DropSpot } from './reorder';
 import { IssueLine } from './shared';
 
 const AUTO = 'auto';
@@ -68,8 +70,13 @@ export type ItineraryProps = {
   onLegMode: (e: Entry, mode: LegMode | null) => void;
   onPlaceMode: (placeKey: string, mode: PlaceMode) => void;
   onStar: (e: Entry) => void;
+  /** A drop in a day (change P), once the owner chose the time ('' = no time). */
+  onReorder: (e: Entry, spot: DropSpot, time: string) => void;
   quickAdd: ReactNode;
 };
+
+/** The props the parts below share: the page's plus the drag in progress. */
+type Inner = ItineraryProps & { drag: DragApi };
 
 export function Itinerary(p: ItineraryProps) {
   const { scope, days, places, entries, filters } = p;
@@ -81,16 +88,29 @@ export function Itinerary(p: ItineraryProps) {
     if (pl) secs.push({ place: pl, days: [] });
   }
   const loose = scope.kind === 'trip' ? notScheduled(entries, null, filters) : [];
+  const [pending, setPending] = useState<{ entry: Entry; spot: DropSpot } | null>(null);
+  const { ghost, ...drag } = useItineraryDrag((entry, spot) => setPending({ entry, spot }));
+  const q: Inner = { ...p, drag };
 
   return (
     <View style={styles.page}>
+      {ghost}
+      <TimePrompt
+        pending={pending}
+        format={p.format}
+        onCancel={() => setPending(null)}
+        onMove={(e, spot, time) => {
+          setPending(null);
+          p.onReorder(e, spot, time);
+        }}
+      />
       {scope.kind === 'trip' ? <Overview {...p} /> : null}
       {scope.kind === 'trip' ? <BeforeTrip {...p} /> : null}
       {!days.length ? <Text style={styles.quiet}>Set the trip&apos;s exact dates to see its days. Until then, everything is listed under Not scheduled.</Text> : null}
       {secs.map((s, i) => (
-        <PlaceSection key={`${s.place?.id ?? 'none'}:${s.days[0]?.id ?? i}`} {...p} place={s.place} sectionDays={s.days} shown={shown} />
+        <PlaceSection key={`${s.place?.id ?? 'none'}:${s.days[0]?.id ?? i}`} {...q} place={s.place} sectionDays={s.days} shown={shown} />
       ))}
-      {loose.length || (scope.kind === 'trip' && !days.length) ? <NotScheduled {...p} place={null} list={loose} startClosed={false} /> : null}
+      {loose.length || (scope.kind === 'trip' && !days.length) ? <NotScheduled {...q} place={null} list={loose} startClosed={false} /> : null}
       <View style={styles.addBox}>{p.quickAdd}</View>
     </View>
   );
@@ -197,7 +217,7 @@ function BeforeTrip(p: ItineraryProps) {
   );
 }
 
-function PlaceSection(p: ItineraryProps & { place: Place | null; sectionDays: TripDay[]; shown: Entry[] }) {
+function PlaceSection(p: Inner & { place: Place | null; sectionDays: TripDay[]; shown: Entry[] }) {
   const { place, sectionDays, scope } = p;
   const guide = place ? p.guides.find((g) => g.place_key === place.place_key) : undefined;
   const placeMode = guide?.travel_mode ?? null;
@@ -245,7 +265,7 @@ function PlaceSection(p: ItineraryProps & { place: Place | null; sectionDays: Tr
   );
 }
 
-function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode: PlaceMode | null; legsOn: boolean; numbers: Map<string, string> | null }) {
+function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMode | null; legsOn: boolean; numbers: Map<string, string> | null }) {
   const { day, days, places, entries, filters, format, scope } = p;
   const fmt = (t: string) => formatTime(t, format);
   const i = days.findIndex((d) => d.id === day.id);
@@ -268,21 +288,39 @@ function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode:
   const used = new Set<RouteLeg>();
   const rows: ReactNode[] = [];
   let prevEnd: number | null = null;
-  for (const ev of timed) {
+  // Every row and travel line is also a place to drop a dragged entry (change P).
+  const target = (id: string, before: { prev: number | null; next: number | null }, line: 'split' | 'top' | 'bottom' | 'fill', node: ReactNode, after?: { prev: number | null; next: number | null }) => (
+    <DropTarget key={id} drag={p.drag} id={`${day.date}:${id}`} date={day.date} placeId={day.place_id} before={before} after={after} line={line}>
+      {node}
+    </DropTarget>
+  );
+  timed.forEach((ev, k) => {
+    const gap = { prev: prevEnd, next: ev.s };
     const leg = legTo.get(ev.entry.id);
     if (leg && !used.has(leg)) {
       // The first leg comes from the hotel you woke up in: its travel time, no free time.
       used.add(leg);
-      rows.push(<LegLine key={`leg:${ev.entry.id}:${ev.label}`} leg={leg} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null ? leg.from.title : undefined} />);
+      rows.push(target(`g${k}`, gap, 'fill', <LegLine leg={leg} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null ? leg.from.title : undefined} />));
     } else if (prevEnd !== null && !p.legsOn) {
       const f = freeMinutes(prevEnd, ev.s, null);
-      if (f !== null && f >= 60) rows.push(<Text key={`free:${ev.entry.id}:${ev.label}`} style={styles.leg}>{freeText(f)}</Text>);
+      if (f !== null && f >= 60) rows.push(target(`g${k}`, gap, 'fill', <Text style={styles.leg}>{freeText(f)}</Text>));
     }
-    rows.push(<Row key={`${ev.entry.id}:${ev.label}`} ev={ev} date={day.date} format={format} selected={ev.entry.id === p.selectedId} onSelect={p.onSelect} fmt={fmt} mark={markOf(ev.entry)} numbered={!!marks} />);
-    prevEnd = ev.stay ? ev.s : ev.e;
-  }
+    const end = ev.stay ? ev.s : ev.e;
+    rows.push(
+      target(
+        `r${k}`,
+        gap,
+        'split',
+        <Draggable drag={p.drag} entry={ev.entry}>
+          <Row ev={ev} date={day.date} format={format} selected={ev.entry.id === p.selectedId} onSelect={p.onSelect} fmt={fmt} mark={markOf(ev.entry)} numbered={!!marks} />
+        </Draggable>,
+        { prev: end, next: timed[k + 1]?.s ?? null },
+      ),
+    );
+    prevEnd = end;
+  });
   const home = route.legs.find((l) => !l.booked && !used.has(l) && l.to.role === 'end');
-  if (home && timed.length) rows.push(<LegLine key="leg:home" leg={home} free={null} onLegMode={p.onLegMode} back />);
+  if (home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} free={null} onLegMode={p.onLegMode} back />));
 
   return (
     <View style={styles.day}>
@@ -301,16 +339,21 @@ function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode:
         return <IssueLine key={x.text} issue={x} fixes={o ? quickFixes(o, days, fmt, (d) => formatDate(d, { weekday: true })) : undefined} onFix={p.onFix} onOpen={p.onSelect} />;
       })}
 
-      <View style={[styles.band, payDue ? styles.bandDue : styles.bandAllDay]}>
-        <Text style={styles.bandLabel}>ALL DAY</Text>
-        <View style={{ flex: 1, gap: 2 }}>
-          {allDay.length ? allDay.map((x, k) => <AllDayLine key={k} item={x} fmt={fmt} selectedId={p.selectedId} onSelect={p.onSelect} onAdd={() => p.onAdd(day.place_id, { type: 'Getting around', date: day.date })} />) : <Text style={styles.mute}>Nothing</Text>}
-        </View>
-      </View>
+      {target(
+        'top',
+        { prev: null, next: timed[0]?.s ?? null },
+        'bottom',
+        <View style={[styles.band, payDue ? styles.bandDue : styles.bandAllDay]}>
+          <Text style={styles.bandLabel}>ALL DAY</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            {allDay.length ? allDay.map((x, k) => <AllDayLine key={k} item={x} fmt={fmt} selectedId={p.selectedId} onSelect={p.onSelect} onAdd={() => p.onAdd(day.place_id, { type: 'Getting around', date: day.date })} />) : <Text style={styles.mute}>Nothing</Text>}
+          </View>
+        </View>,
+      )}
 
-      <View>{rows.length ? rows : <Text style={[styles.mute, styles.nothing]}>No timed plans on this day.</Text>}</View>
+      <View>{rows.length ? rows : target('empty', { prev: null, next: null }, 'fill', <Text style={[styles.mute, styles.nothing]}>No timed plans on this day.</Text>)}</View>
 
-      <NightBand night={night} date={day.date} selectedId={p.selectedId} onSelect={p.onSelect} onAdd={() => p.onAdd(day.place_id, { type: 'Stay', date: day.date })} />
+      {target('night', { prev: prevEnd, next: null }, 'top', <NightBand night={night} date={day.date} selectedId={p.selectedId} onSelect={p.onSelect} onAdd={() => p.onAdd(day.place_id, { type: 'Stay', date: day.date })} />)}
     </View>
   );
 }
@@ -499,7 +542,7 @@ function NightBand({ night, date, selectedId, onSelect, onAdd }: { night: Return
   );
 }
 
-function NotScheduled(p: ItineraryProps & { place: Place | null; list: Entry[]; startClosed: boolean }) {
+function NotScheduled(p: Inner & { place: Place | null; list: Entry[]; startClosed: boolean }) {
   const { place, list } = p;
   const key = `ns:${place?.id ?? 'none'}`;
   const isClosed = p.closed[key] ?? p.startClosed;
@@ -523,7 +566,9 @@ function NotScheduled(p: ItineraryProps & { place: Place | null; list: Entry[]; 
             <View key={g.heading ?? 'all'}>
               {g.heading ? <Text style={styles.groupHead}>{g.heading}</Text> : null}
               {g.entries.map((e) => (
-                <NsRow key={e.id} e={e} hotel={hotel} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
+                <Draggable key={e.id} drag={p.drag} entry={e}>
+                  <NsRow e={e} hotel={hotel} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
+                </Draggable>
               ))}
             </View>
           ))}

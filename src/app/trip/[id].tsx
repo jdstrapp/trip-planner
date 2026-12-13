@@ -13,7 +13,7 @@ import { addDays, formatDate, todayIn } from '@/domain/dates';
 import { applyFilters, defaultFilters, entryStage, typeOptions, type Filters } from '@/domain/filters';
 import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
-import { deviceTimeZone, formatTime } from '@/domain/time';
+import { deviceTimeZone, formatTime, parseTypedTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
 import { findPlaces, pinForAddress } from '@/data/maps';
 import { lookUp, outcomeOf } from '@/domain/addressCheck';
@@ -34,6 +34,7 @@ import { LinkButton, Toast } from '@/features/plan/shared';
 import { CalendarView } from '@/features/calendar/CalendarView';
 import { mondayOf } from '@/domain/calendar';
 import { movePayloads, type Move } from '@/features/calendar/moves';
+import { reorderPayloads, type DropSpot } from '@/features/plan/reorder';
 import { MapHidden, ScopeMap } from '@/features/maps/ScopeMap';
 import { useDayRoute } from '@/features/maps/useDayRoute';
 import { stayForNight } from '@/features/entries/facts';
@@ -398,6 +399,13 @@ export default function TripScreen() {
     setView('itinerary');
   }
 
+  /** A drop in the Itinerary (change P): the new day and the time the owner chose. */
+  function reorderEntry(e: Entry, spot: DropSpot, time: string) {
+    const parsed = parseTypedTime(time);
+    const when = parsed ? ` at ${formatTime(parsed, format)}` : ', no time';
+    void saveWithUndo(reorderPayloads(e, spot, time, ctx), `${e.title}: ${formatDate(spot.date, { weekday: true })}${when}`);
+  }
+
   /** The star in Not scheduled (change B): Idea ↔ Shortlisted, or Planned with a date. */
   function starEntry(e: Entry) {
     const before = entryToDraft(e, ctx);
@@ -548,6 +556,7 @@ export default function TripScreen() {
           onLegMode={setLegMode}
           onPlaceMode={setPlaceMode}
           onStar={starEntry}
+          onReorder={reorderEntry}
           quickAdd={quickAdd}
         />
         {!all.length ? (

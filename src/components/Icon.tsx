@@ -48,6 +48,8 @@ const PATHS = {
   tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c0-4 3.6-6 8-6s8 2 8 6',
+  /** Six dots: a handle to drag by (draw with a thick stroke). */
+  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
 } as const;
 
 export type IconName = keyof typeof PATHS;
