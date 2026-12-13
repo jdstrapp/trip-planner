@@ -884,3 +884,98 @@ export function summarizeTrip(ctx: TripContext, counts: { to_book_count: number;
     link: `${appUrl}trip/${ctx.trip.id}`,
   };
 }
+
+// ---------------------------------------------------------------------------------------------
+// Place Guide (change L): seven plain-text sections Claude can fill, each with its source
+// ---------------------------------------------------------------------------------------------
+
+/** The connector's section names and the guide columns they fill, in the app's order. */
+export const GUIDE_SECTIONS = {
+  visa_border: { column: 'visa_border_rules', title: 'Visa and border' },
+  weather_clothing: { column: 'weather_clothing', title: 'Weather and clothing' },
+  local_currency: { column: 'currency_exchange', title: 'Local currency' },
+  language_phrases: { column: 'language', title: 'Language and key phrases' },
+  ride_apps: { column: 'ride_apps', title: 'Ride apps' },
+  health_advisory: { column: 'health_advisories', title: 'Health advisory' },
+  scams: { column: 'scams', title: 'Scams' },
+} as const;
+export type GuideSectionName = keyof typeof GUIDE_SECTIONS;
+
+export type GuideRow = {
+  place_key: string;
+  visa_border_rules: string | null;
+  weather_clothing: string | null;
+  currency_exchange: string | null;
+  language: string | null;
+  ride_apps: string | null;
+  health_advisories: string | null;
+  scams: string | null;
+  currency_code: string | null;
+  ai_fields: Record<string, string> | null;
+  sources: Record<string, string> | null;
+};
+export type GuidePlace = { name: string; place_key: string; country: string | null };
+export type GuideInput = Partial<Record<GuideSectionName, string | null>> & { currency_code?: string | null; source?: string | null };
+
+/** The trip's place by name (a place visited twice shares one guide). */
+export function findGuidePlace(places: GuidePlace[], name: string): GuidePlace | { error: string } {
+  const want = normalizeName(name);
+  const hit = places.find((p) => normalizeName(p.name) === want || p.place_key === want);
+  if (hit) return hit;
+  const names = [...new Set(places.map((p) => p.name))];
+  return { error: names.length ? `No place called "${name}" in this trip. Its places: ${names.join(', ')}.` : 'This trip has no places yet: they come from its stays.' };
+}
+
+/**
+ * The guide change for update_guide: the sections given (null or '' empties one), each marked
+ * To check with this source until the owner checks or edits it in the app.
+ */
+export function buildGuidePatch(current: GuideRow | null, input: GuideInput, now: string): { ok: true; patch: Record<string, unknown>; changed: string[] } | { ok: false; errors: string[] } {
+  const errors: string[] = [];
+  const ai = { ...(current?.ai_fields ?? {}) };
+  const sources = { ...(current?.sources ?? {}) };
+  const patch: Record<string, unknown> = {};
+  const changed: string[] = [];
+  const source = (input.source ?? '').trim();
+  for (const [name, def] of Object.entries(GUIDE_SECTIONS) as [GuideSectionName, (typeof GUIDE_SECTIONS)[GuideSectionName]][]) {
+    if (!has(input, name)) continue;
+    const value = (input[name] ?? '').replace(/[ \t]+$/gm, '').trim() || null;
+    patch[def.column] = value;
+    changed.push(def.title);
+    if (value) {
+      if (!source) errors.push(`Give source: where the ${def.title} text came from (for example gov.uk or the official tourism site).`);
+      ai[def.column] = now;
+      sources[def.column] = source;
+    } else {
+      delete ai[def.column];
+      delete sources[def.column];
+    }
+  }
+  if (has(input, 'currency_code')) {
+    const c = (input.currency_code ?? '').trim().toUpperCase();
+    if (c && !/^[A-Z]{3}$/.test(c)) errors.push('currency_code must be the three-letter code, e.g. VND.');
+    patch.currency_code = c || null;
+    changed.push('Currency code');
+    if (c) ai.currency_code = now;
+    else delete ai.currency_code;
+  }
+  if (!changed.length) errors.push('Give at least one section to change.');
+  if (errors.length) return { ok: false, errors: [...new Set(errors)] };
+  return { ok: true, patch: { ...patch, ai_fields: ai, sources }, changed };
+}
+
+/** A guide as Claude reads it: each section's text, and which are still To check. */
+export function summarizeGuide(place: GuidePlace, row: GuideRow | null) {
+  const ai = row?.ai_fields ?? {};
+  const out: Record<string, unknown> = { place: place.name, country: place.country };
+  for (const [name, def] of Object.entries(GUIDE_SECTIONS) as [GuideSectionName, (typeof GUIDE_SECTIONS)[GuideSectionName]][]) {
+    const v = row?.[def.column] ?? null;
+    out[name] = v;
+  }
+  out.currency_code = row?.currency_code ?? null;
+  const toCheck = (Object.entries(GUIDE_SECTIONS) as [GuideSectionName, (typeof GUIDE_SECTIONS)[GuideSectionName]][])
+    .filter(([, d]) => ai[d.column])
+    .map(([n, d]) => `${n} (source: ${row?.sources?.[d.column] || 'not given'})`);
+  out.to_check = toCheck;
+  return out;
+}

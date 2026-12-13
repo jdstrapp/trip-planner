@@ -5,6 +5,9 @@ import {
   buildEntryPayload,
   buildTripPayload,
   buildTripUpdate,
+  buildGuidePatch,
+  findGuidePlace,
+  summarizeGuide,
   applyLookup,
   lookupNote,
   needsLookup,
@@ -290,5 +293,36 @@ describe('Google lookup after Claude saves an address (owner, Dec 13, 2026)', ()
     expect(lookupNote(flagged)).toMatch(/Address to check in the app: Google found only the street/);
     expect(lookupNote(failed)).toMatch(/will look the address up/);
     expect(lookupNote(null)).toBeUndefined();
+  });
+});
+
+describe('update_guide (change L)', () => {
+  const places = [
+    { name: 'Hanoi', place_key: 'hanoi', country: 'Vietnam' },
+    { name: 'Hoi An', place_key: 'hoi an', country: 'Vietnam' },
+  ];
+  const now = '2030-01-02T03:04:05Z';
+  it('finds a place by name, or names the places', () => {
+    expect(findGuidePlace(places, ' hoi  AN ')).toMatchObject({ place_key: 'hoi an' });
+    expect(findGuidePlace(places, 'Hue')).toEqual({ error: 'No place called "Hue" in this trip. Its places: Hanoi, Hoi An.' });
+  });
+  it('fills sections with their source and marks them To check', () => {
+    const r = buildGuidePatch(null, { scams: ' Cyclo overcharging.  ', currency_code: 'vnd', source: 'gov.uk' }, now);
+    expect(r).toEqual({
+      ok: true,
+      patch: { scams: 'Cyclo overcharging.', currency_code: 'VND', ai_fields: { scams: now, currency_code: now }, sources: { scams: 'gov.uk' } },
+      changed: ['Scams', 'Currency code'],
+    });
+  });
+  it('emptying a section clears its mark, and leaves other sections alone', () => {
+    const cur = { place_key: 'hanoi', visa_border_rules: 'e-visa', weather_clothing: null, currency_exchange: null, language: null, ride_apps: 'Grab', health_advisories: null, scams: null, currency_code: null, ai_fields: { ride_apps: 'x', visa_border_rules: 'y' }, sources: { ride_apps: 'grab.com', visa_border_rules: 'gc.ca' } };
+    const r = buildGuidePatch(cur, { ride_apps: null }, now);
+    expect(r).toEqual({ ok: true, patch: { ride_apps: null, ai_fields: { visa_border_rules: 'y' }, sources: { visa_border_rules: 'gc.ca' } }, changed: ['Ride apps'] });
+    expect(summarizeGuide(places[0], cur)).toMatchObject({ place: 'Hanoi', visa_border: 'e-visa', ride_apps: 'Grab', to_check: ['visa_border (source: gc.ca)', 'ride_apps (source: grab.com)'] });
+  });
+  it('needs a source with text, a real currency code, and something to change', () => {
+    expect(buildGuidePatch(null, { scams: 'Text' }, now)).toMatchObject({ ok: false });
+    expect(buildGuidePatch(null, { currency_code: 'dong' }, now)).toMatchObject({ ok: false });
+    expect(buildGuidePatch(null, { source: 'gov.uk' }, now)).toEqual({ ok: false, errors: ['Give at least one section to change.'] });
   });
 });

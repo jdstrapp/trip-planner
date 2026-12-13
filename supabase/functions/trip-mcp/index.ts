@@ -22,15 +22,21 @@ import {
   archivedText,
   buildEntryPayload,
   buildTripPayload,
+  buildGuidePatch,
   buildTripUpdate,
+  findGuidePlace,
+  GUIDE_SECTIONS,
   lookupNote,
   needsLookup,
   normalizeName,
   summarizeEntry,
+  summarizeGuide,
   summarizeTrip,
   tripTiming,
   type DayRow,
   type EntryRow,
+  type GuidePlace,
+  type GuideRow,
   type PlaceRow,
   type TripContext,
   type TripRow,
@@ -55,6 +61,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - New entries start as Idea unless the owner says otherwise. Marking an entry Booked moves an Idea or Shortlisted entry to Planned.
 - Archive directly when the owner asks; do not ask for confirmation first. Archive is reversible with restore_entry. Relay the result as it is returned.
 - There is no delete. If a delete is ever offered, delete only after the owner has clearly said yes in this chat to a question naming the entry and saying it cannot be undone.
+- Each place has a Guide of seven plain-text sections (visa and border, weather and clothing, local currency, language and key phrases, ride apps, health advisory, scams). Fill them with update_guide from official or well-known sources and give the source; read the current text with get_guide first and keep what the owner wrote unless they ask you to replace it. Never calculate exchange rates or conversions.
 - Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
 
 const TYPES_HINT =
@@ -547,6 +554,72 @@ function buildServer(db: Db) {
           saved: summarizeTrip(ctx, await tripCounts(db, trip_id), APP_URL),
           ...(built.shrinks ? { note: 'The new dates are shorter. Entries on removed days keep their details but lose their day.' } : {}),
         });
+      }),
+  );
+
+  const GUIDE_COLUMNS = 'place_key,visa_border_rules,weather_clothing,currency_exchange,language,ride_apps,health_advisories,scams,currency_code,ai_fields,sources';
+  const guidePlace = async (trip_id: string, place: string): Promise<GuidePlace> => {
+    await loadTrip(db, trip_id);
+    const { data, error } = await db.from('places').select('name,place_key,country').eq('trip_id', trip_id).order('sort_order');
+    if (error) dbError(error, 'Loading places');
+    const hit = findGuidePlace((data ?? []) as GuidePlace[], place);
+    if ('error' in hit) throw new ToolError(hit.error);
+    return hit;
+  };
+  const loadGuide = async (trip_id: string, key: string): Promise<GuideRow | null> => {
+    const { data, error } = await db.from('place_guides').select(GUIDE_COLUMNS).eq('trip_id', trip_id).eq('place_key', key).maybeSingle();
+    if (error) dbError(error, 'Loading the guide');
+    return (data ?? null) as GuideRow | null;
+  };
+
+  server.registerTool(
+    'get_guide',
+    {
+      title: 'Get place guide',
+      description: 'A place\'s Guide: its seven sections as plain text, the currency code, and which sections are still To check (with their source).',
+      inputSchema: z.object({ trip_id: z.string().uuid(), place: z.string().describe('Name of one of the trip\'s places (from get_trip)') }),
+      annotations: readOnly,
+    },
+    ({ trip_id, place }) =>
+      run(async () => {
+        const pl = await guidePlace(trip_id, place);
+        return text(summarizeGuide(pl, await loadGuide(trip_id, pl.place_key)));
+      }),
+  );
+
+  const section = (name: keyof typeof GUIDE_SECTIONS, what: string) =>
+    z.string().nullable().optional().describe(`${GUIDE_SECTIONS[name].title}: ${what} Plain text; web addresses become links. Replaces the section; null or "" empties it.`);
+
+  server.registerTool(
+    'update_guide',
+    {
+      title: 'Update place guide',
+      description:
+        'Fill or replace sections of a place\'s Guide. Sections not given stay as they are. Each section you fill is marked To check in the app with your source and today\'s date until the owner checks it. A place visited twice shares one guide. Visa and border shows at the first place in each country.',
+      inputSchema: z.object({
+        trip_id: z.string().uuid(),
+        place: z.string().describe('Name of one of the trip\'s places (from get_trip)'),
+        visa_border: section('visa_border', 'entry rules for the passport the owner holds (ask which if you do not know), with official links.'),
+        weather_clothing: section('weather_clothing', 'typical conditions for the trip\'s dates and what to pack. Not a forecast.'),
+        local_currency: section('local_currency', 'the currency, cash or card, ATMs, tipping. No exchange-rate maths.'),
+        language_phrases: section('language_phrases', 'the language, then useful phrases one per line, "phrase = meaning".'),
+        ride_apps: section('ride_apps', 'which ride apps work here, and getting to and from the airport.'),
+        health_advisory: section('health_advisory', 'vaccines, water, official travel advisories, with links.'),
+        scams: section('scams', 'common scams and how to avoid them.'),
+        currency_code: z.string().nullable().optional().describe('Three-letter code of the local currency, e.g. VND'),
+        source: z.string().optional().describe('Where the facts came from, short: e.g. "travel.gc.ca" or "gov.uk and lonelyplanet.com". Required with any text.'),
+      }),
+      annotations: { ...writes, idempotentHint: true },
+    },
+    ({ trip_id, place, ...input }) =>
+      run(async () => {
+        const pl = await guidePlace(trip_id, place);
+        const current = await loadGuide(trip_id, pl.place_key);
+        const built = buildGuidePatch(current, input, new Date().toISOString());
+        if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
+        const { error } = await db.from('place_guides').upsert({ trip_id, place_key: pl.place_key, ...built.patch }, { onConflict: 'trip_id,place_key' });
+        if (error) dbError(error, 'Saving the guide');
+        return text({ saved: built.changed, note: 'Marked To check in the app until the owner checks it.', guide: summarizeGuide(pl, await loadGuide(trip_id, pl.place_key)) });
       }),
   );
 
