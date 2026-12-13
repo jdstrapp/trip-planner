@@ -143,7 +143,7 @@ export function newDraft(trip_id: string, zone: string, init: Partial<EntryDraft
     longitude: null,
     custom_metadata: {},
     stay: type === 'Stay' ? emptyStay() : null,
-    transport: type === 'Getting around' ? emptyTransport(zone) : null,
+    transport: type === 'Getting around' ? { ...emptyTransport(zone), transport_mode: guessMode(init.title ?? '') } : null,
     booking: null,
     payments: [],
     deadlines: [],
@@ -563,6 +563,19 @@ export function changeType(d: EntryDraft, type: string, defaultZone: string): En
     ...d,
     type,
     stay: type === 'Stay' ? d.stay ?? emptyStay() : d.stay,
-    transport: type === 'Getting around' ? d.transport ?? emptyTransport(defaultZone) : d.transport,
+    transport: type === 'Getting around' ? d.transport ?? { ...emptyTransport(defaultZone), transport_mode: guessMode(d.title) } : d.transport,
   };
+}
+
+/**
+ * A new journey's mode from its name: "Private transfer" is a ride, "Train to Hue" a train,
+ * "Car rental" a rental car; anything else starts as a flight. The owner can change it.
+ */
+export function guessMode(title: string): TransportMode {
+  const t = title.toLowerCase();
+  if (/rental car|car rental|car hire|hire car|rent a car/.test(t)) return 'rental_car';
+  if (/\btrain\b|\brail\b|railway|shinkansen/.test(t)) return 'train';
+  if (/\bflight\b|\bfly\b|airline/.test(t)) return 'flight';
+  if (/transfer|taxi|\bride\b|grab|uber|driver|\bcar\b|\bbus\b|shuttle|\bvan\b|limousine|pick-?up/.test(t)) return 'ride';
+  return 'flight';
 }

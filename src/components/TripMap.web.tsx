@@ -98,6 +98,9 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
   const map = useRef<google.maps.Map | null>(null);
   const drawn = useRef<{ markers: google.maps.marker.AdvancedMarkerElement[]; lines: google.maps.Polyline[] }>({ markers: [], lines: [] });
   const [ready, setReady] = useState(false);
+  /** What the view was last fitted to, and the pin last panned to. */
+  const fitted = useRef<string | null>(null);
+  const centred = useRef<string | null>(null);
   const [problem, setProblem] = useState<string | null>(publicConfig.mapsBrowserKey ? null : 'Maps are not set up on this site yet.');
   const select = useRef(onSelect);
   useEffect(() => {
@@ -157,8 +160,18 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
       drawn.current.markers.push(mk);
     }
     for (const l of lines) drawn.current.lines.push(drawLine(m, l));
-    // Fit to the pins; with none, to the trip's region (its hotels), never the whole globe.
+    // Only a change in what is on the map refits it. Choosing an entry keeps the owner's zoom
+    // and pans its pin to the middle (owner, Dec 13, 2026).
     const view = points.length ? points : region ?? [];
+    const sig = `${view.map((v) => `${v.lat.toFixed(5)},${v.lng.toFixed(5)}`).join('|')}#${points.length}`;
+    if (sig === fitted.current) {
+      const sel = points.find((p) => p.selected);
+      if (sel && sel.id !== centred.current) m.panTo({ lat: sel.lat, lng: sel.lng });
+      centred.current = sel?.id ?? null;
+      return;
+    }
+    fitted.current = sig;
+    centred.current = points.find((p) => p.selected)?.id ?? null;
     if (view.length === 1) {
       m.setCenter({ lat: view[0].lat, lng: view[0].lng });
       m.setZoom(points.length ? 15 : 11);

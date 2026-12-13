@@ -2,11 +2,12 @@
 // Plain, deterministic code: which days and entries a scope shows, the day words, night counts,
 // free time between rows, the Not scheduled list and the counts for the overview line.
 import type { Entry, Place, TripDay } from '@/data/models';
-import { isLive, isPlanned, localSpan, plannedOnDay, tripIssues } from '@/domain/alerts';
+import { deadlines, isLive, isPlanned, localSpan, plannedOnDay, tripIssues, type DeadlineItem } from '@/domain/alerts';
 import { daysBetween } from '@/domain/dates';
 import { groupOf, GROUP_ORDER } from '@/domain/entryTypes';
 import { applyFilters, matchesAlert, type Filters } from '@/domain/filters';
-import { durationText } from '@/domain/route';
+import { durationText, type Stop } from '@/domain/route';
+import { routeTime } from './dayLabel';
 import type { Scope } from '@/features/trip/Sidebar';
 
 export type MainView = 'itinerary' | 'week' | 'month';
@@ -191,4 +192,42 @@ export function placeRange(first: string, last: string): string {
   const a = parts(first);
   const b = parts(last);
   return a.m === b.m ? `${WD[a.wd]} ${a.day} – ${dayLong(last)}` : `${dayLong(first)} – ${dayLong(last)}`;
+}
+
+/**
+ * Stop numbers for a place, shared by the map and the Itinerary (owner, Dec 13, 2026): its
+ * days' timed Planned entries (not stays or journeys) in time order, 1, 2, 3… across the days.
+ * An entry over several days keeps its first number.
+ */
+export function placeNumbers(days: TripDay[], shown: Entry[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const d of days) {
+    const list = plannedOnDay(d, shown)
+      .filter((e) => !e.stay && !e.transport)
+      .map((e) => ({ e, t: routeTime(e, d.date) }))
+      .filter((x): x is { e: Entry; t: number } => x.t !== null)
+      .sort((a, b) => a.t - b.t || a.e.title.localeCompare(b.e.title));
+    for (const { e } of list) if (!out.has(e.id)) out.set(e.id, String(out.size + 1));
+  }
+  return out;
+}
+
+/** Marks for a day from its route: H for hotels, 1, 2, 3… for stops, ✈ or ▸ for journeys. */
+export function routeMarks(stops: Stop[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of stops) if (!out.has(s.entry.id)) out.set(s.entry.id, s.mark);
+  return out;
+}
+
+/**
+ * Deadlines and payments dated before the trip's first day (most of them), for the whole-trip
+ * Itinerary (owner, Dec 13, 2026). Follows the shared filter's stages and types; the To book
+ * alert shows only "book by" dates. Without trip dates, every one is listed.
+ */
+export function beforeTrip(entries: Entry[], days: TripDay[], filters: Filters, today: string, zone: string): DeadlineItem[] {
+  const first = days[0]?.date ?? null;
+  const ok = new Set(applyFilters(entries, { ...filters, alert: 'all' }).map((e) => e.id));
+  return deadlines(entries, today, zone).filter(
+    (d) => ok.has(d.entry.id) && (!first || d.date < first) && (filters.alert !== 'to_book' || d.kind === 'book_by') && filters.alert !== 'to_check',
+  );
 }

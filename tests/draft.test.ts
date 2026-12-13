@@ -149,3 +149,15 @@ describe('changeBooking', () => {
     expect(changeBooking({ ...base, stage: 'idea', booking_status: 'booked' }, 'booked').stage).toBe('idea');
   });
 });
+
+describe('a new journey guesses its mode from its name', () => {
+  it('reads transfers as rides, trains, rentals and flights', async () => {
+    const { guessMode } = await import('../src/features/entries/draft');
+    expect(guessMode('Private transfer: Pù Luông to Hanoi')).toBe('ride');
+    expect(guessMode('Grab to the airport')).toBe('ride');
+    expect(guessMode('Train to Hue')).toBe('train');
+    expect(guessMode('Car rental in Da Lat')).toBe('rental_car');
+    expect(guessMode('Flight VN 571')).toBe('flight');
+    expect(guessMode('Hanoi to Singapore')).toBe('flight');
+  });
+});

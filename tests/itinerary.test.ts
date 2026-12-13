@@ -184,3 +184,34 @@ describe('date labels', () => {
     expect(placeRange('2027-02-28', '2027-03-02')).toBe('Sun 28 Feb – Tue 2 Mar');
   });
 });
+
+describe('stop numbers (map and Itinerary match)', () => {
+  it('numbers a place\'s timed Planned entries in time order across its days', async () => {
+    const { placeNumbers } = await import('../src/features/plan/itineraryRules');
+    const t = (title: string, date: string, time: string, p: Partial<Entry> = {}) =>
+      entry({ title, place_id: 'lis', start_at: `${date}T${time}:00.000Z`, start_time_zone: 'UTC', ...p });
+    const late = t('Late', '2030-05-01', '18:00');
+    const early = t('Early', '2030-05-01', '09:00');
+    const next = t('Next day', '2030-05-02', '08:00');
+    const idea = t('Idea', '2030-05-01', '10:00', { stage: 'idea' });
+    const hotel = stay('2030-05-01', 2, { place_id: 'lis' });
+    const n = placeNumbers(days.slice(0, 2), [late, early, next, idea, hotel]);
+    expect([n.get(early.id), n.get(late.id), n.get(next.id), n.get(idea.id), n.get(hotel.id)]).toEqual(['1', '2', '3', undefined, undefined]);
+  });
+});
+
+describe('before the trip', () => {
+  it('lists deadlines and payments dated before the first day, by the filter', async () => {
+    const { beforeTrip } = await import('../src/features/plan/itineraryRules');
+    const pay = (date: string) => ({ label: 'Deposit', amount: 100, currency: 'EUR', due_at: `${date}T00:00:00.000Z`, due_time_zone: 'UTC', paid_at: null });
+    const booked = entry({ title: 'Hotel', booking_status: 'booked', payments: [pay('2030-03-01'), pay('2030-05-02')] });
+    const idea = entry({ title: 'Tour', stage: 'idea', booking_status: 'booked', payments: [pay('2030-04-01')] });
+    const list = beforeTrip([booked, idea], days, all, '2030-01-01', 'UTC');
+    expect(list.map((d) => [d.entry.title, d.date])).toEqual([
+      ['Hotel', '2030-03-01'],
+      ['Tour', '2030-04-01'],
+    ]);
+    expect(beforeTrip([booked, idea], days, { ...all, stages: ['planned'] }, '2030-01-01', 'UTC')).toHaveLength(1);
+    expect(beforeTrip([booked], days, { ...all, alert: 'to_book' }, '2030-01-01', 'UTC')).toHaveLength(0);
+  });
+});

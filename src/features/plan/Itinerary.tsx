@@ -8,7 +8,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, type IconName } from '@/components/Icon';
 import { MenuChip } from '@/components/ui';
 import type { Entry, Place, PlaceGuide, Trip, TripDay } from '@/data/models';
-import { dayIssues, deadlines, isPlanned, localSpan, overlapsOn, quickFixes, type QuickFix } from '@/domain/alerts';
+import { DEADLINE_STATUS_LABEL, dayIssues, deadlines, isPlanned, localSpan, overlapsOn, quickFixes, type QuickFix } from '@/domain/alerts';
 import { allDayItems, calEvents, nightOf, type AllDayItem, type CalEvent } from '@/domain/calendar';
 import { formatDate } from '@/domain/dates';
 import { applyFilters, type AlertFilter, type Filters } from '@/domain/filters';
@@ -16,11 +16,13 @@ import { dayText, hasHours, HOURS_KEY, visitNote, weekdayOf, type OpeningHours }
 import { DEFAULT_PLACE_MODE, LEG_MODES, legText, metresBetween, PLACE_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { formatTime, utcToLocal, type TimeFormat } from '@/domain/time';
 import { entryIcon, minutesText } from '@/features/calendar/parts';
+import { money } from '@/features/entries/facts';
 import { useDayRoute } from '@/features/maps/useDayRoute';
 import type { RouteLeg } from '@/features/maps/useRoute';
 import type { Scope } from '@/features/trip/Sidebar';
 import { calColors, colors, font, space, status, teal } from '@/theme/tokens';
 import {
+  beforeTrip,
   dayLong,
   dayWord,
   distanceText,
@@ -30,7 +32,9 @@ import {
   nightText,
   notScheduled,
   notScheduledSummary,
+  placeNumbers,
   placeRange,
+  routeMarks,
   scopeDays,
   sections,
   toBookAt,
@@ -80,6 +84,7 @@ export function Itinerary(p: ItineraryProps) {
   return (
     <View style={styles.page}>
       {scope.kind === 'trip' ? <Overview {...p} /> : null}
+      {scope.kind === 'trip' ? <BeforeTrip {...p} /> : null}
       {!days.length ? <Text style={styles.quiet}>Set the trip&apos;s exact dates to see its days. Until then, everything is listed under Not scheduled.</Text> : null}
       {secs.map((s, i) => (
         <PlaceSection key={`${s.place?.id ?? 'none'}:${s.days[0]?.id ?? i}`} {...p} place={s.place} sectionDays={s.days} shown={shown} />
@@ -137,6 +142,54 @@ function Overview(p: ItineraryProps) {
   );
 }
 
+/** Deadlines and payments before the trip starts, by date, each opening its entry. */
+function BeforeTrip(p: ItineraryProps) {
+  const list = beforeTrip(p.entries, p.days, p.filters, p.today, p.trip.home_time_zone);
+  const key = 'before-trip';
+  const isClosed = p.closed[key] ?? false;
+  if (!list.length) return null;
+  const open = list.filter((d) => d.status !== 'paid' && d.status !== 'passed').length;
+  return (
+    <View style={styles.ns}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: !isClosed }} onPress={() => p.onToggle(key, !isClosed)} style={styles.nsHead}>
+        <Icon name={isClosed ? 'chevronRight' : 'caret'} size={13} color={colors.mute} />
+        <Text accessibilityRole="header" style={styles.nsTitle}>
+          {p.days.length ? 'Before the trip' : 'Deadlines and payments'}
+        </Text>
+        <Text style={styles.mute}>{`${open} still to do · ${list.length - open} paid or passed`}</Text>
+      </Pressable>
+      {isClosed
+        ? null
+        : list.map((d, k) => {
+            const done = d.status === 'paid' || d.status === 'passed';
+            const urgent = d.status === 'overdue';
+            const tone = urgent ? colors.red : done ? colors.mute : d.status === 'due' || d.status === 'soon' ? colors.amber : colors.ink;
+            return (
+              <Pressable
+                key={`${d.entry.id}:${d.kind}:${d.date}:${k}`}
+                accessibilityRole="button"
+                onPress={() => p.onSelect(d.entry.id)}
+                style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.row, hovered && { backgroundColor: colors.hover }, d.entry.id === p.selectedId && styles.rowOn]}
+              >
+                <Text style={[styles.time, { width: 96 }, done && { color: colors.mute }]}>{dayLong(d.date)}</Text>
+                <View style={styles.iconCol}>
+                  <Icon name={d.kind === 'pay' ? 'money' : d.kind === 'cancel' ? 'clock' : 'alert'} size={14} color={tone} />
+                </View>
+                <View style={styles.main}>
+                  <Text style={[styles.title, done && { color: colors.mute, fontWeight: '400' }]} numberOfLines={1}>
+                    {`${d.status === 'paid' ? '✓ Paid' : d.what}: `}
+                    {d.entry.title}
+                    <Text style={styles.facts}>{[d.amount != null ? money(d.amount, d.currency) : '', d.time ? formatTime(d.time, p.format) : ''].filter(Boolean).map((x) => `  ${x}`).join('')}</Text>
+                  </Text>
+                </View>
+                <Text style={[styles.statusText, { color: tone }]}>{DEADLINE_STATUS_LABEL[d.status]}</Text>
+              </Pressable>
+            );
+          })}
+    </View>
+  );
+}
+
 function PlaceSection(p: ItineraryProps & { place: Place | null; sectionDays: TripDay[]; shown: Entry[] }) {
   const { place, sectionDays, scope } = p;
   const guide = place ? p.guides.find((g) => g.place_key === place.place_key) : undefined;
@@ -144,6 +197,8 @@ function PlaceSection(p: ItineraryProps & { place: Place | null; sectionDays: Tr
   const toBook = place ? toBookAt(p.entries, place.id) : 0;
   const list = place ? notScheduled(p.entries, place.id, p.filters) : [];
   const legsOn = scope.kind !== 'trip';
+  // A place numbers its stops across its days, as the map does; a day uses its route's marks.
+  const numbers = scope.kind === 'place' ? placeNumbers(sectionDays, p.shown) : null;
   return (
     <View style={styles.section}>
       {place ? (
@@ -176,14 +231,14 @@ function PlaceSection(p: ItineraryProps & { place: Place | null; sectionDays: Tr
         <Text style={styles.placeless}>Not in a place yet (no Planned stay)</Text>
       ) : null}
       {sectionDays.map((d) => (
-        <DayBlock key={d.id} {...p} day={d} placeMode={placeMode} legsOn={legsOn} />
+        <DayBlock key={d.id} {...p} day={d} placeMode={placeMode} legsOn={legsOn} numbers={numbers} />
       ))}
       {place ? <NotScheduled {...p} place={place} list={list} startClosed={scope.kind === 'trip'} /> : null}
     </View>
   );
 }
 
-function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode: PlaceMode | null; legsOn: boolean }) {
+function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode: PlaceMode | null; legsOn: boolean; numbers: Map<string, string> | null }) {
   const { day, days, places, entries, filters, format, scope } = p;
   const fmt = (t: string) => formatTime(t, format);
   const i = days.findIndex((d) => d.id === day.id);
@@ -195,6 +250,8 @@ function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode:
   const night = nightOf(day.date, days, entries);
   const overlaps = overlapsOn(day.date, entries);
   const issues = dayIssues(day, days, places, entries).filter((x) => x.kind === 'overlap');
+  const marks = scope.kind === 'day' ? routeMarks(route.stops) : p.numbers;
+  const markOf = (e: Entry) => (!marks ? undefined : marks.get(e.id) ?? (e.stay && isPlanned(e) ? 'H' : undefined));
   const payDue = allDay.some((x) => x.kind === 'deadline' && x.item.kind === 'pay' && (x.item.status === 'due' || x.item.status === 'overdue'));
 
   // The leg that brings you to each row (the first one to that entry), and any leg left over
@@ -214,7 +271,7 @@ function DayBlock(p: ItineraryProps & { day: TripDay; shown: Entry[]; placeMode:
       const f = freeMinutes(prevEnd, ev.s, null);
       if (f !== null && f >= 60) rows.push(<Text key={`free:${ev.entry.id}:${ev.label}`} style={styles.leg}>{freeText(f)}</Text>);
     }
-    rows.push(<Row key={`${ev.entry.id}:${ev.label}`} ev={ev} date={day.date} format={format} selected={ev.entry.id === p.selectedId} onSelect={p.onSelect} fmt={fmt} />);
+    rows.push(<Row key={`${ev.entry.id}:${ev.label}`} ev={ev} date={day.date} format={format} selected={ev.entry.id === p.selectedId} onSelect={p.onSelect} fmt={fmt} mark={markOf(ev.entry)} numbered={!!marks} />);
     prevEnd = ev.stay ? ev.s : ev.e;
   }
   const home = route.legs.find((l) => !l.booked && !used.has(l) && l.to.role === 'end');
@@ -295,7 +352,26 @@ function rowStatus(e: Entry, date: string, fmt: (t: string) => string): { text: 
   return null;
 }
 
-function Row({ ev, date, format, selected, onSelect, fmt }: { ev: CalEvent; date: string; format: TimeFormat; selected: boolean; onSelect: (id: string) => void; fmt: (t: string) => string }) {
+function Row({
+  ev,
+  date,
+  format,
+  selected,
+  onSelect,
+  fmt,
+  mark,
+  numbered,
+}: {
+  ev: CalEvent;
+  date: string;
+  format: TimeFormat;
+  selected: boolean;
+  onSelect: (id: string) => void;
+  fmt: (t: string) => string;
+  /** The entry's mark on the map (H, 1, 2, ✈), when the map numbers this scope. */
+  mark?: string;
+  numbered: boolean;
+}) {
   const e = ev.entry;
   const facts: string[] = [];
   if (ev.label) facts.push(ev.label);
@@ -318,6 +394,15 @@ function Row({ ev, date, format, selected, onSelect, fmt }: { ev: CalEvent; date
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.row, hovered && !selected && { backgroundColor: colors.hover }, selected && styles.rowOn]}
     >
       <Text style={[styles.time, ev.stay?.notSet && styles.timeUnset]}>{minutesText(ev.s, format)}</Text>
+      {numbered ? (
+        <View style={styles.markCol} accessibilityLabel={mark ? `Map mark ${mark}` : undefined}>
+          {mark ? (
+            <View style={[styles.mark, mark === 'H' && styles.markHotel]}>
+              <Text style={[styles.markText, mark === 'H' && { color: '#ffffff' }]}>{mark}</Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
       <View style={styles.iconCol}>
         <Icon name={entryIcon(e)} size={15} color={colors.mute} />
       </View>
@@ -525,6 +610,10 @@ const styles = StyleSheet.create({
   time: { width: 58, fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.ink, paddingTop: 1 },
   timeUnset: { color: colors.faint, fontStyle: 'italic' },
   iconCol: { width: 20, alignItems: 'center', paddingTop: 2 },
+  markCol: { width: 22, alignItems: 'center', paddingTop: 1 },
+  mark: { width: 19, height: 19, borderRadius: 10, borderWidth: 2, borderColor: teal[700], backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },
+  markHotel: { backgroundColor: teal[700] },
+  markText: { fontFamily: font.family, fontSize: 10, fontWeight: '700', color: teal[800] },
   main: { flex: 1, minWidth: 0, gap: 1 },
   title: { fontFamily: font.family, fontSize: 14, fontWeight: '600', color: colors.ink },
   facts: { fontFamily: font.family, fontSize: 12.5, fontWeight: '400', color: colors.mute },

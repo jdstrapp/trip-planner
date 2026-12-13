@@ -41,6 +41,7 @@ export function ScopeMap({
   pins,
   hidden,
   route,
+  numbers,
   selectedId,
   onSelect,
   onHide,
@@ -57,6 +58,8 @@ export function ScopeMap({
   hidden: number;
   /** The day's route, in day scope. */
   route: DayRoute | null;
+  /** A place's stop numbers (the Itinerary shows the same ones). */
+  numbers: Map<string, string> | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onHide: () => void;
@@ -75,11 +78,11 @@ export function ScopeMap({
     for (const p of pins) {
       if (!onMap(p.entry) || onRoute.has(p.entry.id)) continue;
       // On a day, only the route is numbered; anything else Planned shows as a plain stop.
-      out.push(point(p.entry, p.role === 'hotel' ? 'hotel' : p.role === 'planned' ? 'stop' : 'small', p.role === 'hotel' ? 'H' : '•', selectedId));
+      out.push(point(p.entry, p.role === 'hotel' ? 'hotel' : p.role === 'planned' ? 'stop' : 'small', p.role === 'hotel' ? 'H' : numbers?.get(p.entry.id) ?? '•', selectedId));
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, route?.points, onRoute, selectedId]);
+  }, [sig, route?.points, onRoute, selectedId, numbers]);
 
   // The whole trip: a dashed line through the places in order (each at its first hotel), not a road.
   const tripLine: MapLine[] = useMemo(() => {
@@ -112,7 +115,7 @@ export function ScopeMap({
       </Pressable>
       <View style={styles.keyRow} accessibilityLabel="Map key">
         <Key dot={<View style={[styles.dot, styles.dotHotel]}><Text style={styles.dotTextHotel}>H</Text></View>} text="hotel" />
-        <Key dot={<View style={styles.dot}><Text style={styles.dotText}>{route ? '1' : '•'}</Text></View>} text={route ? 'planned, in time order' : 'planned'} />
+        <Key dot={<View style={styles.dot}><Text style={styles.dotText}>{route || numbers ? '1' : '•'}</Text></View>} text={route || numbers ? 'planned, in time order (as in the list)' : 'planned'} />
         {hasSmall || scope.kind !== 'trip' ? <Key dot={<View style={styles.small} />} text="not scheduled" /> : null}
         {route && lines.length ? <Key dot={<View style={styles.dash} />} text="route" /> : scope.kind === 'trip' && lines.length ? <Key dot={<View style={styles.dash} />} text="order of places" /> : null}
         <Text style={[styles.keyText, hidden ? styles.keyStrong : null]}>{hidden ? `${hidden} hidden by filter` : 'nothing hidden by filter'}</Text>

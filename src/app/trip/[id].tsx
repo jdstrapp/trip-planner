@@ -28,7 +28,7 @@ import { QuickAdd, type QuickAddScope } from '@/features/entries/QuickAdd';
 import { fixDoneText, fixPayloads } from '@/features/plan/fixes';
 import { GuideView } from '@/features/plan/GuideView';
 import { Itinerary } from '@/features/plan/Itinerary';
-import { scopePins, type MainView } from '@/features/plan/itineraryRules';
+import { placeNumbers, scopeDays, scopePins, type MainView } from '@/features/plan/itineraryRules';
 import { SearchDialog } from '@/features/plan/SearchDialog';
 import { LinkButton, Toast } from '@/features/plan/shared';
 import { CalendarView } from '@/features/calendar/CalendarView';
@@ -157,6 +157,7 @@ export default function TripScreen() {
   const mapGuide = guideFor(scopePlace?.place_key);
   const dayRoute = useDayRoute(scopeDay ?? null, all, shown, mapGuide?.travel_mode ?? null, scope.kind === 'day' && !mapHidden, selected);
   const mapPins = useMemo(() => scopePins(scope, all, days, filters), [scope, all, days, filters]);
+  const mapNumbers = useMemo(() => (scope.kind === 'place' ? placeNumbers(scopeDays(scope, days), shown) : null), [scope, days, shown]);
 
   const closeDetails = useCallback(() => {
     setSelected(null);
@@ -675,6 +676,7 @@ export default function TripScreen() {
           pins={mapPins.pins}
           hidden={mapPins.hidden}
           route={scope.kind === 'day' ? dayRoute : null}
+          numbers={mapNumbers}
           selectedId={selected}
           onSelect={select}
           onHide={() => hideMap(true)}
