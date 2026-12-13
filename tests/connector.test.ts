@@ -4,6 +4,7 @@ import {
   archivedText,
   buildEntryPayload,
   buildTripPayload,
+  buildTripUpdate,
   summarizeEntry,
   summarizeTrip,
   type EntryRow,
@@ -208,5 +209,45 @@ describe('results', () => {
     const t = summarizeTrip(ctx, { to_book_count: 2, missing_nights: 1, entry_count: 5 }, 'https://example.invalid/app/');
     expect(t.nights_without_a_stay).toEqual(['2030-05-03']);
     expect(t.timing).toBe('2030-05-01 to 2030-05-04');
+  });
+});
+
+describe('update_trip (owner, Dec 13, 2026)', () => {
+  const trip = {
+    id: 'trip-1', name: 'Asia', exact_start_date: '2031-02-14', exact_end_date: '2031-03-09', approximate_timing: null,
+    interests: ['Food'], home_time_zone: 'America/Toronto', home_currency: 'CAD', default_time_format: '24h' as const, archived_at: null,
+  };
+  const payload = (r: ReturnType<typeof buildTripUpdate>) => {
+    if (!r.ok) throw new Error(r.errors.join('; '));
+    return r.payload;
+  };
+
+  it('keeps what is not given and changes one end of the dates', () => {
+    const r = buildTripUpdate(trip, { end_date: '2031-03-12' });
+    expect(payload(r)).toMatchObject({ id: 'trip-1', name: 'Asia', exact_start_date: '2031-02-14', exact_end_date: '2031-03-12', interests: ['Food'], home_currency: 'CAD' });
+    expect(r.ok && r.shrinks).toBe(false);
+    expect(payload(buildTripUpdate(trip, { name: 'Asia 2031' }))).toMatchObject({ name: 'Asia 2031', exact_start_date: '2031-02-14', exact_end_date: '2031-03-09' });
+  });
+
+  it('says when the new dates leave days out', () => {
+    const r = buildTripUpdate(trip, { start_date: '2031-02-16' });
+    expect(r.ok && r.shrinks).toBe(true);
+  });
+
+  it('can turn exact dates into a month, or clear them', () => {
+    expect(payload(buildTripUpdate(trip, { month: '2031-02' }))).toMatchObject({ exact_start_date: null, exact_end_date: null, approximate_timing: { mode: 'month', month: '2031-02' } });
+    expect(payload(buildTripUpdate(trip, { clear_timing: true }))).toMatchObject({ exact_start_date: null, approximate_timing: null });
+  });
+
+  it('keeps approximate timing when it is not mentioned', () => {
+    const later = { ...trip, exact_start_date: null, exact_end_date: null, approximate_timing: { mode: 'month', month: '2032-05' } };
+    expect(payload(buildTripUpdate(later, { name: 'Later' }))).toMatchObject({ approximate_timing: { mode: 'month', month: '2032-05' } });
+  });
+
+  it('checks the new values like a new trip', () => {
+    const bad = buildTripUpdate(trip, { end_date: '2031-02-01' });
+    expect(bad.ok ? '' : bad.errors.join(' ')).toMatch(/ends before it starts/);
+    const both = buildTripUpdate(trip, { clear_timing: true, month: '2031-02' });
+    expect(both.ok ? '' : both.errors.join(' ')).toMatch(/not both/);
   });
 });

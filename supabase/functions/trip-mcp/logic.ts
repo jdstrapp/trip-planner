@@ -706,6 +706,43 @@ export function buildTripPayload(
   };
 }
 
+export type UpdateTripInput = Partial<Omit<AddTripInput, 'name'>> & { name?: string; clear_timing?: boolean };
+
+/**
+ * Changes to a trip (owner, Dec 13, 2026). Fields not given stay as they are. Exact dates can
+ * change one end only (the other is kept); a month or season replaces exact dates; clear_timing
+ * removes the timing. Checked with the same rules as a new trip. `shrinks` is true when the new
+ * exact dates leave out days the trip had (entries there keep their details but lose their day).
+ */
+export function buildTripUpdate(current: TripRow, input: UpdateTripInput): BuildResult & { shrinks?: boolean } {
+  const timingGiven = !!(input.start_date || input.end_date || input.month || input.season || input.clear_timing);
+  const merged: AddTripInput = {
+    name: input.name ?? current.name,
+    interests: input.interests ?? current.interests,
+    home_time_zone: input.home_time_zone ?? current.home_time_zone,
+    home_currency: input.home_currency ?? current.home_currency,
+  };
+  const errors: string[] = [];
+  if (input.clear_timing && (input.start_date || input.end_date || input.month || input.season)) errors.push('clear_timing: give either new timing or clear_timing, not both.');
+  if (!timingGiven) {
+    if (current.exact_start_date && current.exact_end_date) Object.assign(merged, { start_date: current.exact_start_date, end_date: current.exact_end_date });
+  } else if (input.start_date || input.end_date) {
+    merged.start_date = input.start_date ?? current.exact_start_date ?? undefined;
+    merged.end_date = input.end_date ?? current.exact_end_date ?? undefined;
+    if (input.month || input.season) Object.assign(merged, { month: input.month, season: input.season, year: input.year });
+  } else if (input.month) merged.month = input.month;
+  else if (input.season) Object.assign(merged, { season: input.season, year: input.year });
+  const built = buildTripPayload(merged, { home_time_zone: current.home_time_zone, home_currency: current.home_currency, default_time_format: current.default_time_format });
+  // Approximate timing not mentioned stays as it was.
+  if (built.ok && !timingGiven && !(current.exact_start_date && current.exact_end_date)) built.payload.approximate_timing = current.approximate_timing ?? null;
+  if (errors.length || !built.ok) return { ok: false, errors: [...errors, ...(built.ok ? [] : built.errors)] };
+  built.payload.id = current.id;
+  const p = built.payload as { exact_start_date: string | null; exact_end_date: string | null };
+  const shrinks =
+    !!current.exact_start_date && !!current.exact_end_date && (!p.exact_start_date || p.exact_start_date > current.exact_start_date || !p.exact_end_date || p.exact_end_date < current.exact_end_date);
+  return { ...built, shrinks };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Results (plain JSON for Claude; times shown in local wall time with their zone)
 // ---------------------------------------------------------------------------------------------

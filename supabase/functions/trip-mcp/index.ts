@@ -19,6 +19,7 @@ import {
   archivedText,
   buildEntryPayload,
   buildTripPayload,
+  buildTripUpdate,
   normalizeName,
   summarizeEntry,
   summarizeTrip,
@@ -455,6 +456,42 @@ function buildServer(db: Db) {
         if (error) dbError(error, 'Saving the trip');
         const ctx = await loadTrip(db, id as string);
         return text({ saved: summarizeTrip(ctx, await tripCounts(db, id as string), APP_URL) });
+      }),
+  );
+
+  server.registerTool(
+    'update_trip',
+    {
+      title: 'Update trip',
+      description:
+        'Change a trip: its name, dates (start_date and/or end_date; the other end is kept), approximate month or season, interests, or home time zone and currency. Fields not given stay as they are. Use clear_timing to remove all timing. Places and days follow the new dates; entries on removed days keep their details but lose their day. Times of entries are changed with update_entry.',
+      inputSchema: z.object({
+        trip_id: z.string().uuid(),
+        name: z.string().optional(),
+        start_date: z.string().optional().describe('YYYY-MM-DD'),
+        end_date: z.string().optional().describe('YYYY-MM-DD'),
+        month: z.string().optional().describe('Approximate month, YYYY-MM (replaces exact dates)'),
+        season: z.enum(['Spring', 'Summer', 'Autumn', 'Winter']).optional(),
+        year: z.number().int().optional().describe('Year for the season'),
+        clear_timing: z.boolean().optional().describe('Remove the trip\'s dates or timing'),
+        interests: z.array(z.string()).optional(),
+        home_time_zone: z.string().optional().describe('Owner\'s home IANA zone'),
+        home_currency: z.string().optional().describe('Owner\'s home currency, e.g. CAD'),
+      }),
+      annotations: { ...writes, idempotentHint: true },
+    },
+    ({ trip_id, ...input }) =>
+      run(async () => {
+        const before = await loadTrip(db, trip_id);
+        const built = buildTripUpdate(before.trip, input);
+        if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
+        const { error } = await db.rpc('save_trip', { p: built.payload });
+        if (error) dbError(error, 'Saving the trip');
+        const ctx = await loadTrip(db, trip_id);
+        return text({
+          saved: summarizeTrip(ctx, await tripCounts(db, trip_id), APP_URL),
+          ...(built.shrinks ? { note: 'The new dates are shorter. Entries on removed days keep their details but lose their day.' } : {}),
+        });
       }),
   );
 
