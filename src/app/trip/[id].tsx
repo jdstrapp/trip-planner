@@ -11,6 +11,7 @@ import { autoZone, type ZoneContext } from '@/domain/zones';
 import { localSpan, type QuickFix } from '@/domain/alerts';
 import { addDays, formatDate, todayIn } from '@/domain/dates';
 import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
+import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
@@ -19,7 +20,6 @@ import { lookUp, outcomeOf } from '@/domain/addressCheck';
 import { AutoLookup } from '@/features/maps/AutoLookup';
 import { hotelRef, judge, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
 import { hoursPlace, needsHours, withGoogleHours } from '@/features/entries/hoursFetch';
-import { linkDraft } from '@/features/entries/capture';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { EntryDetails } from '@/features/entries/EntryDetails';
@@ -399,8 +399,7 @@ export default function TripScreen() {
     };
     setAddAt(null);
     if (s.via === 'link') {
-      Object.assign(init, linkDraft(s.url, s.title, s.captured));
-      if (s.captured?.note) setToast({ message: s.captured.note });
+      Object.assign(init, { website: s.url, source_url: s.url, source: 'Pasted link', ai_fields: markAiFilled({}, ['title']) });
     }
     const draft = newDraft(t!.id, autoZone(zoneCtx, init.date || null, init.place_id ?? null), init);
     // Stays and rides always need a date: start at the chosen day, else the place's first day, else the trip's first day (never today).
