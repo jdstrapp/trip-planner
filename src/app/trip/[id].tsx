@@ -18,7 +18,7 @@ import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
 import { findPlaces, pinForAddress } from '@/data/maps';
 import { lookUp, outcomeOf } from '@/domain/addressCheck';
 import { AutoLookup } from '@/features/maps/AutoLookup';
-import { hotelRef, judge, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
+import { hotelRef, judge, keepPin, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
 import { hoursPlace, needsHours, withGoogleHours } from '@/features/entries/hoursFetch';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
@@ -274,7 +274,8 @@ export default function TripScreen() {
     const near = h ? { lat: h.latitude!, lng: h.longitude! } : null;
     const { outcome } = await lookUp((e.address ?? '').trim(), hotelRef(e, all), (q) => findPlaces(q, near), (q) => pinForAddress(q, near));
     const before = entryToDraft(e, ctx);
-    const looked = { ...before, address_lookup: outcome.lookup, latitude: outcome.latitude, longitude: outcome.longitude, pin_status: outcome.pin_status };
+    // A pin the entry already has stays: exact ones always, any when the lookup found none.
+    const looked = { ...before, address_lookup: outcome.lookup, ...keepPin(e, outcome) };
     const out = draftToPayload(await withGoogleHours(looked, hoursPlace(outcome.lookup)), ctx, before);
     if (!out.ok) return null;
     await save.mutateAsync(out.payload);

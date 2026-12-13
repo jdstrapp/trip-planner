@@ -21,11 +21,28 @@ export function pinQuery(e: Entry, placeName: string | null): { query: string; b
 }
 
 /**
- * An address added without a Google lookup (by the Claude connector, or before change G) that
- * is not on the map yet: the app looks it up once, automatically, when the trip is open.
+ * An address never looked up with Google (added by the Claude connector, or before change G):
+ * the app looks it up once, automatically, when the trip is open, for Google's address, the
+ * Check flag and the place ID (directions, owner decision Dec 13, 2026). A pin the entry
+ * already has is kept (see keepPin).
  */
 export function needsAutoLookup(e: Entry): boolean {
-  return !e.archived_at && !e.transport && !e.breakfast_of && !!(e.address ?? '').trim() && !e.address_lookup && e.pin_status === 'missing';
+  return !e.archived_at && !e.transport && !e.breakfast_of && !!(e.address ?? '').trim() && !e.address_lookup;
+}
+
+/**
+ * The pin after an automatic lookup: an exact pin the entry already has is kept, and so is any
+ * pin when the lookup found none. Otherwise the lookup's pin.
+ */
+export function keepPin(
+  e: Pick<Entry, 'latitude' | 'longitude' | 'pin_status'>,
+  found: { latitude: number | null; longitude: number | null; pin_status: Entry['pin_status'] },
+): { latitude: number | null; longitude: number | null; pin_status: Entry['pin_status'] } {
+  const has = e.latitude != null && e.longitude != null;
+  if (has && (e.pin_status === 'verified' || found.latitude == null || found.longitude == null)) {
+    return { latitude: e.latitude, longitude: e.longitude, pin_status: e.pin_status };
+  }
+  return found;
 }
 
 /**
