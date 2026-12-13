@@ -1,4 +1,4 @@
--- Stay planned times and breakfast-included tests. Runs in one transaction and ROLLS BACK.
+-- Stay planned times (the entry's start, change O) and breakfast-included tests. Runs in one transaction and ROLLS BACK.
 -- Made-up data only. Any failed expectation raises an exception starting with FAIL.
 
 begin;
@@ -32,8 +32,10 @@ returns uuid language sql as $$
     'id', entry_id, 'trip_id', current_setting('test.trip'), 'title', 'Hotel Lisboa', 'type', 'Stay',
     'stage', stage, 'booking_status', 'booked', 'address', 'Rua Augusta 1',
     'breakfast_time_zone', 'Europe/Lisbon',
+    -- Planned arrival 13:30 Lisbon on the check-in day: the entry's own start (change O).
+    'start_at', '2030-05-01T12:30:00Z', 'start_time_zone', 'Europe/Lisbon',
     'stay', jsonb_build_object('check_in_day', '2030-05-01', 'nights', nights, 'place_name', 'Lisbon',
-                               'planned_arrival_time', '13:30', 'breakfast_included', breakfast)));
+                               'breakfast_included', breakfast)));
 $$;
 grant execute on function pg_temp.hotel(int, boolean, text, uuid) to authenticated;
 create function pg_temp.active() returns text language sql as $$
@@ -44,8 +46,10 @@ grant execute on function pg_temp.active() to authenticated;
 
 -- Planned arrival is stored; no breakfast without the tick.
 select set_config('test.h', pg_temp.hotel(2, false)::text, true);
-select pg_temp.eq((select planned_arrival_time::text from public.entry_stays where entry_id = current_setting('test.h')::uuid),
-  '13:30:00', 'planned arrival stored');
+select pg_temp.eq((select to_char(start_at at time zone start_time_zone, 'YYYY-MM-DD HH24:MI') from public.entries where id = current_setting('test.h')::uuid),
+  '2030-05-01 13:30', 'planned arrival stored as the entry start');
+select pg_temp.eq((select td.date::text from public.entries en join public.trip_days td on td.id = en.day_id
+                    where en.id = current_setting('test.h')::uuid), '2030-05-01', 'stay still sits on its check-in day');
 select pg_temp.eq(pg_temp.active(), '', 'no breakfast while not included');
 
 -- Tick: one breakfast per morning (May 2 and 3), 07:00 Lisbon, 45 min, Restaurants, Planned, no booking.
@@ -96,8 +100,8 @@ select public.save_entry(jsonb_build_object(
   'id', current_setting('test.h'), 'trip_id', current_setting('test.trip'), 'title', 'Hotel Lisboa', 'type', 'Stay',
   'stage', 'planned', 'booking_status', 'booked',
   'stay', jsonb_build_object('check_in_day', '2030-05-01', 'nights', 2, 'place_name', 'Lisbon')));
-select pg_temp.eq((select planned_arrival_time::text || ' ' || breakfast_included::text from public.entry_stays
-                    where entry_id = current_setting('test.h')::uuid), '13:30:00 true', 'absent keys keep values');
+select pg_temp.eq((select breakfast_included::text from public.entry_stays
+                    where entry_id = current_setting('test.h')::uuid), 'true', 'absent keys keep values');
 select pg_temp.eq(pg_temp.active(), '2030-05-02,2030-05-03', 'back to planned restores breakfasts');
 
 -- Breakfast time preference.

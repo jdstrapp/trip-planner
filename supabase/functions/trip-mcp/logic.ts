@@ -37,8 +37,6 @@ export type StayRow = {
   accommodation_name: string | null;
   place_name: string;
   country: string | null;
-  planned_arrival_time?: string | null;
-  planned_departure_time?: string | null;
   breakfast_included?: boolean;
 };
 export type TransportRow = {
@@ -499,9 +497,24 @@ export function buildEntryPayload(
         check_out_time: outT,
         accommodation_name: has(s, 'accommodation_name') ? clean(s.accommodation_name) : cur?.accommodation_name ?? null,
       };
-      // Keys left out keep their stored values (the database only changes keys that are sent).
-      for (const k of ['planned_arrival_time', 'planned_departure_time'] as const) {
-        if (has(s, k)) stay[k] = clean(s[k]) ? time(s[k] as string, `stay.${k}`, errors) : null;
+      // Planned arrival and departure are the entry's own start (check-in day) and end (check-out
+      // day), change O. Left out, they keep their stored local times, moved with the dates.
+      const curArrive = existing?.start_at && existing.start_time_zone ? utcToLocal(existing.start_at, existing.start_time_zone).time : null;
+      const curLeaveZone = existing?.end_time_zone ?? existing?.start_time_zone ?? null;
+      const curLeave = existing?.end_at && curLeaveZone ? utcToLocal(existing.end_at, curLeaveZone).time : null;
+      const arrive = has(s, 'planned_arrival_time') ? (clean(s.planned_arrival_time) ? time(s.planned_arrival_time as string, 'stay.planned_arrival_time', errors) : null) : curArrive;
+      const leave = has(s, 'planned_departure_time') ? (clean(s.planned_departure_time) ? time(s.planned_departure_time as string, 'stay.planned_departure_time', errors) : null) : curLeave;
+      const givenZone = clean(s.time_zone);
+      const stayZone = has(s, 'time_zone') ? (givenZone && isValidTimeZone(givenZone) ? givenZone : null) : existing?.start_time_zone ?? curLeaveZone;
+      if ((arrive || leave) && !stayZone && !has(s, 'time_zone')) {
+        errors.push("stay.time_zone: give the stay's local time zone (e.g. Asia/Ho_Chi_Minh) with planned arrival or departure times.");
+      } else if (stayZone && check_in && isIsoDate(check_in) && nights != null && Number.isInteger(nights) && nights >= 1) {
+        p.start_at = arrive ? localToUtc(check_in, arrive, stayZone) : null;
+        p.start_time_zone = arrive ? stayZone : null;
+        p.end_at = leave ? localToUtc(addDays(check_in, nights), leave, stayZone) : null;
+        p.end_time_zone = leave ? stayZone : null;
+      } else if (!arrive && !leave) {
+        p.start_at = p.end_at = p.start_time_zone = p.end_time_zone = null;
       }
       if (has(s, 'breakfast_included')) {
         if (typeof s.breakfast_included !== 'boolean') errors.push('stay.breakfast_included: true or false.');
@@ -736,8 +749,8 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
           nights: e.stay.nights,
           check_in_policy: e.stay.check_in_time?.slice(0, 5) ?? null,
           check_out_policy: e.stay.check_out_time?.slice(0, 5) ?? null,
-          planned_arrival: e.stay.planned_arrival_time?.slice(0, 5) ?? null,
-          planned_departure: e.stay.planned_departure_time?.slice(0, 5) ?? null,
+          planned_arrival: local(e.start_at, e.start_time_zone),
+          planned_departure: local(e.end_at, e.end_time_zone ?? e.start_time_zone),
           breakfast_included: !!e.stay.breakfast_included,
         }
       : undefined,

@@ -22,7 +22,7 @@ function entry(p: Partial<Entry>): Entry {
 const stay = (title: string, check_in_day: string, nights: number, p: Partial<Entry> = {}) =>
   entry({
     title, type: 'Stay', address: `${title} street`,
-    stay: { check_in_day, check_in_time: null, nights, check_out_time: null, accommodation_name: null, place_name: 'X', country: null, planned_arrival_time: null, planned_departure_time: null, breakfast_included: false },
+    stay: { check_in_day, check_in_time: null, nights, check_out_time: null, accommodation_name: null, place_name: 'X', country: null, breakfast_included: false },
     ...p,
   });
 
@@ -46,7 +46,7 @@ describe('details panel row actions', () => {
     expect(directionsOrigin(all, at('2030-05-03', 16 * 60), { isStay: false })?.title).toBe('Hotel B');
     expect(directionsOrigin(all, at('2030-05-03'), { isStay: false })?.title).toBe('Hotel B'); // untimed
     // A planned arrival moves the switch.
-    const early = stay('Hotel C', '2030-06-02', 1, { stay: { ...b.stay!, check_in_day: '2030-06-02', nights: 1, planned_arrival_time: '09:00' } });
+    const early = stay('Hotel C', '2030-06-02', 1, { stay: { ...b.stay!, check_in_day: '2030-06-02', nights: 1 }, start_at: '2030-06-02T09:00:00.000Z', start_time_zone: 'UTC' });
     const before = stay('Hotel D', '2030-06-01', 1);
     expect(directionsOrigin([early, before], at('2030-06-02', 10 * 60), { isStay: false })?.title).toBe('Hotel C');
     expect(directionsOrigin(all, at('2030-05-05', 600), { isStay: false })?.title).toBe('Hotel B'); // checkout day

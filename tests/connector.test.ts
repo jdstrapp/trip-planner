@@ -97,12 +97,15 @@ describe('add_entry payloads', () => {
   });
 
   it('keeps planned times apart from policy times, and needs a zone to start breakfasts', () => {
-    const stay = { place_name: 'Porto', check_in_date: '2030-05-03', nights: 2, check_in_time: '15:00', planned_arrival_time: '1:30 pm' };
+    const stay = { place_name: 'Porto', check_in_date: '2030-05-03', nights: 2, check_in_time: '15:00', planned_arrival_time: '1:30 pm', time_zone: '+01:00' };
     const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay }, ctx, undefined, NOW));
-    expect(r.payload.stay).toMatchObject({ check_in_time: '15:00', planned_arrival_time: '13:30' });
-    expect(r.payload.stay).not.toHaveProperty('planned_departure_time');
+    expect(r.payload.stay).toMatchObject({ check_in_time: '15:00' });
+    expect(r.payload.stay).not.toHaveProperty('planned_arrival_time');
+    // The planned arrival is the entry's start (change O); no departure given, no end.
+    expect(r.payload).toMatchObject({ start_at: '2030-05-03T12:30:00.000Z', start_time_zone: '+01:00', end_at: null });
     expect(r.payload.stay).not.toHaveProperty('breakfast_included');
-    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay: { ...stay, breakfast_included: true } }, ctx))).toMatch(/stay.time_zone/);
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay: { place_name: 'Porto', check_in_date: '2030-05-03', nights: 2, planned_departure_time: '10:00' } }, ctx))).toMatch(/stay.time_zone/);
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay: { place_name: 'Porto', check_in_date: '2030-05-03', nights: 2, breakfast_included: true } }, ctx))).toMatch(/stay.time_zone/);
     const b = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Stay', stay: { ...stay, breakfast_included: true, time_zone: 'Europe/Lisbon' } }, ctx, undefined, NOW));
     expect(b.payload).toMatchObject({ breakfast_time_zone: 'Europe/Lisbon', stay: { breakfast_included: true } });
   });

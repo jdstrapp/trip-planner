@@ -1,7 +1,7 @@
 // Entry editor model: converts a saved entry to editable text fields and back to a
 // save_entry payload, with field-level validation. Invalid input is never committed.
 import type { Entry, EntryPayload, TransportMode, TripDay } from '@/data/models';
-import { formatDateRange, isIsoDate } from '@/domain/dates';
+import { addDays, formatDateRange, isIsoDate } from '@/domain/dates';
 import type { AddressLookup } from '@/domain/addressCheck';
 import { defaultBookingStatus, type BookingStatus, type Stage } from '@/domain/entryTypes';
 import { clearEditedFields, type AiFields } from '@/domain/review';
@@ -15,7 +15,10 @@ export type StayDraft = {
   nights: string;
   check_out_time: string;
   accommodation_name: string;
-  /** Itinerary times; blank means not set yet (the policy time shows instead). */
+  /**
+   * Itinerary times, local; blank means not set yet (the policy time shows instead). Saved as the
+   * entry's own start (check-in day) and end (check-out day), change O.
+   */
   planned_arrival_time: string;
   planned_departure_time: string;
   breakfast_included: boolean;
@@ -98,6 +101,8 @@ export type DraftContext = {
   defaultZone: string;
   /** A stay's local time zone on its check-in day (for generated breakfasts). */
   stayZone?: (checkInDay: string) => string;
+  /** The zone of the trip's place on a date (a stay's arrival and departure times). */
+  zoneOn?: (date: string) => string;
 };
 
 const s = (v: string | number | null | undefined) => (v == null ? '' : String(v));
@@ -211,10 +216,10 @@ export function entryToDraft(e: Entry, ctx: DraftContext): EntryDraft {
     booking_status: e.booking_status,
     parent_entry_id: e.parent_entry_id,
     place_id: e.place_id,
-    date: start?.date ?? dayDate,
-    start_time: start?.time ?? '',
-    end_date: end && end.date !== start?.date ? end.date : '',
-    end_time: end?.time ?? '',
+    date: e.stay ? '' : start?.date ?? dayDate,
+    start_time: e.stay ? '' : start?.time ?? '',
+    end_date: !e.stay && end && end.date !== start?.date ? end.date : '',
+    end_time: e.stay ? '' : end?.time ?? '',
     zone,
     address: s(e.address),
     address_lookup: e.address_lookup ?? null,
@@ -242,8 +247,8 @@ export function entryToDraft(e: Entry, ctx: DraftContext): EntryDraft {
           nights: String(e.stay.nights),
           check_out_time: hhmm(e.stay.check_out_time),
           accommodation_name: s(e.stay.accommodation_name),
-          planned_arrival_time: hhmm(e.stay.planned_arrival_time),
-          planned_departure_time: hhmm(e.stay.planned_departure_time),
+          planned_arrival_time: start?.time ?? '',
+          planned_departure_time: end?.time ?? '',
           breakfast_included: !!e.stay.breakfast_included,
         }
       : null,
@@ -371,10 +376,26 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
       nights,
       check_out_time: outTime || null,
       accommodation_name: nn(st.accommodation_name),
-      planned_arrival_time: arrive || null,
-      planned_departure_time: leave || null,
       breakfast_included: !!st.breakfast_included,
     };
+    // One start -> end (change O): arrival on the check-in day, departure on the check-out day,
+    // in the zone of the place on those days.
+    if (isIsoDate(st.check_in_day) && !errors['stay.nights']) {
+      const out = addDays(st.check_in_day, nights);
+      const zoneAt = (date: string) => {
+        const z = ctx.zoneOn?.(date) ?? ctx.stayZone?.(st.check_in_day) ?? d.zone;
+        return isValidTimeZone(z) ? z : ctx.defaultZone;
+      };
+      if (arrive) {
+        start_time_zone = zoneAt(st.check_in_day);
+        start_at = localToUtc(st.check_in_day, arrive, start_time_zone);
+      }
+      if (leave) {
+        // The hotel is left in the place slept in the night before.
+        end_time_zone = zoneAt(addDays(out, -1));
+        end_at = localToUtc(out, leave, end_time_zone);
+      }
+    }
   }
 
   // Transport.

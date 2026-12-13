@@ -203,6 +203,7 @@ export default function TripScreen() {
     defaultZone: t.home_time_zone,
     // Breakfasts happen the morning after check-in, in that place's time.
     stayZone: (checkIn) => autoZone(zoneCtx, addDays(checkIn, 1)),
+    zoneOn: (date) => autoZone(zoneCtx, date),
   };
   const today = todayIn(deviceTimeZone());
   const selectedEntry = selected ? all.find((e) => e.id === selected) ?? null : null;

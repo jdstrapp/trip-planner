@@ -14,6 +14,7 @@ import {
   type LocalSpan,
 } from './alerts';
 import { addDays, daysBetween } from './dates';
+import { utcToLocal } from './time';
 import { applyFilters, type Filters } from './filters';
 
 /** Daytime band (prototype: sun up 06:00, sun down 19:00). */
@@ -85,7 +86,22 @@ export function calEvents(date: string, entries: Entry[], filters: Filters): Cal
  * policy time (else 15:00 / 11:00) stands in. `note` is the gentle early-arrival / late-departure note.
  */
 export function stayTime(e: Entry, role: 'arrive' | 'leave'): { min: number; set: boolean; note: string | null } | null {
-  return e.stay ? stayTimeOf(e.stay, role) : null;
+  const t = stayTimesOf(e);
+  return t ? stayTimeOf(t, role) : null;
+}
+
+/**
+ * A stay's four times. The planned arrival and departure are the entry's own start and end
+ * (change O, Dec 12, 2026), shown in the zone saved with them; policy times stay on the stay.
+ */
+export function stayTimesOf(e: Entry): { check_in_time: string | null; check_out_time: string | null; planned_arrival_time: string | null; planned_departure_time: string | null } | null {
+  if (!e.stay) return null;
+  return {
+    check_in_time: e.stay.check_in_time,
+    check_out_time: e.stay.check_out_time,
+    planned_arrival_time: e.start_at && e.start_time_zone ? utcToLocal(e.start_at, e.start_time_zone).time : null,
+    planned_departure_time: e.end_at && (e.end_time_zone ?? e.start_time_zone) ? utcToLocal(e.end_at, (e.end_time_zone ?? e.start_time_zone)!).time : null,
+  };
 }
 
 /** The same, from a stay's four times (saved values or the details panel's draft). */

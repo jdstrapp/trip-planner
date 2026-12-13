@@ -20,7 +20,7 @@ function entry(p: Partial<Entry>): Entry {
   };
 }
 const hotel = (title: string) =>
-  entry({ title, type: 'Stay', stay: { check_in_day: '2030-05-01', check_in_time: null, nights: 2, check_out_time: null, accommodation_name: null, place_name: 'X', country: null, planned_arrival_time: null, planned_departure_time: null, breakfast_included: false } });
+  entry({ title, type: 'Stay', stay: { check_in_day: '2030-05-01', check_in_time: null, nights: 2, check_out_time: null, accommodation_name: null, place_name: 'X', country: null, breakfast_included: false } });
 
 describe('day route', () => {
   const a = hotel('Hotel A');

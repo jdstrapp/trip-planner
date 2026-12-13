@@ -2,7 +2,7 @@
 // The panel never books, pays or cancels: links only open the provider's own page.
 import type { Entry } from '@/data/models';
 import { isPlanned, stayCoversNight } from '@/domain/alerts';
-import { stayTimeOf } from '@/domain/calendar';
+import { stayTime } from '@/domain/calendar';
 import { addDays } from '@/domain/dates';
 
 export type MapApp = 'google' | 'apple';
@@ -70,7 +70,7 @@ export function directionsOrigin(entries: Entry[], at: OriginAt, self: { id?: st
   if (!lastNight || !tonight || lastNight.id === tonight.id) return lastNight ?? tonight;
   // Moving day: the new hotel only once you have arrived there.
   if (at.startMin == null) return tonight;
-  return at.startMin >= stayTimeOf(tonight.stay!, 'arrive').min ? tonight : lastNight;
+  return at.startMin >= stayTime(tonight, 'arrive')!.min ? tonight : lastNight;
 }
 
 /** Money as the owner reads it, e.g. "₫2,400,000" or "US$38.50". */

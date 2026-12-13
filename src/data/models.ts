@@ -93,9 +93,6 @@ export type Stay = {
   accommodation_name: string | null;
   place_name: string;
   country: string | null;
-  /** Itinerary times (local, the stay's place zone); separate from the hotel's policy times. */
-  planned_arrival_time: string | null;
-  planned_departure_time: string | null;
   breakfast_included: boolean;
 };
 

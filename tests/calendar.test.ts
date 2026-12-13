@@ -30,31 +30,38 @@ function entry(p: Partial<Entry>): Entry {
 const at = (date: string, time: string) => `${date}T${time}:00.000Z`;
 const timed = (title: string, date: string, start: string, end: string | null, p: Partial<Entry> = {}) =>
   entry({ title, start_at: at(date, start), end_at: end ? at(date, end) : null, start_time_zone: 'UTC', end_time_zone: end ? 'UTC' : null, ...p });
-const hotel = entry({ title: 'Hotel', type: 'Stay', booking_status: 'booked', stay: { check_in_day: '2030-05-01', check_in_time: '14:00:00', nights: 3, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null, planned_arrival_time: null, planned_departure_time: null, breakfast_included: false } });
+const hotel = entry({ title: 'Hotel', type: 'Stay', booking_status: 'booked', stay: { check_in_day: '2030-05-01', check_in_time: '14:00:00', nights: 3, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null, breakfast_included: false } });
 
 describe('stay planned times', () => {
-  const st = (p: Partial<NonNullable<Entry['stay']>>) =>
-    entry({ title: 'La Siesta', type: 'Stay', booking_status: 'booked', stay: { ...hotel.stay!, check_in_time: '14:00:00', check_out_time: '12:00:00', ...p } });
+  // Planned arrival and departure are the entry's own start and end (change O), in UTC here.
+  const st = (p: Partial<NonNullable<Entry['stay']>> = {}, times: { arrive?: string; leave?: string } = {}) =>
+    entry({
+      title: 'La Siesta', type: 'Stay', booking_status: 'booked',
+      stay: { ...hotel.stay!, check_in_time: '14:00:00', check_out_time: '12:00:00', ...p },
+      start_at: times.arrive ? at('2030-05-01', times.arrive) : null, start_time_zone: times.arrive ? 'UTC' : null,
+      end_at: times.leave ? at('2030-05-04', times.leave) : null, end_time_zone: times.leave ? 'UTC' : null,
+    });
   it('uses the policy time, marked not set, until a planned time is set', () => {
-    expect(stayTime(st({}), 'arrive')).toEqual({ min: 840, set: false, note: null });
+    expect(stayTime(st(), 'arrive')).toEqual({ min: 840, set: false, note: null });
     expect(stayTime(st({ check_in_time: null }), 'arrive')).toMatchObject({ min: 900, set: false });
     expect(stayTime(st({ check_out_time: null }), 'leave')).toMatchObject({ min: 660, set: false });
   });
   it('shows the planned time, with a gentle note when outside the policy', () => {
-    expect(stayTime(st({ planned_arrival_time: '13:30:00' }), 'arrive')).toEqual({
+    expect(stayTime(st({}, { arrive: '13:30' }), 'arrive')).toEqual({
       min: 810, set: true, note: 'before check-in 14:00: ask about early check-in or bag storage',
     });
-    expect(stayTime(st({ planned_arrival_time: '16:00:00' }), 'arrive')?.note).toBeNull();
-    expect(stayTime(st({ planned_departure_time: '13:00:00' }), 'leave')?.note).toBe('after check-out 12:00: ask about late check-out or bag storage');
-    const ev = calEvents('2030-05-01', [st({ planned_arrival_time: '13:30:00' })], cal)[0];
+    expect(stayTime(st({}, { arrive: '16:00' }), 'arrive')?.note).toBeNull();
+    expect(stayTime(st({}, { leave: '13:00' }), 'leave')?.note).toBe('after check-out 12:00: ask about late check-out or bag storage');
+    const ev = calEvents('2030-05-01', [st({}, { arrive: '13:30' })], cal)[0];
     expect(ev).toMatchObject({ label: 'Arrive', s: 810, movable: true, stay: { role: 'arrive', notSet: false } });
   });
   it('dragging changes only the planned time, never the dates', () => {
-    const h = st({ planned_departure_time: '10:00:00' });
+    const h = st({}, { leave: '10:00' });
     const r = movePayloads(h, { kind: 'stay', role: 'leave', startMin: 9 * 60 + 15 }, ctx);
     if ('error' in r) throw new Error(r.error);
-    expect(r.apply.stay).toMatchObject({ check_in_day: '2030-05-01', nights: 3, check_in_time: '14:00', planned_departure_time: '09:15', planned_arrival_time: null });
-    expect(r.undo.stay).toMatchObject({ planned_departure_time: '10:00' });
+    expect(r.apply.stay).toMatchObject({ check_in_day: '2030-05-01', nights: 3, check_in_time: '14:00' });
+    expect(r.apply).toMatchObject({ start_at: null, end_at: at('2030-05-04', '09:15') });
+    expect(r.undo).toMatchObject({ end_at: at('2030-05-04', '10:00') });
     expect(movePayloads(h, { kind: 'stay', role: 'arrive', startMin: 1440 }, ctx)).toHaveProperty('error');
   });
   it('sends the stay zone for new breakfasts when known', () => {
