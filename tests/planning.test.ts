@@ -15,7 +15,7 @@ import { applyFilters, defaultFilters, isFiltered, toggleStage, toggleType, type
 import { searchTrip } from '../src/domain/search';
 import { fixPayloads } from '../src/features/plan/fixes';
 import { borderPlace, entriesOnDay, locationRows } from '../src/domain/places';
-import { fromText, GUIDE_SECTIONS, toText } from '../src/features/plan/guideFields';
+import { checkCurrency, checkedLine, checkZone, cleanText, GUIDE_SECTIONS, linkParts, sectionPatch } from '../src/features/plan/guideFields';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1â€“3, Porto May 3â€“5, 2030.
 const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03', '2030-05-04', '2030-05-05'].map((date, i) => ({
@@ -240,15 +240,34 @@ describe('places', () => {
 });
 
 describe('guide input', () => {
-  const def = (key: string, kind: 'text' | 'list' | 'phrases' | 'short') => GUIDE_SECTIONS.flatMap((s) => s.fields).find((f) => f.key === key && f.kind === kind)!;
-  it('checks currency codes, time zones and links, and reads phrases', () => {
-    expect(fromText(def('currency_code', 'short'), 'vnd')).toEqual({ value: 'VND' });
-    expect(fromText(def('currency_code', 'short'), 'dong')).toHaveProperty('error');
-    expect(fromText(def('time_zone', 'short'), 'Mars/Base')).toHaveProperty('error');
-    expect(fromText(def('official_links', 'list'), 'travel.gc.ca')).toHaveProperty('error');
-    expect(fromText(def('official_links', 'list'), 'https://travel.gc.ca\n\n')).toEqual({ value: ['https://travel.gc.ca'] });
-    expect(fromText(def('phrases', 'phrases'), 'Xin chÃ o = Hello\nCáº£m Æ¡n')).toEqual({ value: [{ phrase: 'Xin chÃ o', meaning: 'Hello' }, { phrase: 'Cáº£m Æ¡n' }] });
-    expect(toText('phrases', [{ phrase: 'Xin chÃ o', meaning: 'Hello' }])).toBe('Xin chÃ o = Hello');
+  it('has the seven sections in order', () => {
+    expect(GUIDE_SECTIONS.map((x) => x.title)).toEqual(['Visa and border', 'Weather and clothing', 'Local currency', 'Language and key phrases', 'Ride apps', 'Health advisory', 'Scams']);
+  });
+  it('checks currency codes and time zones, and trims text', () => {
+    expect(checkCurrency('vnd')).toEqual({ value: 'VND' });
+    expect(checkCurrency('dong')).toHaveProperty('error');
+    expect(checkCurrency(' ')).toEqual({ value: null });
+    expect(checkZone('Mars/Base')).toHaveProperty('error');
+    expect(checkZone('Asia/Ho_Chi_Minh')).toEqual({ value: 'Asia/Ho_Chi_Minh' });
+    expect(cleanText('  Grab  \nBe  \n\n')).toBe('Grab\nBe');
+    expect(cleanText('   ')).toBeNull();
+  });
+  it('makes web addresses clickable, leaving the full stop out', () => {
+    expect(linkParts('See https://travel.gc.ca/vietnam. Or www.gov.uk')).toEqual([
+      { text: 'See ' },
+      { text: 'https://travel.gc.ca/vietnam', url: 'https://travel.gc.ca/vietnam' },
+      { text: '. Or ' },
+      { text: 'www.gov.uk', url: 'https://www.gov.uk' },
+    ]);
+    expect(linkParts('No links')).toEqual([{ text: 'No links' }]);
+  });
+  it('shows Claude\'s source and date until the owner checks or edits the section', () => {
+    const g = { ai_fields: { scams: '2026-12-12T15:00:00Z', language: '2026-12-12T15:00:00Z' }, sources: { scams: 'gov.uk' } };
+    expect(checkedLine(g.ai_fields, g.sources, 'scams')).toBe('Checked gov.uk, Dec 12, 2026');
+    expect(checkedLine(g.ai_fields, g.sources, 'language')).toBe('Filled by Claude, Dec 12, 2026');
+    expect(checkedLine(g.ai_fields, g.sources, 'ride_apps')).toBeNull();
+    expect(sectionPatch(g, 'scams', ' New text ')).toEqual({ scams: 'New text', ai_fields: { language: '2026-12-12T15:00:00Z' }, sources: {} });
+    expect(sectionPatch(g, 'scams')).toEqual({ ai_fields: { language: '2026-12-12T15:00:00Z' }, sources: {} });
   });
 });
 

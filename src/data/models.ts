@@ -36,20 +36,21 @@ export type Place = {
 export type PlaceGuide = {
   trip_id: string;
   place_key: string;
-  weather_clothing: string | null;
-  airport_arrival: string | null;
-  airport_departure: string | null;
-  currency_code: string | null;
-  currency_exchange: string | null;
-  scams: string | null;
-  time_zone: string | null;
-  language: string | null;
-  ride_apps: string[];
-  phrases: { phrase: string; meaning?: string }[];
+  // Seven plain-text sections (change L).
   visa_border_rules: string | null;
+  weather_clothing: string | null;
+  currency_exchange: string | null;
+  language: string | null;
+  ride_apps: string | null;
   health_advisories: string | null;
-  official_links: string[];
+  scams: string | null;
+  /** Three-letter code of the local currency (change I). */
+  currency_code: string | null;
+  /** Local time zone for entries at this place; null = worked out automatically. */
+  time_zone: string | null;
   ai_fields: AiFields;
+  /** Where Claude found each section's text, by field ("gov.uk"); shown until checked. */
+  sources: Record<string, string>;
   /** Way of getting around when a walk takes over an hour; null = Transit. */
   travel_mode: 'transit' | 'ride' | 'drive' | null;
 };

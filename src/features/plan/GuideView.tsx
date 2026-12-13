@@ -1,46 +1,45 @@
-// Place Guide: on-page section navigation and owner-edited sections (02-information-architecture §4).
+// Place Guide (change L, Dec 12, 2026): seven plain-text sections that start collapsed; click a
+// title to read and edit it. Web addresses in the text are clickable. Text Claude filled shows
+// the amber dot with its source and date until the owner checks or edits that section.
 // Guide text is planning reference, not live data. Each section saves on its own.
 import { useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Icon } from '@/components/Icon';
 import { AiDot, Button, Field, Notice } from '@/components/ui';
+import { ZonePicker } from '@/components/ZonePicker';
 import { useSavePlaceGuide } from '@/data/hooks';
 import type { Place, PlaceGuide, PlaceGuidePatch, Trip } from '@/data/models';
 import { borderPlace } from '@/domain/places';
 import { zoneLabel } from '@/domain/time';
 import { countryZones, offsetText, placeZone } from '@/domain/zones';
-import { ZonePicker } from '@/components/ZonePicker';
 import { colors, font, space } from '@/theme/tokens';
-import { GUIDE_SECTIONS, fromText, isEmpty, toText, type Section } from './guideFields';
+import { checkCurrency, checkedLine, checkZone, GUIDE_SECTIONS, linkParts, sectionPatch, type Section } from './guideFields';
 
 export function GuideView({ trip, place, places, guide, pending }: { trip: Trip; place: Place; places: Place[]; guide: PlaceGuide | undefined; pending: boolean }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const border = borderPlace(place, places);
   const showVisa = !border || border.id === place.id;
-  const sections = GUIDE_SECTIONS.filter((s) => s.id !== 'visa' || showVisa);
-
-  const jump = (id: string) => {
-    if (Platform.OS === 'web' && typeof document !== 'undefined') document.getElementById(`guide-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
 
   if (pending) return <Text style={styles.note}>Loading guide…</Text>;
 
   return (
-    <View style={{ gap: space.lg }}>
-      <View style={styles.nav} accessibilityRole="tablist" accessibilityLabel="Guide sections">
-        {sections.map((s) => (
-          <Pressable key={s.id} accessibilityRole="link" onPress={() => jump(s.id)} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.navItem, hovered && { backgroundColor: colors.hover }]}>
-            <Text style={styles.navText}>{s.title}</Text>
-          </Pressable>
+    <View style={{ gap: space.md }}>
+      <ZoneLine trip={trip} place={place} guide={guide} />
+      <View>
+        {GUIDE_SECTIONS.map((s) => (
+          <GuideSection
+            key={s.key}
+            trip={trip}
+            place={place}
+            section={s}
+            guide={guide}
+            open={!!open[s.key]}
+            onToggle={() => setOpen((o) => ({ ...o, [s.key]: !o[s.key] }))}
+            elsewhere={s.key === 'visa_border_rules' && !showVisa && border ? `Visa and border rules for ${place.country} are in the ${border.name} guide, where the trip enters ${place.country}.` : null}
+          />
         ))}
       </View>
-      {!showVisa && border ? (
-        <Notice tone="info">
-          Visa and border rules for {place.country} are in the {border.name} guide, where the trip enters {place.country}.
-        </Notice>
-      ) : null}
-      {sections.map((s) => (
-        <GuideSection key={s.id} trip={trip} place={place} section={s} guide={guide} />
-      ))}
     </View>
   );
 }
@@ -56,110 +55,175 @@ function guideZoneOptions(place: Place, trip: Trip, current: string) {
   return out;
 }
 
-function GuideSection({ trip, place, section, guide }: { trip: Trip; place: Place; section: Section; guide: PlaceGuide | undefined }) {
+/** The place's time zone, used for entry times here: one line, changed in place. */
+function ZoneLine({ trip, place, guide }: { trip: Trip; place: Place; guide: PlaceGuide | undefined }) {
   const save = useSavePlaceGuide(trip.id);
-  const [editing, setEditing] = useState<Record<string, string> | null>(null);
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const ai = guide?.ai_fields ?? {};
-  const empty = section.fields.every((f) => isEmpty(guide?.[f.key]));
-
-  const start = () => {
-    setErrors({});
-    setEditing(Object.fromEntries(section.fields.map((f) => [f.key, toText(f.kind, guide?.[f.key])])));
+  const [editing, setEditing] = useState(false);
+  const current = guide?.time_zone ?? '';
+  const auto = placeZone(place);
+  const shown = current || auto?.zone;
+  const change = async (z: string) => {
+    const r = checkZone(z);
+    if ('error' in r) return;
+    try {
+      await save.mutateAsync({ placeKey: place.place_key, patch: { time_zone: r.value } });
+      setEditing(false);
+    } catch {
+      // Shown below from save.error.
+    }
   };
+  return (
+    <View style={{ gap: space.xs }}>
+      <View style={styles.zoneRow}>
+        <Icon name="clock" size={14} color={colors.mute} />
+        <Text style={styles.zoneText}>
+          Time zone: {shown ? `${zoneLabel(shown)} (${offsetText(shown, place.first_day)})` : 'not known'}
+          {!current && shown ? ' · automatic' : ''}
+        </Text>
+        <Button label={editing ? 'Close' : 'Change'} variant="link" compact onPress={() => setEditing(!editing)} />
+      </View>
+      {editing ? (
+        <ZonePicker
+          label="Time zone"
+          value={current}
+          options={guideZoneOptions(place, trip, current)}
+          onChange={(z) => void change(z)}
+          hint="Entries at this place use this zone. Automatic works it out from the country or town."
+        />
+      ) : null}
+      {save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
+    </View>
+  );
+}
+
+/** Text with its web addresses as links. */
+function Linked({ text }: { text: string }) {
+  return (
+    <Text style={styles.body} selectable>
+      {linkParts(text).map((p, i) =>
+        p.url ? (
+          <Text key={i} accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(p.url!)}>
+            {p.text}
+          </Text>
+        ) : (
+          p.text
+        ),
+      )}
+    </Text>
+  );
+}
+
+function GuideSection({
+  trip,
+  place,
+  section,
+  guide,
+  open,
+  onToggle,
+  elsewhere,
+}: {
+  trip: Trip;
+  place: Place;
+  section: Section;
+  guide: PlaceGuide | undefined;
+  open: boolean;
+  onToggle: () => void;
+  /** Visa rules shown at another place (the first in this country). */
+  elsewhere: string | null;
+}) {
+  const save = useSavePlaceGuide(trip.id);
+  const [editing, setEditing] = useState<{ text: string; code: string } | null>(null);
+  const [codeError, setCodeError] = useState<string | undefined>();
+  const value = guide?.[section.key] ?? '';
+  const isCurrency = section.key === 'currency_exchange';
+  const checked = checkedLine(guide?.ai_fields ?? {}, guide?.sources ?? {}, section.key);
 
   const submit = async () => {
     if (!editing) return;
-    const patch: PlaceGuidePatch = {};
-    const errs: Record<string, string> = {};
-    const nextAi = { ...ai };
-    for (const f of section.fields) {
-      const before = toText(f.kind, guide?.[f.key]);
-      if (editing[f.key] === before) continue;
-      const r = fromText(f, editing[f.key]);
-      if ('error' in r) errs[f.key] = r.error;
-      else {
-        (patch as Record<string, unknown>)[f.key] = r.value;
-        delete nextAi[f.key]; // editing a field clears its review marker
+    const patch: PlaceGuidePatch = editing.text === value ? {} : sectionPatch(guide, section.key, editing.text);
+    if (isCurrency && editing.code !== (guide?.currency_code ?? '')) {
+      const c = checkCurrency(editing.code);
+      if ('error' in c) {
+        setCodeError(c.error);
+        return;
       }
+      patch.currency_code = c.value;
     }
-    setErrors(errs);
-    if (Object.keys(errs).length) return;
     if (!Object.keys(patch).length) {
       setEditing(null);
       return;
     }
     try {
-      await save.mutateAsync({ placeKey: place.place_key, patch: { ...patch, ai_fields: nextAi } });
+      await save.mutateAsync({ placeKey: place.place_key, patch });
       setEditing(null);
     } catch {
-      // The error is shown below from save.error.
+      // Shown below from save.error.
     }
   };
 
+  const markChecked = () => save.mutate({ placeKey: place.place_key, patch: sectionPatch(guide, section.key) });
+
   return (
-    <View nativeID={`guide-${section.id}`} style={styles.section}>
-      <View style={styles.head}>
+    <View style={styles.section}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        onPress={onToggle}
+        style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.head, hovered && { backgroundColor: colors.hover }]}
+      >
+        <Icon name={open ? 'caret' : 'chevronRight'} size={14} color={colors.mute} />
         <Text accessibilityRole="header" style={styles.title}>
           {section.title}
         </Text>
-        {editing ? null : <Button label={empty ? 'Add' : 'Edit'} variant="link" compact onPress={start} />}
-      </View>
-      {editing ? (
-        <View style={{ gap: space.md }}>
-          {section.fields.map((f) =>
-            f.key === 'time_zone' ? (
-              <ZonePicker
-                key={f.key}
-                label={f.label}
-                value={editing[f.key]}
-                options={guideZoneOptions(place, trip, editing[f.key])}
-                onChange={(z) => setEditing({ ...editing, [f.key]: z })}
-                error={errors[f.key]}
-                hint="Entries at this place use this zone. Automatic works it out from the country or town."
-              />
-            ) : (
+        {checked ? <AiDot /> : null}
+        {!value && !elsewhere ? <Text style={styles.empty}>Empty</Text> : null}
+      </Pressable>
+      {!open ? null : editing ? (
+        <View style={styles.inside}>
+          <Field label={section.title} hint={section.hint} value={editing.text} onChangeText={(v) => setEditing({ ...editing, text: v })} multiline />
+          {isCurrency ? (
             <Field
-              key={f.key}
-              label={f.label}
-              hint={f.hint}
-              error={errors[f.key]}
-              value={editing[f.key]}
-              onChangeText={(v) => setEditing({ ...editing, [f.key]: v })}
-              multiline={f.kind !== 'short'}
-              autoCapitalize={f.key === 'currency_code' ? 'characters' : 'sentences'}
+              label="Currency code"
+              hint="Three letters, e.g. VND."
+              value={editing.code}
+              onChangeText={(v) => {
+                setEditing({ ...editing, code: v });
+                setCodeError(undefined);
+              }}
+              error={codeError}
+              autoCapitalize="characters"
             />
-            ),
-          )}
+          ) : null}
           {save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
           <View style={styles.actions}>
             <Button label="Cancel" variant="secondary" compact onPress={() => setEditing(null)} />
             <Button label="Save" compact busy={save.isPending} onPress={submit} />
           </View>
         </View>
-      ) : empty ? (
-        <Text style={styles.note}>Nothing here yet.</Text>
       ) : (
-        <View style={{ gap: space.sm }}>
-          {section.fields.map((f) => {
-            const v = guide?.[f.key];
-            if (isEmpty(v)) return null;
-            return (
-              <View key={f.key} style={{ gap: 2 }}>
-                {section.fields.length > 1 ? (
-                  <View style={styles.labelRow}>
-                    <Text style={styles.label}>{f.label}</Text>
-                    {ai[f.key] ? <AiDot /> : null}
-                  </View>
-                ) : ai[f.key] ? (
-                  <AiDot />
-                ) : null}
-                <Text style={styles.body} selectable>
-                  {toText(f.kind, v)}
-                </Text>
-              </View>
-            );
-          })}
+        <View style={styles.inside}>
+          {elsewhere ? <Text style={styles.note}>{elsewhere}</Text> : null}
+          {isCurrency && guide?.currency_code ? <Text style={styles.code}>Currency: {guide.currency_code}</Text> : null}
+          {value ? <Linked text={value} /> : !elsewhere ? <Text style={styles.note}>Nothing here yet. {section.hint}</Text> : null}
+          {checked ? (
+            <View style={styles.checkRow}>
+              <AiDot />
+              <Text style={styles.checkText}>{checked}. To check.</Text>
+              <Button label="Mark checked" variant="link" compact onPress={markChecked} />
+            </View>
+          ) : null}
+          {save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
+          <View style={styles.actions}>
+            <Button
+              label={value ? 'Edit' : 'Add'}
+              variant="link"
+              compact
+              onPress={() => {
+                setCodeError(undefined);
+                setEditing({ text: value, code: guide?.currency_code ?? '' });
+              }}
+            />
+          </View>
         </View>
       )}
     </View>
@@ -167,15 +231,18 @@ function GuideSection({ trip, place, section, guide }: { trip: Trip; place: Plac
 }
 
 const styles = StyleSheet.create({
-  nav: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs, borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.sm },
-  navItem: { minHeight: 36, justifyContent: 'center', paddingHorizontal: space.sm, borderRadius: 6 },
-  navText: { fontFamily: font.family, fontSize: 14, color: colors.accent, fontWeight: '600' },
-  section: { gap: space.sm, paddingBottom: space.md, borderBottomWidth: 1, borderBottomColor: colors.line },
-  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  title: { fontFamily: font.family, fontSize: 17, fontWeight: '700', color: colors.ink },
-  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.mute },
+  zoneRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
+  zoneText: { fontFamily: font.family, fontSize: 13.5, color: colors.mute },
+  section: { borderBottomWidth: 1, borderBottomColor: colors.line },
+  head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 6 },
+  title: { fontFamily: font.family, fontSize: 16, fontWeight: '700', color: colors.ink, flexShrink: 1 },
+  empty: { fontFamily: font.family, fontSize: 12.5, color: colors.faint, marginLeft: 'auto' },
+  inside: { gap: space.sm, paddingLeft: 26, paddingRight: 4, paddingBottom: space.md },
   body: { fontFamily: font.family, fontSize: 15, lineHeight: 22, color: colors.ink },
+  link: { color: colors.accent, textDecorationLine: 'underline' },
+  code: { fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.mute },
   note: { fontFamily: font.family, fontSize: 14, color: colors.mute },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexWrap: 'wrap' },
+  checkText: { fontFamily: font.family, fontSize: 12.5, color: colors.amber },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm },
 });
