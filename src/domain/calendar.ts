@@ -212,16 +212,6 @@ export function monthCells(date: string): string[] {
   return cells;
 }
 
-/** Dates the Agenda lists: every trip day plus any date with a deadline or payment. */
-export function agendaDates(days: TripDay[], entries: Entry[], filters: Filters, today: string, zone: string): string[] {
-  const dates = new Set(days.map((d) => d.date));
-  if (filters.alert !== 'to_book') {
-    const stageOk = new Set(applyFilters(entries, { ...filters, alert: 'all' }).map((e) => e.id));
-    for (const d of deadlines(entries, today, zone)) if (stageOk.has(d.entry.id)) dates.add(d.date);
-  }
-  return [...dates].sort();
-}
-
 /** Booking look for calendar items: booked (or in a tour), to book, stay, or plain. */
 export function eventTone(e: Entry): 'booked' | 'to_book' | 'stay' | 'plain' {
   if (e.booking_status === 'to_book' && !e.parent_entry_id) return 'to_book';

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useProfile, useUpdateProfile } from '@/data/hooks';
 import { DEFAULT_BREAKFAST_TIME } from '@/data/models';
@@ -7,6 +7,7 @@ import { formatTime } from '@/domain/time';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
 import { ConnectedApps } from './ConnectedApps';
+import { Icon } from './Icon';
 import { Button, Dialog, IconButton, MenuChip, Notice } from './ui';
 
 /** Breakfast start choices, 05:00 to 10:00 in half hours. */
@@ -16,7 +17,8 @@ const BREAKFAST_TIMES = Array.from({ length: 11 }, (_, i) => `${String(5 + Math.
  * The account icon at the top right (owner change, Dec 10, 2026). Opens the preferences,
  * with Sign out quietly at the bottom.
  */
-export function AccountMenu() {
+/** `light`: the round icon at the right of the trip's white top banner (change P). */
+export function AccountMenu({ light }: { light?: boolean } = {}) {
   const { session, signOut } = useAuth();
   const profile = useProfile();
   const update = useUpdateProfile();
@@ -27,7 +29,19 @@ export function AccountMenu() {
 
   return (
     <>
-      <IconButton label="Account and preferences" icon="user" onDark onPress={() => setOpen(true)} />
+      {light ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Preferences and account"
+          {...({ title: 'Preferences and account' } as object)}
+          onPress={() => setOpen(true)}
+          style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.avatar, hovered && { backgroundColor: colors.sel }]}
+        >
+          <Icon name="user" size={16} color={colors.accent} />
+        </Pressable>
+      ) : (
+        <IconButton label="Account and preferences" icon="user" onDark onPress={() => setOpen(true)} />
+      )}
       <Dialog visible={open} title="Account and preferences" onClose={() => setOpen(false)} width={420}>
         <View style={styles.body}>
           {session?.user.email ? <Text style={styles.who}>Signed in as {session.user.email}</Text> : null}
@@ -104,6 +118,7 @@ function Pref({ label, hint, children }: { label: string; hint?: string; childre
 }
 
 const styles = StyleSheet.create({
+  avatar: { width: 30, height: 30, borderRadius: 15, borderWidth: 1, borderColor: colors.line, backgroundColor: colors.hover, alignItems: 'center', justifyContent: 'center' },
   body: { gap: space.md },
   who: { fontFamily: font.family, fontSize: 13, color: colors.mute },
   prefs: { gap: space.md },

@@ -10,7 +10,7 @@ import { formatTime, type TimeFormat } from '@/domain/time';
 import type { Move } from '@/features/calendar/moves';
 import { calColors, colors, font, space } from '@/theme/tokens';
 
-export type CalView = 'agenda' | 'day' | 'week' | 'month';
+export type CalView = 'week' | 'month';
 
 export type CalendarProps = {
   trip: Trip;
@@ -20,20 +20,16 @@ export type CalendarProps = {
   format: TimeFormat;
   today: string;
   filters: Filters;
-  onFilters: (f: Filters) => void;
   view: CalView;
-  onView: (v: CalView) => void;
   date: string;
-  onDate: (d: string) => void;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  /** Open a date hour by hour. */
+  /** Open a date in the Itinerary. */
   onOpenDay: (date: string) => void;
   onMove: (entry: Entry, move: Move) => void;
   onAddAt: (date: string, time: string) => void;
   scopePlace?: Place;
   scopeDay?: TripDay;
-  onClearScope: () => void;
 };
 
 export const minutesText = (m: number, format: TimeFormat) =>
@@ -179,7 +175,7 @@ export function Legend({ view }: { view: CalView }) {
     { label: 'To book', ...calColors.to_book, icon: 'alert', dashed: true },
     { label: 'Missing', ...calColors.missing, icon: 'alert' },
   ];
-  if (view === 'week' || view === 'day') {
+  if (view === 'week') {
     items.push({ label: 'Daytime', bg: calColors.sun, border: colors.line }, { label: 'Night', bg: calColors.moon, border: colors.line, icon: 'moon' });
   }
   return (
@@ -190,13 +186,11 @@ export function Legend({ view }: { view: CalView }) {
           <Text style={styles.legendText}>{i.label}</Text>
         </View>
       ))}
-      {view !== 'agenda' ? (
-        <View style={styles.legendItem}>
-          <View style={[styles.swatch, styles.selected]} />
-          <Text style={styles.legendText}>Open in details</Text>
-        </View>
-      ) : null}
-      {view === 'week' || view === 'month' ? <Text style={styles.legendText}>Grey date: today. Faded: outside the place or the trip.</Text> : null}
+      <View style={styles.legendItem}>
+        <View style={[styles.swatch, styles.selected]} />
+        <Text style={styles.legendText}>Open in details</Text>
+      </View>
+      <Text style={styles.legendText}>Grey date: today. Faded: outside the place or the trip.</Text>
     </View>
   );
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry, Place, TripDay } from '../src/data/models';
-import { agendaDates, allDayItems, calEvents, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap, snapDelta, stayTime } from '../src/domain/calendar';
-import { defaultFilters } from '../src/domain/filters';
+import { allDayItems, calEvents, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap, snapDelta, stayTime } from '../src/domain/calendar';
+import type { Filters } from '../src/domain/filters';
 import { canDrag, canResize, movePayloads } from '../src/features/calendar/moves';
 import { withNewTimes } from '../src/data/optimistic';
 
@@ -10,7 +10,7 @@ import { withNewTimes } from '../src/data/optimistic';
 const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03', '2030-05-04'].map((date, i) => ({ id: `d${i + 1}`, trip_id: 't1', date, place_id: 'p', night_covered: i < 3 }));
 const places: Place[] = [{ id: 'p', trip_id: 't1', place_key: 'lisbon', run_index: 1, name: 'Lisbon', country: 'Portugal', first_day: '2030-05-01', last_day: '2030-05-04', night_count: 3, sort_order: 1 }];
 const ctx = { days, tripStart: '2030-05-01', tripEnd: '2030-05-04', defaultZone: 'UTC' };
-const cal = defaultFilters('calendar');
+const cal: Filters = { stages: ['planned', 'done'], types: null, alert: 'all' };
 
 let n = 0;
 function entry(p: Partial<Entry>): Entry {
@@ -126,10 +126,6 @@ describe('grids', () => {
   it('snaps to 15 minutes', () => {
     expect([snap(607), snap(608), snap(-20), snap(1500)]).toEqual([600, 615, 0, 1440]);
   });
-  it('agenda lists trip days plus deadline dates', () => {
-    const booked = entry({ booking_status: 'booked', payments: [{ label: 'Deposit', amount: 1, currency: 'EUR', due_at: at('2030-03-01', '00:00'), due_time_zone: 'UTC', paid_at: null }] });
-    expect(agendaDates(days, [booked], cal, '2030-01-01', 'UTC')[0]).toBe('2030-03-01');
-  });
   it('booked and To book look different', () => {
     expect(eventTone(entry({ booking_status: 'booked' }))).toBe('booked');
     expect(eventTone(entry({ booking_status: 'to_book' }))).toBe('to_book');
@@ -166,8 +162,8 @@ describe('dragging', () => {
     const d = movePayloads(e, { kind: 'day', date: '2030-05-03' }, ctx);
     if ('error' in d) throw new Error(d.error);
     const shown = withNewTimes(e, d.apply);
-    expect(calEvents('2030-05-03', [shown], defaultFilters('calendar')).map((x) => x.entry.title)).toEqual(['Walk']);
-    expect(calEvents('2030-05-02', [shown], defaultFilters('calendar'))).toEqual([]);
+    expect(calEvents('2030-05-03', [shown], cal).map((x) => x.entry.title)).toEqual(['Walk']);
+    expect(calEvents('2030-05-02', [shown], cal)).toEqual([]);
     expect(shown.title).toBe('Walk');
   });
   it('never drags stays or multi-day entries, and refuses moves past midnight', () => {

@@ -1470,8 +1470,8 @@ const firstError = (errors: DraftErrors, prefix: string) => Object.entries(error
 const shortUrl = (u: string) => u.trim().replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
 
 const ROW = dense ? 30 : control;
-/** The star when on (amber, as in the mockup's star). */
-const STAR = '#d98a1c';
+/** The star when on (teal, as in the mockup; owner, Dec 13, 2026). */
+const STAR = colors.accent;
 
 const styles = StyleSheet.create({
   panel: { flex: 1, backgroundColor: colors.card },

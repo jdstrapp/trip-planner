@@ -48,7 +48,8 @@ function pinElement(p: MapPoint): HTMLElement {
   Object.assign(wrap.style, { position: 'relative', cursor: 'pointer', transform: 'translateY(50%)' });
   const dot = document.createElement('div');
   const hotel = p.kind === 'hotel';
-  const size = p.selected ? 30 : 24;
+  const small = p.kind === 'small';
+  const size = small ? (p.selected ? 16 : 12) : p.selected ? 30 : 24;
   Object.assign(dot.style, {
     width: `${size}px`,
     height: `${size}px`,
@@ -64,7 +65,8 @@ function pinElement(p: MapPoint): HTMLElement {
     opacity: p.approximate ? '0.85' : '1',
     boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 3px rgba(0,0,0,0.3)',
   });
-  dot.textContent = p.mark;
+  if (small) Object.assign(dot.style, { borderColor: p.approximate ? grey[500] : teal[600], boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 2px rgba(0,0,0,0.25)' });
+  if (!small) dot.textContent = p.mark;
   wrap.appendChild(dot);
   if (p.label) {
     const name = document.createElement('div');
@@ -148,7 +150,7 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
         position: { lat: p.lat, lng: p.lng },
         content: pinElement(p),
         title: p.title,
-        zIndex: p.selected ? 1000 : p.kind === 'hotel' ? 10 : 100,
+        zIndex: p.selected ? 1000 : p.kind === 'small' ? 5 : p.kind === 'hotel' ? 10 : 100,
         gmpClickable: true,
       });
       mk.addListener('gmp-click', () => select.current?.(p.id));

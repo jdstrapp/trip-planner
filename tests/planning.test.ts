@@ -193,24 +193,24 @@ describe('filters', () => {
     entry({ title: 'Check', stage: 'shortlisted', ai_fields: { title: '2030-01-01' }, type: 'Puppet shows' }),
   ];
   it('List hides archived by default; stages are independent checkboxes', () => {
-    const f = defaultFilters('list');
+    const f = defaultFilters('shared');
     expect(applyFilters(list, f).map((e) => e.title)).toEqual(['Idea', 'Booked', 'To book', 'Check']);
-    expect(isFiltered(f, 'list')).toBe(false);
+    expect(isFiltered(f, 'shared')).toBe(false);
     const g = toggleStage(f, 'archived');
     expect(applyFilters(list, g).map((e) => e.title)).toContain('Old');
-    expect(isFiltered(g, 'list')).toBe(true);
+    expect(isFiltered(g, 'shared')).toBe(true);
   });
   it('filters by type (owner types included) and by alert', () => {
     const all = typeOptions(list);
     expect(all.at(-1)).toBe('Puppet shows');
-    const onlyFood = toggleType({ ...defaultFilters('list'), types: ['Sites'] }, 'Restaurants', all);
+    const onlyFood = toggleType({ ...defaultFilters('shared'), types: ['Sites'] }, 'Restaurants', all);
     expect(applyFilters(list, { ...onlyFood, types: ['Restaurants'] }).map((e) => e.title)).toEqual(['Booked', 'To book']);
-    expect(applyFilters(list, { ...defaultFilters('list'), alert: 'to_book' }).map((e) => e.title)).toEqual(['To book']);
-    expect(applyFilters(list, { ...defaultFilters('list'), alert: 'to_check' }).map((e) => e.title)).toEqual(['Check']);
+    expect(applyFilters(list, { ...defaultFilters('shared'), alert: 'to_book' }).map((e) => e.title)).toEqual(['To book']);
+    expect(applyFilters(list, { ...defaultFilters('shared'), alert: 'to_check' }).map((e) => e.title)).toEqual(['Check']);
   });
   it('turning every type back on stores "all types" again', () => {
     const all = typeOptions(list);
-    const off = toggleType(defaultFilters('list'), 'Sites', all);
+    const off = toggleType(defaultFilters('shared'), 'Sites', all);
     expect(off.types).not.toBeNull();
     expect(toggleType(off, 'Sites', all).types).toBeNull();
   });

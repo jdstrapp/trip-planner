@@ -43,3 +43,23 @@ export function resetPanes(): Panes {
 export function clampPane(k: keyof typeof PANE_LIMITS, v: number): number {
   return clamp(v, k);
 }
+
+const MAP_KEY = 'tp.mapHidden';
+
+/** Whether the owner hid the map on top of the main area (remembered on this device). */
+export function readMapHidden(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(MAP_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeMapHidden(hidden: boolean): void {
+  try {
+    if (hidden) window.localStorage.setItem(MAP_KEY, '1');
+    else window.localStorage.removeItem(MAP_KEY);
+  } catch {
+    // Storage unavailable: the map shows next time.
+  }
+}

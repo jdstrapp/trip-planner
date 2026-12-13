@@ -4,10 +4,11 @@ export type MapPoint = {
   id: string;
   lat: number;
   lng: number;
-  /** Text inside the pin: "H" for a hotel, 1, 2, 3… for stops. */
+  /** Text inside the pin: "H" for a hotel, 1, 2, 3… for stops (none on a small pin). */
   mark: string;
   title: string;
-  kind: 'hotel' | 'stop' | 'airport';
+  /** `small`: an Idea or Shortlisted entry, a small unnumbered pin (change M). */
+  kind: 'hotel' | 'stop' | 'airport' | 'small';
   /** Name shown beside the pin (hotels and airports), so the map reads without hovering. */
   label?: string;
   approximate?: boolean;

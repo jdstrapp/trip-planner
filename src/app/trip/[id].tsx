@@ -1,16 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
-import { Button, MenuChip, Notice } from '@/components/ui';
+import { Button, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
 import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, type ZoneContext } from '@/domain/zones';
-import { localSpan, type QuickFix } from '@/domain/alerts';
+import { type QuickFix } from '@/domain/alerts';
 import { addDays, formatDate, todayIn } from '@/domain/dates';
-import { defaultFilters, type AlertFilter, type Filters } from '@/domain/filters';
+import { applyFilters, defaultFilters, entryStage, typeOptions, type Filters } from '@/domain/filters';
 import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime } from '@/domain/time';
@@ -21,23 +21,26 @@ import { AutoLookup } from '@/features/maps/AutoLookup';
 import { hotelRef, judge, keepPin, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
 import { hoursPlace, needsHours, withGoogleHours } from '@/features/entries/hoursFetch';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
+import { toggleStar } from '@/features/entries/panel';
 import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { EntryDetails } from '@/features/entries/EntryDetails';
 import { QuickAdd, type QuickAddScope } from '@/features/entries/QuickAdd';
-import { DayPage } from '@/features/plan/DayPage';
 import { fixDoneText, fixPayloads } from '@/features/plan/fixes';
-import { ListView } from '@/features/plan/ListView';
-import { Overview } from '@/features/plan/Overview';
-import { PlacePage, type PlaceTab } from '@/features/plan/PlacePage';
+import { GuideView } from '@/features/plan/GuideView';
+import { Itinerary } from '@/features/plan/Itinerary';
+import { scopePins, type MainView } from '@/features/plan/itineraryRules';
 import { SearchDialog } from '@/features/plan/SearchDialog';
-import { Toast, type PlanProps } from '@/features/plan/shared';
+import { LinkButton, Toast } from '@/features/plan/shared';
 import { CalendarView } from '@/features/calendar/CalendarView';
+import { mondayOf } from '@/domain/calendar';
 import { movePayloads, type Move } from '@/features/calendar/moves';
-import type { CalView } from '@/features/calendar/parts';
+import { MapHidden, ScopeMap } from '@/features/maps/ScopeMap';
+import { useDayRoute } from '@/features/maps/useDayRoute';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
+import { TopBanner } from '@/features/trip/TopBanner';
 import { TripEditor } from '@/features/trips/TripEditor';
 import { setLastTrip } from '@/lib/lastTrip';
-import { clampPane, PANE_LIMITS, readPanes, writePanes, type Panes } from '@/lib/panes';
+import { clampPane, PANE_LIMITS, readMapHidden, readPanes, writeMapHidden, writePanes, type Panes } from '@/lib/panes';
 import { colors, font, space } from '@/theme/tokens';
 
 const WIDE = 1180;
@@ -45,12 +48,17 @@ const MEDIUM = 760;
 /** The middle column never gets narrower than this when the side panes are open. */
 const MIN_MAIN = 420;
 
-type Tab = 'plan' | 'list' | 'calendar';
-const TABS: { value: Tab; label: string }[] = [
-  { value: 'plan', label: 'Plan' },
-  { value: 'list', label: 'List' },
-  { value: 'calendar', label: 'Calendar' },
+const VIEWS: { value: MainView; label: string }[] = [
+  { value: 'itinerary', label: 'Itinerary' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
 ];
+
+function shiftMonth(date: string, by: number): string {
+  const [y, m] = date.split('-').map(Number);
+  const t = y * 12 + (m - 1) + by;
+  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}-01`;
+}
 
 /** True while the owner is typing, so single-key shortcuts do not fire. */
 function typingInField(): boolean {
@@ -71,13 +79,15 @@ export default function TripScreen() {
   const saveGuide = useSavePlaceGuide(id);
 
   const [chosenScope, setScope] = useState<Scope>({ kind: 'trip' });
-  const [tab, setTab] = useState<Tab>('plan');
-  const [placeTab, setPlaceTab] = useState<PlaceTab>('plan');
-  const [listFilters, setListFilters] = useState<Filters>(() => defaultFilters('list'));
-  const [calFilters, setCalFilters] = useState<Filters>(() => defaultFilters('calendar'));
-  const [calView, setCalView] = useState<CalView>('week');
+  const [view, setView] = useState<MainView>('itinerary');
+  // One filter for every view and the map (change M).
+  const [filters, setFilters] = useState<Filters>(() => defaultFilters('shared'));
   const [calDate, setCalDate] = useState<string | null>(null);
+  const [guideOf, setGuideOf] = useState<string | null>(null);
+  const [mapHidden, setMapHidden] = useState(() => readMapHidden());
   const [addAt, setAddAt] = useState<{ date: string; time: string } | null>(null);
+  /** Where a new entry goes when added from a place's list or a missing night (else the scope). */
+  const [addFor, setAddFor] = useState<{ placeId: string | null; date?: string } | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [newEntry, setNewEntry] = useState<EntryDraft | null>(null);
@@ -143,6 +153,10 @@ export default function TripScreen() {
   // New timed entries use their place's zone: the guide's choice, else worked out from its country or town.
   const zoneCtx: ZoneContext = { days, places, guides: guides.data ?? [], homeZone: t?.home_time_zone || 'UTC' };
   const zone = autoZone(zoneCtx, scopeDay?.date, scopePlace?.id);
+  const shown = useMemo(() => applyFilters(all, filters), [all, filters]);
+  const mapGuide = guideFor(scopePlace?.place_key);
+  const dayRoute = useDayRoute(scopeDay ?? null, all, shown, mapGuide?.travel_mode ?? null, scope.kind === 'day' && !mapHidden, selected);
+  const mapPins = useMemo(() => scopePins(scope, all, days, filters), [scope, all, days, filters]);
 
   const closeDetails = useCallback(() => {
     setSelected(null);
@@ -168,6 +182,7 @@ export default function TripScreen() {
         if (next) {
           ev.preventDefault();
           setScope({ kind: 'day', id: next.id });
+          setCalDate(next.date);
         }
       }
     };
@@ -214,26 +229,20 @@ export default function TripScreen() {
     setSelected(eid);
   };
 
-  // Scope drives the calendar: a day opens its Day view; a place focuses Week/Month on its dates.
+  // The Days panel sets the scope of every view and the map; Week and Month move to its dates.
   const changeScope = (s: Scope) => {
     setScope(s);
-    if (s.kind !== 'place') setPlaceTab('plan');
+    setGuideOf(null);
     if (s.kind === 'day') {
       const d = days.find((x) => x.id === s.id);
-      if (d) {
-        setCalView('day');
-        setCalDate(d.date);
-      }
+      if (d) setCalDate(d.date);
     } else if (s.kind === 'place') {
       const pl = places.find((x) => x.id === s.id);
       if (pl) setCalDate(pl.first_day);
-      if (calView === 'day') setCalView('week');
-    }
+    } else setCalDate(null);
   };
 
-  // In the Day view with a day selected, the calendar follows the selected day (and the arrow keys).
-  const effectiveCalDate =
-    calView === 'day' && scopeDay ? scopeDay.date : calDate ?? (days.length ? (today >= days[0].date && today <= days[days.length - 1].date ? today : days[0].date) : today);
+  const effectiveCalDate = calDate ?? (days.length ? (today >= days[0].date && today <= days[days.length - 1].date ? today : days[0].date) : today);
 
   async function saveWithUndo(r: { apply: EntryPayload; undo: EntryPayload } | { error: string }, done: string) {
     if ('error' in r) {
@@ -379,35 +388,50 @@ export default function TripScreen() {
     void saveWithUndo(movePayloads(e, m, ctx), text);
   }
 
+  /** A date clicked in Week or Month: that day in the Itinerary. */
   function openCalDay(date: string) {
     const d = days.find((x) => x.date === date);
-    if (d) changeScope({ kind: 'day', id: d.id });
-    else {
-      setCalView('day');
-      setCalDate(date);
+    if (!d) return;
+    changeScope({ kind: 'day', id: d.id });
+    setView('itinerary');
+  }
+
+  /** The star in Not scheduled (change B): Idea ↔ Shortlisted, or Planned with a date. */
+  function starEntry(e: Entry) {
+    const before = entryToDraft(e, ctx);
+    const after = toggleStar(before);
+    const apply = draftToPayload(after, ctx, before);
+    const undo = draftToPayload(before, ctx, before);
+    if (!apply.ok || !undo.ok) {
+      setToast({ message: `Open ${e.title} and fix its details first; then it can be starred.` });
+      return;
     }
+    void saveWithUndo({ apply: apply.payload, undo: undo.payload }, after.stage === 'idea' ? `${e.title}: star removed` : `${e.title} starred`);
   }
 
   function startAdd(s: AddStart) {
     setAdding(null);
     setSelected(null);
+    const forDate = addFor?.date ?? addAt?.date ?? (addFor ? '' : scopeDay?.date ?? '');
     const init: Partial<EntryDraft> = {
       title: s.title,
       type: s.type,
-      stage: scope.kind === 'day' || addAt ? 'planned' : 'idea',
-      place_id: scopePlace?.id ?? null,
-      date: addAt?.date ?? scopeDay?.date ?? '',
+      stage: forDate ? 'planned' : 'idea',
+      place_id: addFor ? addFor.placeId : scopePlace?.id ?? null,
+      date: forDate,
       start_time: addAt?.time ?? '',
     };
     setAddAt(null);
+    setAddFor(null);
+    const addPlace = init.place_id ? places.find((x) => x.id === init.place_id) : undefined;
     if (s.via === 'link') {
       Object.assign(init, { website: s.url, source_url: s.url, source: 'Pasted link', ai_fields: markAiFilled({}, ['title']) });
     }
     const draft = newDraft(t!.id, autoZone(zoneCtx, init.date || null, init.place_id ?? null), init);
     // Stays and rides always need a date: start at the chosen day, else the place's first day, else the trip's first day (never today).
-    const firstDay = scopeDay?.date ?? scopePlace?.first_day ?? days[0]?.date ?? t!.exact_start_date ?? '';
+    const firstDay = forDate || (scopeDay?.date ?? addPlace?.first_day ?? days[0]?.date ?? t!.exact_start_date ?? '');
     if (draft.stay) draft.stay.check_in_day = firstDay;
-    if (draft.stay && scopePlace) draft.stay.place_name = scopePlace.name;
+    if (draft.stay && addPlace) draft.stay.place_name = addPlace.name;
     if (draft.transport) draft.transport.dep_date = firstDay;
     setNewEntry(draft);
   }
@@ -428,24 +452,27 @@ export default function TripScreen() {
   }
 
   function openResult(r: SearchResult) {
-    if (r.kind === 'place') {
-      changeScope({ kind: 'place', id: r.id });
-      if (tab === 'calendar') setTab('plan');
-    } else if (r.kind === 'day') {
-      changeScope({ kind: 'day', id: r.id });
-      if (tab === 'calendar') setTab('plan');
-    } else {
-      const e = all.find((x) => x.id === r.id);
-      if (e?.day_id && days.some((d) => d.id === e.day_id)) changeScope({ kind: 'day', id: e.day_id });
-      else if (e?.place_id && places.some((p) => p.id === e.place_id)) changeScope({ kind: 'place', id: e.place_id });
-      else changeScope({ kind: 'trip' });
-      if (e && !e.archived_at && e.stage !== 'planned' && e.stage !== 'done' && tab === 'plan' && !e.place_id) setTab('list');
-      if (e?.archived_at) {
-        setTab('list');
-        setListFilters((f) => (f.stages.includes('archived') ? f : { ...f, stages: [...f.stages, 'archived'] }));
-      }
-      select(r.id);
+    if (r.kind === 'place' || r.kind === 'day') {
+      changeScope({ kind: r.kind, id: r.id });
+      setView('itinerary');
+      return;
     }
+    const e = all.find((x) => x.id === r.id);
+    if (e?.day_id && days.some((d) => d.id === e.day_id)) changeScope({ kind: 'day', id: e.day_id });
+    else if (e?.place_id && places.some((p) => p.id === e.place_id)) changeScope({ kind: 'place', id: e.place_id });
+    else changeScope({ kind: 'trip' });
+    setView('itinerary');
+    // Make sure the shared filter shows it (an archived entry adds Archived, and so on).
+    if (e) {
+      setFilters((f) => {
+        const stage = entryStage(e);
+        const next = { ...f, stages: f.stages.includes(stage) ? f.stages : [...f.stages, stage] };
+        if (next.types && !next.types.includes(e.type)) next.types = null;
+        if (!applyFilters([e], next).length) next.alert = 'all';
+        return next;
+      });
+    }
+    select(r.id);
   }
 
   const quickScope: QuickAddScope =
@@ -465,23 +492,6 @@ export default function TripScreen() {
     />
   );
 
-  const planProps: PlanProps = {
-    trip: t,
-    places,
-    days,
-    entries: all,
-    format,
-    today,
-    selectedId: selected,
-    onSelect: select,
-    onScope: changeScope,
-    closed,
-    onToggle: (key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow })),
-    onFix: applyFix,
-    onAdd: () => setAdding({}),
-    onFindPins: (pid) => void findPins(pid),
-    findingPins,
-  };
 
   const wide = width >= WIDE;
   const medium = width >= MEDIUM;
@@ -493,8 +503,61 @@ export default function TripScreen() {
     ? Math.max(PANE_LIMITS.details.min, Math.min(panes.details, room - sideW - MIN_MAIN))
     : Math.min(panes.details, room);
 
+  const guidePlace = guideOf ? places.find((x) => x.id === guideOf) : undefined;
   let body: React.ReactNode;
-  if (tab === 'calendar') {
+  if (guidePlace) {
+    // The Guide shows here for now; it becomes a pop-out window with the windows step (H, L).
+    body = (
+      <View style={{ gap: space.md }}>
+        <View style={styles.guideHead}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Guide to {guidePlace.name}
+          </Text>
+          <LinkButton label="Back to the itinerary" onPress={() => setGuideOf(null)} />
+        </View>
+        <GuideView trip={t} place={guidePlace} places={places} guide={guideFor(guidePlace.place_key)} pending={guides.isPending} />
+      </View>
+    );
+  } else if (view === 'itinerary') {
+    body = (
+      <>
+        <Itinerary
+          trip={t}
+          places={places}
+          days={days}
+          entries={all}
+          guides={guides.data ?? []}
+          scope={scope}
+          filters={filters}
+          onFilters={setFilters}
+          format={format}
+          today={today}
+          selectedId={selected}
+          onSelect={select}
+          onScope={changeScope}
+          closed={closed}
+          onToggle={(key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow }))}
+          onFix={applyFix}
+          onAdd={(placeId, start) => {
+            setAddFor({ placeId, date: start?.date });
+            setAdding(start ? { tab: 'manual', type: start.type } : {});
+          }}
+          onGuide={setGuideOf}
+          onLegMode={setLegMode}
+          onPlaceMode={setPlaceMode}
+          onStar={starEntry}
+          quickAdd={quickAdd}
+        />
+        {!all.length ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyText}>
+              No entries yet. Start with where you will stay: choose Add, pick Stay, and enter the town and dates. Places and days build themselves from your stays.
+            </Text>
+          </View>
+        ) : null}
+      </>
+    );
+  } else {
     body = (
       <CalendarView
         trip={t}
@@ -503,43 +566,11 @@ export default function TripScreen() {
         entries={all}
         format={format}
         today={today}
-        filters={calFilters}
-        onFilters={setCalFilters}
-        view={calView}
-        onView={(v) => {
-          // Day view opens on the day in focus (the selected entry's day, or the date being viewed).
-          if (v === 'day') {
-            const focus = calDate ?? effectiveCalDate;
-            const td = days.find((x) => x.date === focus);
-            if (td) {
-              changeScope({ kind: 'day', id: td.id });
-              return;
-            }
-            if (scope.kind === 'day') changeScope({ kind: 'trip' });
-            setCalDate(focus);
-          }
-          setCalView(v);
-        }}
+        filters={filters}
+        view={view}
         date={effectiveCalDate}
-        onDate={(d) => {
-          if (calView === 'day' && scope.kind === 'day') {
-            const td = days.find((x) => x.date === d);
-            if (td) {
-              changeScope({ kind: 'day', id: td.id });
-              return;
-            }
-            changeScope({ kind: 'trip' });
-          }
-          setCalDate(d);
-        }}
         selectedId={selected}
-        onSelect={(entryId) => {
-          // The selected entry's day becomes the day in focus, so switching to Day view opens on it.
-          const e = all.find((x) => x.id === entryId);
-          const focus = e ? (localSpan(e)?.startDate ?? e.stay?.check_in_day ?? null) : null;
-          if (focus && calView !== 'day') setCalDate(focus);
-          select(entryId);
-        }}
+        onSelect={select}
         onOpenDay={openCalDay}
         onMove={moveEntry}
         onAddAt={(date, time) => {
@@ -548,118 +579,112 @@ export default function TripScreen() {
         }}
         scopePlace={scope.kind === 'place' ? scopePlace : undefined}
         scopeDay={scopeDay}
-        onClearScope={() => changeScope({ kind: 'trip' })}
         onEditTrip={() => setEditingTrip(true)}
       />
     );
-  } else if (tab === 'list') {
-    body = <ListView {...planProps} place={scope.kind === 'place' ? scopePlace : undefined} day={scopeDay} filters={listFilters} onFilters={setListFilters} quickAdd={quickAdd} />;
-  } else if (scopeDay) {
-    const dayPlace = places.find((x) => x.id === scopeDay.place_id);
-    body = (
-      <DayPage
-        {...planProps}
-        day={scopeDay}
-        quickAdd={quickAdd}
-        guide={guideFor(dayPlace?.place_key)}
-        onLegMode={setLegMode}
-        onPlaceMode={dayPlace ? (mode) => setPlaceMode(dayPlace.place_key, mode) : null}
-      />
-    );
-  } else if (scope.kind === 'place' && scopePlace) {
-    body = (
-      <PlacePage
-        {...planProps}
-        place={scopePlace}
-        tab={placeTab}
-        onTab={setPlaceTab}
-        guide={guideFor(scopePlace.place_key)}
-        guidePending={guides.isPending}
-        quickAdd={quickAdd}
-      />
-    );
-  } else {
-    body = (
+  }
+
+  // « ‹ › »: days in a day, places in a place, weeks or months in Week and Month.
+  const scopeIdx = scope.kind === 'day' ? days.findIndex((d) => d.id === scope.id) : scope.kind === 'place' ? places.findIndex((x) => x.id === scope.id) : -1;
+  const stepScope = (to: number) => {
+    if (scope.kind === 'day' && days[to]) changeScope({ kind: 'day', id: days[to].id });
+    if (scope.kind === 'place' && places[to]) changeScope({ kind: 'place', id: places[to].id });
+  };
+  let nav: React.ReactNode = null;
+  if (view !== 'itinerary' && days.length) {
+    const unit = view === 'week' ? 'week' : 'month';
+    const step = (dir: -1 | 1) => setCalDate(view === 'week' ? addDays(effectiveCalDate, 7 * dir) : shiftMonth(effectiveCalDate, dir));
+    nav = (
       <>
-        <Overview
-          {...planProps}
-          onEditTrip={() => setEditingTrip(true)}
-          onList={(alert: AlertFilter) => {
-            changeScope({ kind: 'trip' });
-            setListFilters({ ...defaultFilters('list'), alert });
-            setTab('list');
-          }}
-        />
-        {!all.length ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>
-              No entries yet. Start with where you will stay: choose + Add, pick Stay, and enter the town and dates. Places and days build themselves from your stays.
-            </Text>
-          </View>
-        ) : null}
-        <View style={styles.addBox}>{quickAdd}</View>
+        <IconButton label="First day of the trip" icon="first" onPress={() => setCalDate(days[0].date)} />
+        <IconButton label={`Previous ${unit}`} icon="chevronLeft" onPress={() => step(-1)} />
+        <IconButton label={`Next ${unit}`} icon="chevronRight" onPress={() => step(1)} />
+        <IconButton label="Last day of the trip" icon="last" onPress={() => setCalDate(days[days.length - 1].date)} />
+      </>
+    );
+  } else if (view === 'itinerary' && !guidePlace && scopeIdx >= 0) {
+    const list = scope.kind === 'day' ? days : places;
+    const unit = scope.kind === 'day' ? 'day' : 'place';
+    nav = (
+      <>
+        <IconButton label={`First ${unit}`} icon="first" disabled={scopeIdx === 0} onPress={() => stepScope(0)} />
+        <IconButton label={`Previous ${unit}`} icon="chevronLeft" disabled={scopeIdx === 0} onPress={() => stepScope(scopeIdx - 1)} />
+        <IconButton label={`Next ${unit}`} icon="chevronRight" disabled={scopeIdx === list.length - 1} onPress={() => stepScope(scopeIdx + 1)} />
+        <IconButton label={`Last ${unit}`} icon="last" disabled={scopeIdx === list.length - 1} onPress={() => stepScope(list.length - 1)} />
       </>
     );
   }
+  const calTitle =
+    view === 'week'
+      ? `Week of ${formatDate(mondayOf(effectiveCalDate))}`
+      : view === 'month'
+        ? new Date(`${effectiveCalDate.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+        : null;
 
-  const toolbar = (
-    <View style={styles.toolbar}>
-      <View accessibilityRole="tablist" style={styles.tabs}>
-        {TABS.map((x) => (
-          <Pressable
-            key={x.value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === x.value }}
-            onPress={() => setTab(x.value)}
-            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.tab, tab === x.value && styles.tabOn, hovered && tab !== x.value && { backgroundColor: colors.hover }]}
-          >
-            <Text style={[styles.tabText, tab === x.value && styles.tabTextOn]}>{x.label}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <View style={styles.toolRight}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Search"
-          accessibilityHint="Searches entries, places and days. Shortcut: Control or Command K"
-          onPress={() => setSearching(true)}
-          style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.search, hovered && { backgroundColor: colors.hover }]}
-        >
-          <Text style={styles.searchText}>Search</Text>
-          {medium && Platform.OS === 'web' ? <Text style={styles.kbd}>Ctrl K</Text> : null}
-        </Pressable>
-        <Button label="+ Add" compact onPress={() => setAdding({})} />
-      </View>
+  const viewBar = (
+    <View style={styles.viewBar}>
+      <Segmented
+        label="View"
+        value={view}
+        options={VIEWS}
+        onChange={(v) => {
+          setGuideOf(null);
+          setView(v);
+        }}
+      />
+      {calTitle ? <Text style={styles.calTitle}>{calTitle}</Text> : null}
+      {!medium ? (
+        <MenuChip
+          label="Show"
+          value={scope.kind === 'trip' ? 'trip' : `${scope.kind}:${scope.id}`}
+          options={[
+            { value: 'trip', label: 'Whole trip' },
+            ...places.map((p) => ({ value: `place:${p.id}`, label: p.name })),
+            ...days.map((d) => ({ value: `day:${d.id}`, label: formatDate(d.date, { weekday: true }) })),
+          ]}
+          onChange={(v) => {
+            if (v === 'trip') changeScope({ kind: 'trip' });
+            else {
+              const [kind, sid] = v.split(':');
+              changeScope({ kind: kind as 'place' | 'day', id: sid });
+            }
+          }}
+        />
+      ) : null}
+      <View style={{ flex: 1 }} />
+      <View style={styles.nav}>{nav}</View>
     </View>
   );
 
+  const scopePlaceId = scope.kind === 'trip' ? null : scopePlace?.id ?? null;
+  const needPins = all.filter((e) => needsPin(e) && (!scopePlaceId || e.place_id === scopePlaceId)).length;
+  const hideMap = (hidden: boolean) => {
+    setMapHidden(hidden);
+    writeMapHidden(hidden);
+  };
   const main = (
     <View style={{ flex: 1 }}>
-      {toolbar}
-      <ScrollView contentContainerStyle={styles.content}>
-        {!medium ? (
-          <View style={styles.compactNav}>
-            <Button label="← Trips" variant="link" compact onPress={() => router.replace('/trips')} />
-            <MenuChip
-              label="Show"
-              value={scope.kind === 'trip' ? 'trip' : `${scope.kind}:${scope.id}`}
-              options={[
-                { value: 'trip', label: 'Whole trip' },
-                ...places.map((p) => ({ value: `place:${p.id}`, label: p.name })),
-                ...days.map((d) => ({ value: `day:${d.id}`, label: formatDate(d.date, { weekday: true }) })),
-              ]}
-              onChange={(v) => {
-                if (v === 'trip') changeScope({ kind: 'trip' });
-                else {
-                  const [kind, sid] = v.split(':');
-                  changeScope({ kind: kind as 'place' | 'day', id: sid });
-                }
-              }}
-            />
-          </View>
-        ) : null}
-        {body}
-      </ScrollView>
+      {mapHidden ? (
+        <MapHidden onShow={() => hideMap(false)} />
+      ) : (
+        <ScopeMap
+          scope={scope}
+          places={places}
+          days={days}
+          entries={all}
+          pins={mapPins.pins}
+          hidden={mapPins.hidden}
+          route={scope.kind === 'day' ? dayRoute : null}
+          selectedId={selected}
+          onSelect={select}
+          onHide={() => hideMap(true)}
+          needPins={needPins}
+          onFindPins={() => void findPins(scopePlaceId ?? undefined)}
+          findingPins={findingPins}
+        />
+      )}
+      {viewBar}
+      <ScrollView contentContainerStyle={styles.content}>{body}</ScrollView>
     </View>
   );
 
@@ -684,18 +709,22 @@ export default function TripScreen() {
 
   return (
     <View style={[styles.shell, pinned]}>
-      <AppBar
-        left={
-          <Pressable accessibilityRole="link" onPress={() => router.replace('/trips')}>
-            <Text style={styles.brand}>Trip Planner</Text>
-          </Pressable>
-        }
+      <TopBanner
+        name={t.name}
+        onBack={() => router.replace('/trips')}
+        onEditTrip={() => setEditingTrip(true)}
+        filters={filters}
+        onFilters={setFilters}
+        types={typeOptions(all)}
+        onSearch={() => setSearching(true)}
+        onAdd={() => setAdding({})}
+        compact={!wide}
       />
       <View ref={columnsRef} style={styles.columns} onLayout={(e) => setColsWidth(Math.round(e.nativeEvent.layout.width))}>
         {medium ? (
           <>
             <View style={{ width: sideW, flexShrink: 0 }}>
-              <Sidebar trip={t} places={places} days={days} scope={scope} onScope={changeScope} onBack={() => router.replace('/trips')} />
+              <Sidebar places={places} days={days} scope={scope} onScope={changeScope} />
             </View>
             {wide ? <Splitter label="Resize sidebar" value={panes.side} dir={1} onChange={setPane('side')} /> : null}
           </>
@@ -714,7 +743,15 @@ export default function TripScreen() {
       <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
       <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
       <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
-      <AddDialog visible={adding !== null} onClose={() => setAdding(null)} onStart={startAdd} initial={adding ?? undefined} />
+      <AddDialog
+        visible={adding !== null}
+        onClose={() => {
+          setAdding(null);
+          setAddFor(null);
+        }}
+        onStart={startAdd}
+        initial={adding ?? undefined}
+      />
       <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
     </View>
   );
@@ -727,25 +764,16 @@ const pinned = (Platform.OS === 'web' ? { position: 'fixed', top: 0, left: 0, ri
 const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.bg, overflow: 'hidden' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  brand: { fontFamily: font.family, fontSize: 17, fontWeight: '700', color: colors.sideInk },
   columns: { flex: 1, flexDirection: 'row', overflow: 'hidden' },
   mainCol: { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, overflow: 'hidden' },
   overlay: { position: 'absolute', top: 0, bottom: 0, right: 0, backgroundColor: colors.card, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 20 },
   overlayFull: { left: 0 },
-  toolbar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: space.xs, borderBottomWidth: 1, borderBottomColor: colors.line, flexWrap: 'wrap' },
-  tabs: { flexDirection: 'row', gap: 2 },
-  tab: { minHeight: 40, paddingHorizontal: space.md, justifyContent: 'center', borderRadius: 6 },
-  tabOn: { backgroundColor: colors.sel },
-  tabText: { fontFamily: font.family, fontSize: 15, fontWeight: '600', color: colors.mute },
-  tabTextOn: { color: colors.ink },
-  toolRight: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 36, paddingHorizontal: space.md, borderRadius: 8, borderWidth: 1, borderColor: colors.line, minWidth: 44 },
-  searchText: { fontFamily: font.family, fontSize: 14, color: colors.mute },
-  kbd: { fontFamily: font.mono, fontSize: 11, color: colors.mute, borderWidth: 1, borderColor: colors.line, borderRadius: 4, paddingHorizontal: 4 },
+  viewBar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.line },
+  calTitle: { fontFamily: font.family, fontSize: 15, fontWeight: '700', color: colors.ink },
+  nav: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  guideHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' },
   content: { padding: space.xl, gap: space.lg, maxWidth: 1040, width: '100%', alignSelf: 'center', paddingBottom: 96 },
   title: { fontFamily: font.family, fontSize: 26, fontWeight: '700', color: colors.ink },
   empty: { padding: space.xl, borderRadius: 10, borderWidth: 1, borderColor: colors.line, borderStyle: 'dashed' },
   emptyText: { fontFamily: font.family, fontSize: 15, color: colors.ink, lineHeight: 21 },
-  addBox: { borderTopWidth: 1, borderTopColor: colors.line, paddingTop: space.md },
-  compactNav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
 });

@@ -1,5 +1,5 @@
-// Stage, Type and Alerts filters shared by List (and Calendar in Phase 4).
-// 02-information-architecture §6 and 05-feature-specification §7.
+// Status, Type and Alerts: one shared filter for every view and window, the map included
+// (change M, Dec 12, 2026). 02-information-architecture §6 and 05-feature-specification §7.
 import type { Entry } from '@/data/models';
 import { hasDeadlines } from './alerts';
 import { STANDARD_TYPES, type DisplayStage } from './entryTypes';
@@ -23,9 +23,9 @@ export type Filters = {
   alert: AlertFilter;
 };
 
+/** Default: every stage except Archived (change M). */
 export const DEFAULT_FILTERS = {
-  list: { stages: ['idea', 'shortlisted', 'planned', 'done'], types: null, alert: 'all' },
-  calendar: { stages: ['planned', 'done'], types: null, alert: 'all' },
+  shared: { stages: ['idea', 'shortlisted', 'planned', 'done'], types: null, alert: 'all' },
 } as const satisfies Record<string, Filters>;
 
 export type FilterView = keyof typeof DEFAULT_FILTERS;
