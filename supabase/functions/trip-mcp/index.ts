@@ -15,11 +15,16 @@ import { pipeline } from 'npm:@supabase/middleware@^1.0.0';
 import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@^1.10.0';
 import { z } from 'npm:zod@^4.3.6';
 
+import { lookUp, type LookupOutcome, type LookupResult } from '../../../src/domain/addressCheck.ts';
+import { fromGoogle, hasHours, type Period } from '../../../src/domain/hours.ts';
 import {
+  applyLookup,
   archivedText,
   buildEntryPayload,
   buildTripPayload,
   buildTripUpdate,
+  lookupNote,
+  needsLookup,
   normalizeName,
   summarizeEntry,
   summarizeTrip,
@@ -177,6 +182,49 @@ async function loadTrip(db: Db, tripId: string): Promise<TripContext> {
   if (p.error) dbError(p.error, 'Loading places');
   if (d.error) dbError(d.error, 'Loading days');
   return { trip: t.data as TripRow, places: (p.data ?? []) as PlaceRow[], days: (d.data ?? []) as DayRow[] };
+}
+
+/**
+ * Google lookup of a saved address, through the app's maps function with the owner's session
+ * (the Google key stays in that function): place ID, pin, Check flag and opening hours, by the
+ * app's own rules (change G and N). Any failure leaves the payload as it was.
+ */
+async function googleLookup(db: Db, p: Record<string, unknown>, tripId: string): Promise<{ payload: Record<string, unknown>; outcome: LookupOutcome | null }> {
+  try {
+    const { data: hotels } = await db
+      .from('entries')
+      .select('id,place_id,latitude,longitude')
+      .eq('trip_id', tripId)
+      .eq('type', 'Stay')
+      .is('archived_at', null)
+      .not('latitude', 'is', null);
+    const others = ((hotels ?? []) as { id: string; place_id: string | null; latitude: number; longitude: number }[]).filter((h) => h.id !== p.id);
+    const h = others.find((x) => p.place_id && x.place_id === p.place_id) ?? others[0];
+    const near = h ? { lat: h.latitude, lng: h.longitude } : null;
+    const maps = async <T,>(body: Record<string, unknown>): Promise<T> => {
+      const { data, error } = await db.functions.invoke('maps', { body });
+      if (error || !data || data.error) throw new Error('maps');
+      return data as T;
+    };
+    const { outcome } = await lookUp(
+      String(p.address).trim(),
+      near,
+      async (q) => (await maps<{ places: LookupResult[] }>({ action: 'find', query: q, near })).places,
+      async (q) => (await maps<{ pin: LookupResult | null }>({ action: 'geocode', address: q, near })).pin,
+    );
+    let hours: Period[] | null | undefined;
+    const placeId = outcome.lookup.flag ? null : outcome.lookup.place_id;
+    if (placeId && hasHours(String(p.type ?? ''))) {
+      try {
+        hours = fromGoogle((await maps<{ hours: unknown }>({ action: 'hours', placeId })).hours);
+      } catch {
+        hours = undefined;
+      }
+    }
+    return { payload: applyLookup(p, outcome, hours), outcome };
+  } catch {
+    return { payload: p, outcome: null };
+  }
 }
 
 async function loadEntry(db: Db, entryId: string): Promise<EntryRow> {
@@ -352,11 +400,13 @@ function buildServer(db: Db) {
         const ctx = await loadTrip(db, args.trip_id);
         const built = buildEntryPayload(args, ctx);
         if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
-        const { data: id, error } = await db.rpc('save_entry', { p: built.payload });
+        // The address is looked up with Google before saving (owner, Dec 13, 2026).
+        const looked = needsLookup(built.payload) ? await googleLookup(db, built.payload, args.trip_id) : { payload: built.payload, outcome: null };
+        const { data: id, error } = await db.rpc('save_entry', { p: looked.payload });
         if (error) dbError(error, 'Saving the entry');
         const e = await loadEntry(db, id as string);
         const fresh = await loadTrip(db, args.trip_id);
-        return text({ saved: summarizeEntry(e, fresh, APP_URL), note: 'Added and marked To check for the owner.' });
+        return text({ saved: summarizeEntry(e, fresh, APP_URL), note: 'Added and marked To check for the owner.', address: lookupNote(looked.outcome) });
       }),
   );
 
@@ -383,11 +433,12 @@ function buildServer(db: Db) {
         const built = buildEntryPayload(fields, ctx, existing);
         if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
         if (!built.marked.length) return failure('Nothing to change: give at least one field.');
-        const { error } = await db.rpc('save_entry', { p: built.payload });
+        const looked = needsLookup(built.payload, existing) ? await googleLookup(db, built.payload, existing.trip_id) : { payload: built.payload, outcome: null };
+        const { error } = await db.rpc('save_entry', { p: looked.payload });
         if (error) dbError(error, 'Saving the entry');
         const e = await loadEntry(db, args.entry_id);
         const fresh = await loadTrip(db, existing.trip_id);
-        return text({ saved: summarizeEntry(e, fresh, APP_URL), changed: built.marked, note: 'Changed fields are marked To check for the owner.' });
+        return text({ saved: summarizeEntry(e, fresh, APP_URL), changed: built.marked, note: 'Changed fields are marked To check for the owner.', address: lookupNote(looked.outcome) });
       }),
   );
 

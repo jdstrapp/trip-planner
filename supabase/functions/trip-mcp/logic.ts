@@ -6,7 +6,8 @@
 import { addDays, daysBetween, isIsoDate } from '../../../src/domain/dates.ts';
 import { defaultBookingStatus, guessMode, MEETING_AI_PATH, MEETING_KEY, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
-import { HOURS_AI_PATH, HOURS_KEY, parseHours, toText, type OpeningHours } from '../../../src/domain/hours.ts';
+import { hasHours, HOURS_AI_PATH, HOURS_KEY, mergeGoogle, parseHours, toText, type OpeningHours, type Period } from '../../../src/domain/hours.ts';
+import { FLAG_TEXT, normalize, type LookupOutcome } from '../../../src/domain/addressCheck.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Row shapes (subset of the database columns this module reads)
@@ -78,8 +79,8 @@ export type EntryRow = {
   start_time_zone: string | null;
   end_time_zone: string | null;
   address: string | null;
-  /** Google's lookup of the original address (change G); set by the app, never by the connector. */
-  address_lookup?: { google: string | null; flag: string | null; at: string } | null;
+  /** Google's lookup of the original address (change G), by the app or right after a save here. */
+  address_lookup?: { google: string | null; flag: string | null; at: string; place_id?: string | null } | null;
   local_address: string | null;
   local_name: string | null;
   phone: string | null;
@@ -741,6 +742,44 @@ export function buildTripUpdate(current: TripRow, input: UpdateTripInput): Build
   const shrinks =
     !!current.exact_start_date && !!current.exact_end_date && (!p.exact_start_date || p.exact_start_date > current.exact_start_date || !p.exact_end_date || p.exact_end_date < current.exact_end_date);
   return { ...built, shrinks };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Google lookup right after Claude saves an address (owner, Dec 13, 2026): the same lookup the
+// app runs (change G), through the app's maps function, so Claude can report what Google found.
+// ---------------------------------------------------------------------------------------------
+
+/** Whether a saved payload's address needs a Google lookup: new, changed, or never looked up. */
+export function needsLookup(p: Record<string, unknown>, existing?: EntryRow): boolean {
+  const address = typeof p.address === 'string' ? p.address.trim() : '';
+  if (!address || p.type === 'Getting around' || p.breakfast_of) return false;
+  if (!existing) return true;
+  return normalize(existing.address ?? '') !== normalize(address) || !existing.address_lookup;
+}
+
+/**
+ * The payload with the lookup's place ID, pin and Check flag, and Google's opening hours when
+ * the place is trusted (no flag) and its type keeps hours. A failed lookup changes nothing, so
+ * the app tries again when the trip is next open.
+ */
+export function applyLookup(p: Record<string, unknown>, outcome: LookupOutcome, hours: Period[] | null | undefined, now = new Date()): Record<string, unknown> {
+  if (outcome.lookup.flag === 'failed') return p;
+  const out: Record<string, unknown> = { ...p, address_lookup: outcome.lookup, latitude: outcome.latitude, longitude: outcome.longitude, pin_status: outcome.pin_status };
+  if (hours !== undefined && !outcome.lookup.flag && hasHours(String(p.type ?? ''))) {
+    const meta = { ...((p.custom_metadata as Record<string, unknown>) ?? {}) };
+    meta[HOURS_KEY] = mergeGoogle((meta[HOURS_KEY] as OpeningHours | undefined) ?? null, hours, now);
+    out.custom_metadata = meta;
+  }
+  return out;
+}
+
+/** One line for Claude to pass on: what Google found, or why the owner should check it. */
+export function lookupNote(outcome: LookupOutcome | null): string | undefined {
+  if (!outcome) return undefined;
+  const f = outcome.lookup.flag;
+  if (f === 'failed') return 'The Google lookup did not run; the app will look the address up when the trip is next open.';
+  if (!f) return `Google found it: ${outcome.lookup.google} (pinned on the map, with its Google place ID).`;
+  return `Address to check in the app: ${FLAG_TEXT[f as keyof typeof FLAG_TEXT]}${outcome.lookup.google ? ` (Google: ${outcome.lookup.google})` : ''}. Tell the owner.`;
 }
 
 // ---------------------------------------------------------------------------------------------

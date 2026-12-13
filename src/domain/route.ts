@@ -178,24 +178,5 @@ export function legText(minutes: number, mode: LegMode): string {
   return `${time} ${how}`;
 }
 
-/** Metres between two points (good enough for "is it the same spot?"). */
-export function metresBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const R = 6371000;
-  const rad = Math.PI / 180;
-  const dLat = (b.lat - a.lat) * rad;
-  const dLng = (b.lng - a.lng) * rad;
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
-
-/** Places this close together count as one answer (a hotel and its street address, say). */
-export const SAME_SPOT_M = 150;
-
-/**
- * The one place a typed address means: the only answer, or the first when every answer is at the
- * same spot. Null when there is no answer or several different places (then the owner chooses).
- */
-export function onePlace<T extends { lat: number; lng: number }>(found: T[]): T | null {
-  if (!found.length) return null;
-  return found.every((f) => metresBetween(f, found[0]) <= SAME_SPOT_M) ? found[0] : null;
-}
+// The distance helpers live with the address check, which the Claude connector also runs.
+export { metresBetween, onePlace, SAME_SPOT_M } from './addressCheck';

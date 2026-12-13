@@ -5,6 +5,9 @@ import {
   buildEntryPayload,
   buildTripPayload,
   buildTripUpdate,
+  applyLookup,
+  lookupNote,
+  needsLookup,
   summarizeEntry,
   summarizeTrip,
   type EntryRow,
@@ -249,5 +252,43 @@ describe('update_trip (owner, Dec 13, 2026)', () => {
     expect(bad.ok ? '' : bad.errors.join(' ')).toMatch(/ends before it starts/);
     const both = buildTripUpdate(trip, { clear_timing: true, month: '2031-02' });
     expect(both.ok ? '' : both.errors.join(' ')).toMatch(/not both/);
+  });
+});
+
+describe('Google lookup after Claude saves an address (owner, Dec 13, 2026)', () => {
+  const at = new Date('2030-01-01T00:00:00Z');
+  const good = { lookup: { google: '65 Đồng Khởi, Ho Chi Minh City', flag: null, at: at.toISOString(), place_id: 'ChIJabc' }, latitude: 10.77, longitude: 106.7, pin_status: 'verified' as const };
+  const failed = { lookup: { google: null, flag: 'failed' as const, at: at.toISOString() }, latitude: null, longitude: null, pin_status: 'missing' as const };
+  const flagged = { lookup: { google: 'Đồng Khởi, Ho Chi Minh City', flag: 'imprecise' as const, at: at.toISOString(), place_id: 'ChIJx' }, latitude: 10.77, longitude: 106.7, pin_status: 'approximate' as const };
+
+  it('looks up new and changed addresses, never journeys', () => {
+    expect(needsLookup({ type: 'Restaurants', address: '65 Dong Khoi' })).toBe(true);
+    expect(needsLookup({ type: 'Restaurants', address: '' })).toBe(false);
+    expect(needsLookup({ type: 'Getting around', address: 'SGN' })).toBe(false);
+    const existing = { address: '65 Dong Khoi', address_lookup: good.lookup } as never;
+    expect(needsLookup({ type: 'Restaurants', address: '65  Dong Khoi' }, existing)).toBe(false);
+    expect(needsLookup({ type: 'Restaurants', address: '12 Le Loi' }, existing)).toBe(true);
+  });
+
+  it('saves the place ID, pin and Google hours for a trusted place', () => {
+    const p = applyLookup({ type: 'Restaurants', address: '65 Dong Khoi', custom_metadata: { meeting_point: 'x' } }, good, [{ day: 1, open: '10:00', close: '22:00' }], at);
+    expect(p).toMatchObject({ address_lookup: { place_id: 'ChIJabc', flag: null }, latitude: 10.77, pin_status: 'verified' });
+    expect((p.custom_metadata as Record<string, unknown>).meeting_point).toBe('x');
+    expect((p.custom_metadata as Record<string, { source: string }>).opening_hours.source).toBe('google');
+  });
+
+  it('takes no hours from a flagged place, and a failed lookup changes nothing', () => {
+    const p = applyLookup({ type: 'Restaurants', address: 'Dong Khoi', custom_metadata: {} }, flagged, [{ day: 1, open: '10:00', close: '22:00' }], at);
+    expect(p.pin_status).toBe('approximate');
+    expect((p.custom_metadata as Record<string, unknown>).opening_hours).toBeUndefined();
+    const q = { type: 'Restaurants', address: 'x' };
+    expect(applyLookup(q, failed, undefined, at)).toBe(q);
+  });
+
+  it('tells Claude what Google found', () => {
+    expect(lookupNote(good)).toMatch(/Google found it: 65 Đồng Khởi/);
+    expect(lookupNote(flagged)).toMatch(/Address to check in the app: Google found only the street/);
+    expect(lookupNote(failed)).toMatch(/will look the address up/);
+    expect(lookupNote(null)).toBeUndefined();
   });
 });
