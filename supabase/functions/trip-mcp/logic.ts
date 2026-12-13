@@ -4,7 +4,7 @@
 // Claude sets as needing review, and formats results. Unit-tested by tests/connector.test.ts.
 
 import { addDays, daysBetween, isIsoDate } from '../../../src/domain/dates.ts';
-import { defaultBookingStatus, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
+import { defaultBookingStatus, MEETING_AI_PATH, MEETING_KEY, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
 import { HOURS_AI_PATH, HOURS_KEY, parseHours, toText, type OpeningHours } from '../../../src/domain/hours.ts';
 
@@ -185,6 +185,7 @@ export type EntryFieldsInput = {
   place?: Opt<string>;
   /** Weekly opening hours as text, e.g. "Mon-Fri: 9:00-17:00; Sun: closed". Empty clears them. */
   opening_hours?: Opt<string>;
+  meeting_point?: Opt<string>;
   stay?: StayInput | null;
   transport?: TransportInput | null;
   booking?: BookingInput | null;
@@ -447,6 +448,16 @@ export function buildEntryPayload(
     }
     p.custom_metadata = meta;
     mark(HOURS_AI_PATH);
+  }
+
+  // A tour's meeting point (change O), marked for review.
+  if (has(input, 'meeting_point')) {
+    const text = clean(input.meeting_point);
+    const meta = { ...(p.custom_metadata as Record<string, unknown>) };
+    if (text) meta[MEETING_KEY] = text;
+    else delete meta[MEETING_KEY];
+    p.custom_metadata = meta;
+    mark(MEETING_AI_PATH);
   }
 
   // Place for an entry not on a day (ideas). Entries on a day take that day's place.
@@ -768,6 +779,7 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
     google_address: e.address_lookup?.google ?? undefined,
     address_check: e.address_lookup?.flag ?? undefined,
     opening_hours: hoursSummary(e.custom_metadata?.[HOURS_KEY] as OpeningHours | undefined),
+    meeting_point: typeof e.custom_metadata?.[MEETING_KEY] === 'string' ? (e.custom_metadata[MEETING_KEY] as string) : undefined,
     website: e.website,
     source_url: e.source_url,
     notes: e.notes,

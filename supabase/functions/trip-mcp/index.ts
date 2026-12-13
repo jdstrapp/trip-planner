@@ -133,6 +133,7 @@ const entryFields = {
   opening_hours: optText(
     'Weekly opening hours in local time, only when the source states them: "Mon-Fri: 9:00-17:00; Sat: 10:00-14:00; Sun: closed". Days left out are closed. The app also fetches hours from Google once the address is looked up; Google\'s replace these.',
   ),
+  meeting_point: optText('For tours: where the tour starts (place and address), as the provider states it.'),
   stay: stayShape,
   transport: transportShape,
   booking: bookingShape,

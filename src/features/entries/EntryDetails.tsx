@@ -1,21 +1,24 @@
-// Details panel (approved design, Dec 10, 2026; Handover/status.md queued item 3).
-// Reads first: a summary with one row per fact (icon + value). Click a value to edit it right
-// there: Enter or clicking away saves, Esc cancels. A small teal icon at the end of a row opens
-// it (directions from that night's hotel, call, website, the booking on the provider's site).
-// The app never books, pays, changes or cancels anything with a provider.
+// Details panel (approved design, Dec 10, 2026; layout from the change set of Dec 12, 2026, A–F, O).
+// Fixed order: title with the type icon and Close; Star · Reservation · Archive; Date, Address,
+// Description (always shown); the type's standard fields (shown even when blank); booking; and
+// the Details section (Entry type, the AI check note with Confirm, record dates).
+// Click a value to edit it right there: Enter or clicking away saves, Esc cancels. A small teal
+// icon at the end of a row opens it (directions from that night's hotel, call, website, the
+// booking on the provider's site). The app never books, pays, changes or cancels anything with a
+// provider.
 import { createContext, useContext, type ComponentRef, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 
 import { DateField } from '@/components/DateField';
 import { Icon, typeIcon, type IconName } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
-import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row, text } from '@/components/ui';
+import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
 import { ZonePicker } from '@/components/ZonePicker';
 import { useDeleteEntry, useProfile, useSaveEntry, useSetEntryArchived } from '@/data/hooks';
 import { TRANSPORT_MODES, type Entry, type Place, type Trip } from '@/data/models';
 import { stayTimeOf } from '@/domain/calendar';
-import { addDays, formatDate, isIsoDate } from '@/domain/dates';
-import { addBookingLabel, BOOKING_LABEL, STAGES, STAGE_LABEL, STANDARD_TYPES, type BookingStatus, type Stage } from '@/domain/entryTypes';
+import { formatDate, isIsoDate } from '@/domain/dates';
+import { addBookingLabel, MEETING_AI_PATH, MEETING_KEY, RESERVATION_LABEL, STAGE_LABEL, STANDARD_TYPES, standardFields, type BookingStatus } from '@/domain/entryTypes';
 import { needsCheck } from '@/domain/review';
 import { deviceTimeZone, formatTime, parseTypedTime, zoneLabel, type TimeFormat } from '@/domain/time';
 import { autoZone, offsetText, placeAt, tripZoneOptions, zoneOfPlaceAt, type ZoneContext } from '@/domain/zones';
@@ -37,6 +40,7 @@ import { directionsOrigin, directionsUrl, money, placeQuery, telUrl } from './fa
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
+import { checkOutOf, dateLine, nightsBetween, stageAfterDateChange, starred, toggleStar } from './panel';
 import { dayText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
 import { hoursOf, hoursPlace, withGoogleHours } from './hoursFetch';
 
@@ -62,8 +66,6 @@ export const ARCHIVE_PROVIDER_NOTE = 'Any real bookings are unchanged: nothing w
 /** Text fields edited in place, one row each. */
 type TextKey = 'title' | 'description' | 'address' | 'local_name' | 'local_address' | 'phone' | 'email' | 'website' | 'reserve_url' | 'notes';
 
-const STAGE_ICON: Record<Stage, IconName> = { idea: 'bulb', shortlisted: 'star', planned: 'calendar', done: 'check' };
-const BOOKING_ICON: Record<BookingStatus, IconName> = { not_needed: 'dot', to_book: 'alert', booked: 'check' };
 
 export function EntryDetails({ trip, places, ctx, zones, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen }: Props) {
   const loaded = useMemo(
@@ -131,6 +133,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   /** Saves the draft (existing entries) or keeps it (new ones, saved with "Save entry"). */
   const commit = async (next: EntryDraft = d, key?: string) => {
     if (key && editing !== key) return; // already cancelled or saved
+    // Giving the entry a date makes it Planned; removing it, Shortlisted (change B).
+    // A new entry compares with how it was before this edit (one-click changes have no edit).
+    next = stageAfterDateChange(isNew ? (key && snapshot ? snapshot : next) : loaded, next);
     if (isNew) {
       setD(next);
       setEditing(null);
@@ -336,14 +341,18 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const parent = d.parent_entry_id ? allEntries.find((e) => e.id === d.parent_entry_id) : undefined;
   const breakfastStay = entry?.breakfast_of ? allEntries.find((e) => e.id === entry.breakfast_of) : undefined;
 
-  /** A text row that turns into an input when clicked. Empty values are hidden. */
+  /**
+   * A text row that turns into an input when clicked. Empty values are hidden, except the
+   * standard ones (`always`), which read "Add …" until filled (change O).
+   */
   const textRow = (
     k: TextKey,
     icon: IconName,
-    opts: { label: string; placeholder?: string; multiline?: boolean; input?: TextInputProps; action?: ReactNode; display?: ReactNode },
+    opts: { label: string; placeholder?: string; multiline?: boolean; input?: TextInputProps; action?: ReactNode; display?: ReactNode; always?: boolean },
   ) => {
     const v = d[k];
-    if (!v.trim() && editing !== k && !errors[k]) return null;
+    const empty = !v.trim();
+    if (empty && !opts.always && editing !== k && !errors[k]) return null;
     return (
       <FactRow
         icon={icon}
@@ -351,7 +360,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
         ai={!!ai[k]}
         editing={editing === k}
         onPress={() => startEdit(k)}
-        action={opts.action}
+        action={empty ? undefined : opts.action}
         editor={
           k === 'address' ? (
             <AddressEditor
@@ -381,7 +390,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           )
         }
       >
-        {opts.display ?? <Text style={styles.value}>{v}</Text>}
+        {empty ? <AddText label={opts.label} /> : (opts.display ?? <Text style={styles.value}>{v}</Text>)}
       </FactRow>
     );
   };
@@ -389,7 +398,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   // ---- Summary text -------------------------------------------------------------------------
 
   const st = d.stay;
-  const checkOut = st && isIsoDate(st.check_in_day) && Number(st.nights) > 0 ? addDays(st.check_in_day, Number(st.nights)) : null;
+  const checkOut = st ? checkOutOf(st) : null;
   const stTimes = st
     ? { check_in_time: st.check_in_time || null, check_out_time: st.check_out_time || null, planned_arrival_time: st.planned_arrival_time || null, planned_departure_time: st.planned_departure_time || null }
     : null;
@@ -397,42 +406,77 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const leave = stTimes ? stayTimeOf(stTimes, 'leave') : null;
   const hm = (m: number) => fmt(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
   const placeName = d.place_id ? places.find((p) => p.id === d.place_id)?.name : null;
+  const line = dateLine(d, fmt);
+  const dateKey = isStay ? 'stay' : isTransport ? 'transport' : 'when';
+
+  // Standard fields of the type, shown even when blank (change O).
+  const fields = standardFields(d.type);
+  const meeting = typeof d.custom_metadata[MEETING_KEY] === 'string' ? (d.custom_metadata[MEETING_KEY] as string) : '';
+  const [meetingText, setMeetingText] = useState('');
+  const editMeeting = () => {
+    setMeetingText(meeting);
+    startEdit('meeting');
+  };
+  const saveMeeting = () => {
+    const meta = { ...d.custom_metadata };
+    if (meetingText.trim()) meta[MEETING_KEY] = meetingText.trim();
+    else delete meta[MEETING_KEY];
+    void commit({ ...d, custom_metadata: meta }, 'meeting');
+  };
 
   const typeOptions = [
     ...STANDARD_TYPES.map((t) => ({ value: t as string, label: t })),
     ...(!(STANDARD_TYPES as readonly string[]).includes(d.type) ? [{ value: d.type, label: d.type }] : []),
   ];
 
-  // "+ Add detail": empty optional values, one at a time.
-  const addItems: { label: string; onPress: () => void }[] = [];
-  const addText = (k: TextKey, label: string) => {
-    if (!d[k].trim()) addItems.push({ label, onPress: () => startEdit(k) });
-  };
-  addText('description', 'Description');
-  addText('address', 'Address');
-  addText('local_name', 'Local name (for drivers)');
-  addText('local_address', 'Local address');
-  addText('phone', 'Phone');
-  addText('email', 'Email');
-  addText('website', 'Website');
-  addText('reserve_url', 'Booking page');
-  addText('notes', 'Notes');
-  if (keepsHours && !hours) addItems.push({ label: 'Opening hours', onPress: editHours });
-  if (isStay && st && !st.check_in_time && !st.check_out_time) addItems.push({ label: 'Hotel check-in and check-out times', onPress: () => startEdit('policy') });
-  if (!d.source.trim() && !d.source_url.trim()) addItems.push({ label: 'Source', onPress: () => startEdit('source') });
-
-  const tone = d.booking_status === 'to_book' ? 'amber' : d.booking_status === 'booked' ? 'blue' : 'neutral';
+  // Booking fields show for To book and Booked; for Not booked only if they hold something.
   const editPayment = (i: number, patch: Partial<EntryDraft['payments'][number]>) => set('payments', d.payments.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const editDeadline = (i: number, patch: Partial<EntryDraft['deadlines'][number]>) => set('deadlines', d.deadlines.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const b = d.booking;
   const bookingEmpty = !b || (!b.confirmation_number && !b.booked_through && !b.booked_on && !b.total && !b.book_by && !b.booking_phone && !b.terms);
+  const editingBooking = !!editing && (editing === 'booking' || editing.startsWith('payment:') || editing.startsWith('deadline:'));
+  const showBooking = !d.parent_entry_id && (d.booking_status !== 'not_needed' || !bookingEmpty || d.payments.length > 0 || d.deadlines.length > 0 || editingBooking);
+  const startBooking = () => {
+    startEdit('booking', d);
+    set('booking', emptyBooking(trip.home_currency));
+  };
+
+  // "+ Add detail": only fields that are not already showing.
+  const addItems: { label: string; onPress: () => void }[] = [];
+  const addText = (k: TextKey, label: string) => {
+    if (!d[k].trim()) addItems.push({ label, onPress: () => startEdit(k) });
+  };
+  if (!fields.includes('phone')) addText('phone', 'Phone');
+  if (!fields.includes('website')) addText('website', 'Website');
+  addText('local_name', 'Local name (for drivers)');
+  addText('local_address', 'Local address');
+  addText('email', 'Email');
+  addText('reserve_url', 'Booking page');
+  addText('notes', 'Notes');
+  if (keepsHours && !hours && !fields.includes('hours')) addItems.push({ label: 'Opening hours', onPress: editHours });
+  if (!showBooking && !d.parent_entry_id) addItems.push({ label: 'Booking details', onPress: startBooking });
+  if (!d.source.trim() && !d.source_url.trim()) addItems.push({ label: 'Source', onPress: () => startEdit('source') });
+
+  const record = entry
+    ? [
+        `Added${entry.created_via === 'claude' ? ' by Claude' : ''} ${formatDate(entry.created_at.slice(0, 10))}`,
+        entry.updated_at.slice(0, 10) !== entry.created_at.slice(0, 10) ? `changed ${formatDate(entry.updated_at.slice(0, 10))}` : '',
+        entry.checked_at ? `checked ${formatDate(entry.checked_at.slice(0, 10))}` : '',
+        d.source,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : d.source;
 
   return (
     <ErrorsContext.Provider value={Object.values(errors)[0]}>
     <View style={styles.panel}>
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-        {/* Title, Archive/Restore and Close */}
+        {/* 1. Title with the type icon (a picture only; hover shows the type), and Close */}
         <View style={styles.head}>
+          <View style={styles.typeIcon} accessibilityLabel={`Type: ${d.type}`} {...({ title: d.type } as object)}>
+            <Icon name={typeIcon(d.type, d.transport?.transport_mode)} size={18} color={colors.mute} />
+          </View>
           <View style={{ flex: 1 }}>
             {editing === 'title' ? (
               <InlineInput
@@ -455,6 +499,18 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             )}
             {err('title') && editing !== 'title' ? <Text style={styles.saveError}>{err('title')}</Text> : null}
           </View>
+          <IconButton label="Close details" icon="close" onPress={onClose} />
+        </View>
+
+        {/* 2. Star · Reservation · Archive */}
+        <View style={styles.controls}>
+          <StarButton on={starred(d)} locked={d.stage === 'done'} onPress={() => apply(toggleStar(d))} />
+          {d.parent_entry_id ? (
+            <Badge label={parent ? `In tour: ${parent.title}` : 'In tour'} icon="ticket" />
+          ) : (
+            <ReservationSwitch value={d.booking_status} onChange={(v) => apply(changeBooking(d, v))} />
+          )}
+          <View style={{ flex: 1 }} />
           {!isNew ? (
             <IconButton
               label={archived ? 'Restore' : 'Archive'}
@@ -464,7 +520,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               onPress={() => archive.mutate({ id: entry!.id, archived: !archived })}
             />
           ) : null}
-          <IconButton label="Close details" icon="close" onPress={onClose} />
         </View>
 
         {archive.error ? <Notice tone="error">{archive.error.message}</Notice> : null}
@@ -474,71 +529,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             {children.length ? ` Its ${children.length} included ${children.length === 1 ? 'night was' : 'nights were'} archived too.` : ''} Restore it to plan with it
             again.
           </Notice>
-        ) : null}
-
-        {/* Type, Stage, Booking and Mark checked */}
-        <View style={styles.chips}>
-          <MenuChip
-            label="Type"
-            value={d.type}
-            icon={typeIcon(d.type, d.transport?.transport_mode)}
-            options={typeOptions}
-            aiFilled={!!ai.type}
-            onChange={(v) => apply(changeType(d, v, trip.home_time_zone))}
-            extra={{ label: 'Custom type…', onPress: () => setCustomType('') }}
-          />
-          <MenuChip<Stage>
-            label="Stage"
-            value={d.stage}
-            icon={STAGE_ICON[d.stage]}
-            tone={d.stage === 'planned' ? 'green' : 'neutral'}
-            dashed={d.stage === 'idea'}
-            options={STAGES.map((s) => ({ value: s, label: STAGE_LABEL[s] }))}
-            onChange={(v) => apply({ ...d, stage: v })}
-          />
-          {d.parent_entry_id ? (
-            <Badge label={parent ? `In tour: ${parent.title}` : 'In tour'} icon="ticket" />
-          ) : (
-            <MenuChip<BookingStatus>
-              label="Booking"
-              value={d.booking_status}
-              icon={BOOKING_ICON[d.booking_status]}
-              tone={tone}
-              filled={d.booking_status !== 'not_needed'}
-              dashed={d.booking_status === 'to_book'}
-              options={(['not_needed', 'to_book', 'booked'] as const).map((s) => ({ value: s, label: s === 'not_needed' ? 'No booking' : BOOKING_LABEL[s] }))}
-              onChange={(v) => apply(changeBooking(d, v))}
-            />
-          )}
-          {needsCheck(ai) ? (
-            <Button
-              label="Mark checked"
-              icon="check"
-              variant="secondary"
-              compact
-              onPress={() => apply({ ...d, ai_fields: {}, checked_at: new Date().toISOString() })}
-              accessibilityHint="Marks all guessed values as checked"
-            />
-          ) : null}
-        </View>
-        {customType !== null ? (
-          <Row>
-            <Field label="Custom type" value={customType} onChangeText={setCustomType} autoFocus style={{ flex: 1 }} bare placeholder="Custom type" />
-            <Button
-              label="Use"
-              compact
-              variant="secondary"
-              onPress={() => {
-                if (customType.trim()) apply(changeType(d, customType.trim(), trip.home_time_zone));
-                setCustomType(null);
-              }}
-            />
-          </Row>
-        ) : null}
-        {needsCheck(ai) ? (
-          <Text style={text.mute}>
-            <Text style={{ color: colors.amber }}>● </Text>Values with an amber dot were guessed. Edit them, or choose Mark checked once you have checked them.
-          </Text>
         ) : null}
         {entry?.stay && !isStay ? <Notice tone="warn">This type has no stay dates: the check-in and nights were removed.</Notice> : null}
         {entry?.transport && !isTransport ? <Notice tone="warn">This type has no departure and arrival: those details were removed.</Notice> : null}
@@ -551,53 +541,32 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           </Pressable>
         ) : null}
 
-        {/* Description */}
-        {textRow('description', 'note', { label: 'Description', multiline: true, display: <Text style={styles.description}>{d.description}</Text> })}
-
-        {/* When: stay */}
-        {isStay && st ? (
-          editing === 'stay' ? (
+        <View style={styles.facts}>
+          {/* 3. Date: start → end, times optional, no time zone shown */}
+          {editing === 'stay' && st ? (
             <Editor title="Stay" onDone={() => void commit(d, 'stay')} onCancel={cancel} error={firstError(errors, 'stay.')}>
+              <Row>
+                <DateField label="Check-in day" value={st.check_in_day} onChange={(v) => setStay({ check_in_day: v })} error={err('stay.check_in_day')} style={styles.grow} />
+                <TimeField label="Arrival" value={st.planned_arrival_time} onChange={(v) => setStay({ planned_arrival_time: v })} format={format} error={err('stay.planned_arrival_time')} style={styles.narrowTime} />
+              </Row>
+              <Row>
+                <DateField
+                  label="Check-out day"
+                  value={checkOut ?? ''}
+                  onChange={(v) => setStay({ nights: String(nightsBetween(st.check_in_day, v) ?? '') })}
+                  error={err('stay.nights')}
+                  hint={checkOut ? `${st.nights} ${st.nights === '1' ? 'night' : 'nights'}` : 'After the check-in day.'}
+                  style={styles.grow}
+                />
+                <TimeField label="Departure" value={st.planned_departure_time} onChange={(v) => setStay({ planned_departure_time: v })} format={format} error={err('stay.planned_departure_time')} style={styles.narrowTime} />
+              </Row>
               <Row>
                 <Field label="Town or area" value={st.place_name} onChangeText={(v) => setStay({ place_name: v })} error={err('stay.place_name')} hint="Stays in the same town next to each other form one place." style={styles.grow} />
                 <Field label="Country" value={st.country} onChangeText={(v) => setStay({ country: v })} style={styles.grow} />
               </Row>
-              <Row>
-                <DateField label="Check-in day" value={st.check_in_day} onChange={(v) => setStay({ check_in_day: v })} error={err('stay.check_in_day')} style={styles.grow} />
-                <Field label="Nights" value={st.nights} onChangeText={(v) => setStay({ nights: v })} inputMode="numeric" error={err('stay.nights')} style={styles.narrow} />
-              </Row>
-              <Row>
-                <TimeField label="Planned arrival" value={st.planned_arrival_time} onChange={(v) => setStay({ planned_arrival_time: v })} format={format} error={err('stay.planned_arrival_time')} style={styles.grow} />
-                <TimeField label="Planned departure" value={st.planned_departure_time} onChange={(v) => setStay({ planned_departure_time: v })} format={format} error={err('stay.planned_departure_time')} style={styles.grow} />
-              </Row>
               <Field label="Accommodation name (if different)" value={st.accommodation_name} onChangeText={(v) => setStay({ accommodation_name: v })} />
             </Editor>
-          ) : (
-            <Pressable accessibilityRole="button" accessibilityLabel="Stay dates and planned times. Click to edit" onPress={() => startEdit('stay')} style={hoverBlock}>
-              <Text style={styles.when}>
-                {isIsoDate(st.check_in_day) ? formatDate(st.check_in_day, { weekday: true }) : 'Check-in not set'}
-                {checkOut ? ` → ${formatDate(checkOut, { weekday: true })} · ${st.nights} ${st.nights === '1' ? 'night' : 'nights'}` : ''}
-              </Text>
-              <Text style={styles.whenSub}>
-                Arrive <Text style={styles.strong}>{hm(arrive!.min)}</Text>
-                {arrive!.set ? '' : <Text style={styles.mute}> (not set)</Text>}
-                {checkOut ? ' · Leave ' : ''}
-                {checkOut ? <Text style={styles.strong}>{hm(leave!.min)}</Text> : null}
-                {checkOut && !leave!.set ? <Text style={styles.mute}> (not set)</Text> : null}
-                <Text style={styles.mute}> · {st.place_name || 'town not set'}</Text>
-              </Text>
-            </Pressable>
-          )
-        ) : null}
-        {isStay && st && editing !== 'stay' && (arrive?.note || leave?.note) ? (
-          <Notice tone="info">
-            {[arrive?.note ? `Arriving ${hm(arrive.min)}, ${arrive.note}.` : '', leave?.note ? `Leaving ${hm(leave.min)}, ${leave.note}.` : ''].filter(Boolean).join(' ')}
-          </Notice>
-        ) : null}
-
-        {/* When: getting around */}
-        {isTransport && d.transport ? (
-          editing === 'transport' ? (
+          ) : editing === 'transport' && d.transport ? (
             <Editor title="Getting around" onDone={() => void commit(d, 'transport')} onCancel={cancel} error={firstError(errors, 'transport.')}>
               <MenuChip label="Transport" value={d.transport.transport_mode} options={TRANSPORT_MODES} onChange={(v) => setLeg({ transport_mode: v })} />
               <Row>
@@ -622,31 +591,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 error={err('transport.arr_zone')}
               />
               <Row>
-                <Field label="Flight or train number" value={d.transport.provider_number} onChangeText={(v) => setLeg({ provider_number: v })} style={styles.grow} />
+                <Field label="Carrier and number" value={d.transport.provider_number} onChangeText={(v) => setLeg({ provider_number: v })} placeholder="TAP 1234" style={styles.grow} />
                 <Field label="Seats" value={d.transport.seats} onChangeText={(v) => setLeg({ seats: v })} style={styles.grow} />
               </Row>
               <Field label="Route reference" value={d.transport.route_reference} onChangeText={(v) => setLeg({ route_reference: v })} />
             </Editor>
-          ) : (
-            <Pressable accessibilityRole="button" accessibilityLabel="Departure and arrival. Click to edit" onPress={() => startEdit('transport')} style={hoverBlock}>
-              <Text style={styles.when}>
-                {[TRANSPORT_MODES.find((m) => m.value === d.transport!.transport_mode)?.label, d.transport.provider_number].filter(Boolean).join(' ')}
-                {d.transport.origin || d.transport.destination ? ` · ${d.transport.origin || '?'} → ${d.transport.destination || '?'}` : ''}
-              </Text>
-              <Text style={styles.whenSub}>
-                {d.transport.dep_date ? `Departs ${formatDate(d.transport.dep_date, { weekday: true })} ${d.transport.dep_time ? fmt(d.transport.dep_time) : ''}` : 'Departure not set'}
-                {d.transport.arr_time ? ` · Arrives ${d.transport.arr_date && d.transport.arr_date !== d.transport.dep_date ? `${formatDate(d.transport.arr_date, { weekday: true })} ` : ''}${fmt(d.transport.arr_time)}` : ''}
-                {d.transport.dep_time ? <Text style={styles.mute}> · {zoneLabel(d.transport.dep_zone)} time</Text> : null}
-                {d.transport.seats ? <Text style={styles.mute}> · seats {d.transport.seats}</Text> : null}
-              </Text>
-            </Pressable>
-          )
-        ) : null}
-
-        {/* When: everything else */}
-        {!isStay && !isTransport ? (
-          editing === 'when' ? (
-            <Editor title="When" onDone={() => void commit(d, 'when')} onCancel={cancel} error={errors.date || errors.start_time || errors.end_time || errors.zone || errors.end_date}>
+          ) : editing === 'when' ? (
+            <Editor title="Date" onDone={() => void commit(d, 'when')} onCancel={cancel} error={errors.date || errors.start_time || errors.end_time || errors.zone || errors.end_date}>
               <Row>
                 <DateField label="Date" value={d.date} onChange={(v) => setWhen('date', v)} error={err('date')} hint={d.start_time ? undefined : 'Without a time, the entry goes on this trip day.'} style={styles.grow} />
                 <TimeField label="Start" value={d.start_time} onChange={(v) => set('start_time', v)} format={format} error={err('start_time')} style={styles.narrowTime} />
@@ -676,32 +627,48 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 />
               ) : null}
             </Editor>
-          ) : d.date ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Date and time. Click to edit" onPress={() => startEdit('when')} style={hoverBlock}>
-              <Text style={styles.when}>
-                {formatDate(d.date, { weekday: true })}
-                {d.start_time ? ` · ${fmt(d.start_time)}${d.end_time ? `–${d.end_date ? `${formatDate(d.end_date)} ` : ''}${fmt(d.end_time)}` : ''}` : ''}
-              </Text>
-              <Text style={styles.mute}>{d.start_time ? `${zoneLabel(d.zone)} time (${offsetText(d.zone, d.date)})` : 'No time yet'}</Text>
-            </Pressable>
           ) : (
-            <View style={styles.chips}>
-              <Text style={styles.mute}>{placeName ? `In ${placeName}, not on a day yet` : 'Not on a day yet'}</Text>
-              <Button label="Plan it for a day" icon="calendar" variant="secondary" compact onPress={() => startEdit('when')} />
+            <FactRow icon="calendar" label="Date" ai={!!(ai.date || ai.start_time || ai['stay.check_in_day'] || ai['transport.dep_date'])} onPress={() => startEdit(dateKey)}>
+              {line ? (
+                <View style={{ gap: 1 }}>
+                  <Text style={styles.when}>{line}</Text>
+                  {st ? (
+                    <Text style={styles.mute}>
+                      {[
+                        st.nights ? `${st.nights} ${st.nights === '1' ? 'night' : 'nights'}` : '',
+                        st.place_name || 'town not set',
+                        st.planned_arrival_time ? '' : 'arrival time not set',
+                        checkOut && !st.planned_departure_time ? 'departure time not set' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : (
+                <View style={{ gap: 1 }}>
+                  <AddText label="date" />
+                  {placeName && !isStay && !isTransport ? <Text style={styles.mute}>In {placeName}, not on a day yet</Text> : null}
+                </View>
+              )}
+            </FactRow>
+          )}
+          {isStay && st && editing !== 'stay' && (arrive?.note || leave?.note) ? (
+            <Text style={[styles.mute, styles.indent]}>
+              {[arrive?.note ? `Arriving ${hm(arrive.min)}, ${arrive.note}.` : '', leave?.note ? `Leaving ${hm(leave.min)}, ${leave.note}.` : ''].filter(Boolean).join(' ')}
+            </Text>
+          ) : null}
+          {hoursNote && editing !== 'when' ? (
+            <View style={[styles.googleLine, styles.indent]}>
+              <Icon name="clock" size={12} color={colors.mute} />
+              <Text style={[styles.mute, { flex: 1 }]}>{hoursNote}</Text>
             </View>
-          )
-        ) : null}
-        {hoursNote && editing !== 'when' ? (
-          <View style={styles.googleLine}>
-            <Icon name="clock" size={12} color={colors.mute} />
-            <Text style={[styles.mute, { flex: 1 }]}>{hoursNote}</Text>
-          </View>
-        ) : null}
+          ) : null}
 
-        {/* Facts: one row each; the icon at the end opens it */}
-        <View style={styles.facts}>
+          {/* 4. Address */}
           {textRow('address', 'pin', {
             label: 'Address',
+            always: true,
             display: (
               <View style={{ gap: 2 }}>
                 <Text style={styles.value}>{d.address}</Text>
@@ -746,7 +713,55 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               <Button label="None of these" variant="link" compact onPress={() => setChoices(null)} />
             </View>
           ) : null}
-          {keepsHours && (hours || editing === 'hours') ? (
+
+          {/* 5. Description */}
+          {textRow('description', 'note', { label: 'Description', always: true, multiline: true, display: <Text style={styles.description}>{d.description}</Text> })}
+
+          {/* 6. Fields of the entry type (change O) */}
+          {fields.includes('route') && d.transport && editing !== 'transport' ? (
+            <>
+              <FactRow icon={typeIcon(d.type, d.transport.transport_mode)} label="Route" ai={!!(ai['transport.origin'] || ai['transport.destination'])} onPress={() => startEdit('transport')}>
+                <Text style={styles.value}>
+                  {TRANSPORT_MODES.find((m) => m.value === d.transport!.transport_mode)?.label}
+                  {' · '}
+                  {d.transport.origin || d.transport.destination ? `${d.transport.origin || '?'} → ${d.transport.destination || '?'}` : <Text style={styles.mute}>Add from and to</Text>}
+                </Text>
+              </FactRow>
+              <FactRow icon="ticket" label="Carrier and number" ai={!!ai['transport.provider_number']} onPress={() => startEdit('transport')}>
+                {d.transport.provider_number ? (
+                  <Text style={styles.value}>
+                    {d.transport.provider_number}
+                    {d.transport.seats ? <Text style={styles.mute}> · seats {d.transport.seats}</Text> : null}
+                  </Text>
+                ) : (
+                  <AddText label="carrier and number" />
+                )}
+              </FactRow>
+            </>
+          ) : null}
+          {fields.includes('stay_policy') && st ? (
+            editing === 'policy' ? (
+              <Editor title="Hotel check-in and check-out" onDone={() => void commit(d, 'policy')} onCancel={cancel} error={err('stay.check_in_time') || err('stay.check_out_time')}>
+                <Row>
+                  <TimeField label="Check-in from" value={st.check_in_time} onChange={(v) => setStay({ check_in_time: v })} format={format} error={err('stay.check_in_time')} style={styles.grow} />
+                  <TimeField label="Check-out by" value={st.check_out_time} onChange={(v) => setStay({ check_out_time: v })} format={format} error={err('stay.check_out_time')} style={styles.grow} />
+                </Row>
+              </Editor>
+            ) : (
+              <FactRow icon="clock" label="Check-in and check-out" ai={!!(ai['stay.check_in_time'] || ai['stay.check_out_time'])} onPress={() => startEdit('policy')}>
+                {st.check_in_time || st.check_out_time ? (
+                  <Text style={styles.value}>
+                    {st.check_in_time ? `Check-in from ${fmt(st.check_in_time)}` : <Text style={styles.mute}>Check-in not known</Text>}
+                    {' · '}
+                    {st.check_out_time ? `check-out by ${fmt(st.check_out_time)}` : <Text style={styles.mute}>check-out not known</Text>}
+                  </Text>
+                ) : (
+                  <AddText label="check-in from and check-out by" />
+                )}
+              </FactRow>
+            )
+          ) : null}
+          {keepsHours && (hours || editing === 'hours' || fields.includes('hours')) ? (
             editing === 'hours' ? (
               <Editor title="Opening hours" onDone={saveHours} onCancel={cancel} error={err('hours')}>
                 <Field
@@ -765,8 +780,10 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 onPress={editHours}
                 action={hours?.periods && entryDate && !isStay ? <IconButton label={showWeek ? 'Hide the week' : 'Show the whole week'} icon="calendar" onPress={() => setShowWeek(!showWeek)} /> : undefined}
               >
-                {!hours?.periods ? (
-                  <Text style={styles.mute}>No opening hours known · {hours ? hoursSource(hours) : ''}</Text>
+                {!hours ? (
+                  <AddText label="opening hours" />
+                ) : !hours.periods ? (
+                  <Text style={styles.mute}>No opening hours known · {hoursSource(hours)}</Text>
                 ) : (
                   <View style={{ gap: 2 }}>
                     {entryDate && !isStay ? (
@@ -797,19 +814,44 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               <Button label="Keep mine" variant="link" compact onPress={() => apply(setHours(d, { ...hours, google_differs: false }))} />
             </View>
           ) : null}
+          {fields.includes('meeting_point') || meeting || editing === 'meeting' ? (
+            <FactRow
+              icon="flag"
+              label="Meeting point"
+              ai={!!ai[MEETING_AI_PATH]}
+              editing={editing === 'meeting'}
+              onPress={editMeeting}
+              editor={
+                <InlineInput label="Meeting point" value={meetingText} onChangeText={setMeetingText} onCommit={saveMeeting} onCancel={cancel} placeholder="Where the tour starts" />
+              }
+            >
+              {meeting ? <Text style={styles.value}>{meeting}</Text> : <AddText label="meeting point" />}
+            </FactRow>
+          ) : null}
+          {textRow('phone', 'phone', { label: 'Phone', always: fields.includes('phone'), input: { inputMode: 'tel' }, action: <IconButton label="Call" icon="phone" tone="accent" onPress={() => open(telUrl(d.phone))} /> })}
+          {textRow('website', 'globe', {
+            label: 'Website',
+            always: fields.includes('website'),
+            input: { inputMode: 'url', autoCapitalize: 'none' },
+            display: <Text style={[styles.value, styles.link]}>{shortUrl(d.website)}</Text>,
+            action: <IconButton label="Open website" icon="open" tone="accent" onPress={() => open(d.website.trim())} />,
+          })}
+          {fields.includes('breakfast') && st ? (
+            <View style={styles.indent}>
+              <Checkbox
+                label="Breakfast included"
+                checked={st.breakfast_included}
+                hint={st.breakfast_included ? '· on the calendar each morning' : undefined}
+                onChange={(v) => apply({ ...d, stay: { ...st, breakfast_included: v } })}
+              />
+            </View>
+          ) : null}
           {textRow('local_name', 'translate', { label: 'Local name', display: <Text style={styles.value}>{d.local_name} <Text style={styles.mute}>· for drivers</Text></Text> })}
           {textRow('local_address', 'translate', {
             label: 'Local address',
             action: !d.address.trim() ? <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} /> : undefined,
           })}
-          {textRow('phone', 'phone', { label: 'Phone', input: { inputMode: 'tel' }, action: <IconButton label="Call" icon="phone" tone="accent" onPress={() => open(telUrl(d.phone))} /> })}
           {textRow('email', 'mail', { label: 'Email', input: { inputMode: 'email', autoCapitalize: 'none' }, action: <IconButton label="Write an email" icon="open" tone="accent" onPress={() => open(`mailto:${d.email.trim()}`)} /> })}
-          {textRow('website', 'globe', {
-            label: 'Website',
-            input: { inputMode: 'url', autoCapitalize: 'none' },
-            display: <Text style={[styles.value, styles.link]}>{shortUrl(d.website)}</Text>,
-            action: <IconButton label="Open website" icon="open" tone="accent" onPress={() => open(d.website.trim())} />,
-          })}
           {textRow('reserve_url', 'link', {
             label: 'Booking page',
             input: { inputMode: 'url', autoCapitalize: 'none' },
@@ -820,31 +862,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           <ActionMenu label="Add detail" items={addItems} />
         </View>
 
-        {/* Hotel policy: facts about the hotel, separate from the planned times */}
-        {isStay && st && (st.check_in_time || st.check_out_time || editing === 'policy') ? (
-          <Section title="Hotel policy">
-            {editing === 'policy' ? (
-              <Editor onDone={() => void commit(d, 'policy')} onCancel={cancel} error={err('stay.check_in_time') || err('stay.check_out_time')}>
-                <Row>
-                  <TimeField label="Check-in from" value={st.check_in_time} onChange={(v) => setStay({ check_in_time: v })} format={format} error={err('stay.check_in_time')} style={styles.grow} />
-                  <TimeField label="Check-out by" value={st.check_out_time} onChange={(v) => setStay({ check_out_time: v })} format={format} error={err('stay.check_out_time')} style={styles.grow} />
-                </Row>
-              </Editor>
-            ) : (
-              <>
-                <FactRow label="Check-in" onPress={() => startEdit('policy')}>
-                  <Text style={styles.value}>{st.check_in_time ? `from ${fmt(st.check_in_time)}` : <Text style={styles.mute}>not known</Text>}</Text>
-                </FactRow>
-                <FactRow label="Check-out" onPress={() => startEdit('policy')}>
-                  <Text style={styles.value}>{st.check_out_time ? `by ${fmt(st.check_out_time)}` : <Text style={styles.mute}>not known</Text>}</Text>
-                </FactRow>
-              </>
-            )}
-          </Section>
-        ) : null}
-
-        {/* Booking, payments and cancellation deadlines */}
-        {!d.parent_entry_id ? (
+        {/* Booking, payments and cancellation deadlines: for To book and Booked, or when they hold something */}
+        {showBooking ? (
           <Section title="Booking">
             {editing === 'booking' ? (
               <Editor onDone={() => void commit(d, 'booking')} onCancel={cancel} error={firstError(errors, 'booking.') || err('reserve_url')}>
@@ -913,15 +932,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               </>
             ) : null}
 
-            {isStay && st ? (
-              <Checkbox
-                label="Breakfast included"
-                checked={st.breakfast_included}
-                hint={st.breakfast_included ? '· on the calendar each morning' : undefined}
-                onChange={(v) => apply({ ...d, stay: { ...st, breakfast_included: v } })}
-              />
-            ) : null}
-
             {d.payments.map((p, i) =>
               editing === `payment:${i}` ? (
                 <Editor key={`p${i}`} title="Payment" onDone={() => void commit(d, `payment:${i}`)} onCancel={cancel} error={firstError(errors, `payments.${i}.`)}>
@@ -974,16 +984,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
 
             <View style={styles.chips}>
               {!b && editing !== 'booking' ? (
-                <Button
-                  label={addBookingLabel(d.type)}
-                  icon="add"
-                  variant="link"
-                  compact
-                  onPress={() => {
-                    startEdit('booking', d);
-                    set('booking', emptyBooking(trip.home_currency));
-                  }}
-                />
+                <Button label={addBookingLabel(d.type)} icon="add" variant="link" compact onPress={startBooking} />
               ) : null}
               <Button
                 label="Payment"
@@ -1058,27 +1059,66 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           </Section>
         ) : null}
 
-        {/* Source */}
-        {editing === 'source' ? (
-          <Section title="Source">
-            <Editor onDone={() => void commit(d, 'source')} onCancel={cancel} error={err('source_url')}>
+        {/* 7. Details: Entry type, the AI check note, record dates */}
+        <Section title="Details">
+          <View style={styles.fact}>
+            <Text style={[styles.rowLabel, { width: 92 }]}>Entry type</Text>
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+              <MenuChip
+                label="Entry type"
+                value={d.type}
+                options={typeOptions}
+                aiFilled={!!ai.type}
+                plain
+                onChange={(v) => apply(changeType(d, v, trip.home_time_zone))}
+                extra={{ label: 'Custom type…', onPress: () => setCustomType('') }}
+              />
+            </View>
+          </View>
+          {customType !== null ? (
+            <Row>
+              <Field label="Custom type" value={customType} onChangeText={setCustomType} autoFocus style={{ flex: 1 }} bare placeholder="Custom type" />
+              <Button
+                label="Use"
+                compact
+                variant="secondary"
+                onPress={() => {
+                  if (customType.trim()) apply(changeType(d, customType.trim(), trip.home_time_zone));
+                  setCustomType(null);
+                }}
+              />
+            </Row>
+          ) : null}
+          {d.stage === 'done' ? (
+            <View style={styles.fact}>
+              <Text style={[styles.rowLabel, { width: 92 }]}>Stage</Text>
+              <Text style={[styles.value, { paddingTop: dense ? 6 : 12 }]}>{STAGE_LABEL.done}</Text>
+            </View>
+          ) : null}
+          {needsCheck(ai) ? (
+            <View style={styles.aiNote}>
+              <Text style={[styles.value, { flex: 1 }]}>
+                <Text style={{ color: colors.amber }}>● </Text>Values with an amber dot were filled in by Claude. Check them, then confirm.
+              </Text>
+              <Button
+                label="Confirm"
+                icon="check"
+                variant="secondary"
+                compact
+                onPress={() => apply({ ...d, ai_fields: {}, checked_at: new Date().toISOString() })}
+                accessibilityHint="Clears all the amber dots of this entry"
+              />
+            </View>
+          ) : null}
+          {editing === 'source' ? (
+            <Editor title="Source" onDone={() => void commit(d, 'source')} onCancel={cancel} error={err('source_url')}>
               <Field label="Source" value={d.source} onChangeText={(v) => set('source', v)} placeholder="Where this came from" />
               <Field label="Source link" value={d.source_url} onChangeText={(v) => set('source_url', v)} autoCapitalize="none" inputMode="url" error={err('source_url')} />
             </Editor>
-          </Section>
-        ) : entry || d.source || d.source_url ? (
-          <Section title="Source">
+          ) : record || d.source_url ? (
             <View style={styles.sourceRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Source. Click to edit" onPress={() => startEdit('source')} style={hoverRow}>
-                <Text style={styles.mute}>
-                  {[
-                    entry ? `Added${entry.created_via === 'claude' ? ' by Claude' : ''} ${formatDate(entry.created_at.slice(0, 10))}` : '',
-                    d.source,
-                    entry?.checked_at ? `checked ${formatDate(entry.checked_at.slice(0, 10))}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Record and source. Click to edit the source" onPress={() => startEdit('source')} style={hoverRow}>
+                <Text style={styles.mute}>{record}</Text>
               </Pressable>
               {d.source_url ? (
                 <Pressable accessibilityRole="link" onPress={() => open(d.source_url.trim())} style={hoverRow}>
@@ -1087,8 +1127,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 </Pressable>
               ) : null}
             </View>
-          </Section>
-        ) : null}
+          ) : null}
+        </Section>
 
         {archived ? <Button label="Delete permanently" variant="link" compact onPress={() => setConfirm('delete')} /> : null}
         {!isNew && save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
@@ -1135,7 +1175,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
 
 type PressState = { pressed: boolean; hovered?: boolean };
 const hoverRow = ({ hovered, pressed }: PressState) => [styles.titleRow, hovered && { backgroundColor: colors.hover }, pressed && { backgroundColor: colors.sel }];
-const hoverBlock = ({ hovered, pressed }: PressState) => [styles.block, hovered && { backgroundColor: colors.hover }, pressed && { backgroundColor: colors.sel }];
 
 /** One fact: icon (or a short label), the value, and an optional action icon at the end. */
 /**
@@ -1158,6 +1197,75 @@ function GoogleLine({ lookup, finding }: { lookup: Entry['address_lookup']; find
       <Text style={[styles.mute, { flex: 1, color: colors.amber }]}>
         {lookup.google ? `Google: ${lookup.google} · ` : ''}Check: {FLAG_TEXT[lookup.flag]}
       </Text>
+    </View>
+  );
+}
+
+/** An empty standard field: "Add date", "Add phone" (change F, O). */
+function AddText({ label }: { label: string }) {
+  return <Text style={styles.addText}>Add {label.charAt(0).toLowerCase() + label.slice(1)}</Text>;
+}
+
+/**
+ * The star (change B): off for Idea, on for Shortlisted, Planned and Done. Done is set in the
+ * travel app, so the star cannot be clicked then.
+ */
+function StarButton({ on, locked, onPress }: { on: boolean; locked: boolean; onPress: () => void }) {
+  const label = locked ? 'Done' : on ? 'Starred. Click to make it an idea again' : 'Not starred. Click to shortlist';
+  return (
+    <Pressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked: on, disabled: locked }}
+      accessibilityLabel={label}
+      disabled={locked}
+      onPress={onPress}
+      {...({ title: label } as object)}
+      style={({ hovered, pressed }: PressState) => [styles.star, hovered && !locked && { backgroundColor: colors.sel }, pressed && !locked && { backgroundColor: colors.press }]}
+    >
+      <Icon name="star" size={20} color={on ? STAR : colors.mute} fill={on ? STAR : 'none'} />
+    </Pressable>
+  );
+}
+
+const RESERVATION_ORDER: BookingStatus[] = ['not_needed', 'to_book', 'booked'];
+const RESERVATION_TINT: Record<BookingStatus, string> = { not_needed: colors.mute, to_book: colors.amber, booked: colors.accent };
+
+/**
+ * Reservation (change C): a small three-position switch, Not booked / To book / Booked. Only the
+ * current status is written, small, underneath. Click a position, or use the arrow keys.
+ */
+function ReservationSwitch({ value, onChange }: { value: BookingStatus; onChange: (v: BookingStatus) => void }) {
+  const i = RESERVATION_ORDER.indexOf(value);
+  const tint = RESERVATION_TINT[value];
+  return (
+    <View
+      accessibilityRole="adjustable"
+      accessibilityLabel={`Reservation: ${RESERVATION_LABEL[value]}`}
+      accessibilityValue={{ text: RESERVATION_LABEL[value] }}
+      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      onAccessibilityAction={(e) => {
+        const next = RESERVATION_ORDER[i + (e.nativeEvent.actionName === 'increment' ? 1 : -1)];
+        if (next) onChange(next);
+      }}
+      style={styles.reservation}
+    >
+      <View style={styles.track}>
+        <View style={[styles.trackFill, { width: `${i * 50}%`, backgroundColor: tint }]} />
+        {RESERVATION_ORDER.map((s, j) => (
+          <Pressable
+            key={s}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: s === value }}
+            accessibilityLabel={RESERVATION_LABEL[s]}
+            onPress={() => s !== value && onChange(s)}
+            {...({ title: RESERVATION_LABEL[s] } as object)}
+            style={[styles.stop, { left: `${j * 50}%` }]}
+          >
+            <View style={[styles.knob, s === value ? { backgroundColor: tint, borderColor: tint, transform: [{ scale: 1.25 }] } : j < i && { backgroundColor: tint, borderColor: tint }]} />
+          </Pressable>
+        ))}
+      </View>
+      <Text style={[styles.reservationLabel, { color: value === 'not_needed' ? colors.mute : tint }]}>{RESERVATION_LABEL[value]}</Text>
     </View>
   );
 }
@@ -1358,19 +1466,40 @@ const firstError = (errors: DraftErrors, prefix: string) => Object.entries(error
 const shortUrl = (u: string) => u.trim().replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
 
 const ROW = dense ? 30 : control;
+/** The star when on (amber, as in the mockup's star). */
+const STAR = '#d98a1c';
 
 const styles = StyleSheet.create({
   panel: { flex: 1, backgroundColor: colors.card },
   body: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: space.xl, gap: 6 },
-  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 2 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
+  typeIcon: { height: 28, justifyContent: 'center', paddingLeft: 2 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 0 },
+  star: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  reservation: { alignItems: 'center', gap: 3, paddingTop: 4 },
+  track: { width: 40, height: 12, borderRadius: 6, backgroundColor: colors.sel, borderWidth: 1, borderColor: colors.line },
+  trackFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 6, opacity: 0.35 },
+  stop: { position: 'absolute', top: -5, width: 20, height: 20, marginLeft: -10, alignItems: 'center', justifyContent: 'center' },
+  knob: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: colors.mute, backgroundColor: colors.card },
+  reservationLabel: { fontFamily: font.family, fontSize: 11, lineHeight: 13 },
+  addText: { fontFamily: font.family, fontSize: 14, lineHeight: 19, color: colors.faint },
+  indent: { paddingLeft: 28 },
+  aiNote: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    padding: space.sm,
+    marginVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.amberLine,
+    backgroundColor: colors.amberBg,
+  },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 6, paddingHorizontal: 4, paddingVertical: 2, alignSelf: 'flex-start' },
   title: { fontFamily: font.family, fontSize: 18, lineHeight: 24, fontWeight: '700', color: colors.ink },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, alignItems: 'center' },
   description: { fontFamily: font.family, fontSize: 14.5, lineHeight: 21, color: colors.ink },
-  block: { borderRadius: 6, paddingHorizontal: 4, paddingVertical: 3, gap: 1 },
   when: { fontFamily: font.family, fontSize: 14.5, fontWeight: '700', color: colors.ink },
-  whenSub: { fontFamily: font.family, fontSize: 14, color: colors.ink },
-  strong: { fontWeight: '700' },
   amberStrong: { color: colors.amber, fontWeight: '600' },
   mute: { fontFamily: font.family, fontSize: 12.5, color: colors.mute },
   choices: { borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: space.sm, gap: 2 },

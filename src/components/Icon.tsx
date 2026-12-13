@@ -45,6 +45,8 @@ const PATHS = {
   bag: 'M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2',
   tree: 'M12 3l6 9h-4l4 6H6l4-6H6zM12 18v3',
   dot: 'M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6',
+  tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
+  flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
   user: 'M12 4a4 4 0 1 0 0 8a4 4 0 1 0 0-8M4 21c0-4 3.6-6 8-6s8 2 8 6',
 } as const;
 
@@ -52,7 +54,7 @@ export type IconName = keyof typeof PATHS;
 
 const FALLBACK: Partial<Record<IconName, string>> = { add: '+', close: '×', chevronLeft: '‹', chevronRight: '›', first: '«', last: '»', caret: '▾', check: '✓' };
 
-export function Icon({ name, size = 16, color = 'currentColor', strokeWidth = 1.8 }: { name: IconName; size?: number; color?: string; strokeWidth?: number }) {
+export function Icon({ name, size = 16, color = 'currentColor', strokeWidth = 1.8, fill = 'none' }: { name: IconName; size?: number; color?: string; strokeWidth?: number; fill?: string }) {
   if (Platform.OS !== 'web') return <Text style={{ fontSize: size, color: color === 'currentColor' ? undefined : color }}>{FALLBACK[name] ?? '•'}</Text>;
   return createElement(
     'svg',
@@ -60,7 +62,7 @@ export function Icon({ name, size = 16, color = 'currentColor', strokeWidth = 1.
       width: size,
       height: size,
       viewBox: '0 0 24 24',
-      fill: 'none',
+      fill,
       stroke: color,
       strokeWidth,
       strokeLinecap: 'round',
@@ -73,7 +75,7 @@ export function Icon({ name, size = 16, color = 'currentColor', strokeWidth = 1.
   );
 }
 
-/** Icon for an entry type (standard types; anything else gets a dot). */
+/** Icon for an entry type (standard types; custom types get a plain tag, change A). */
 export function typeIcon(type: string, transportMode?: string | null): IconName {
   switch (type) {
     case 'Stay':
@@ -87,7 +89,7 @@ export function typeIcon(type: string, transportMode?: string | null): IconName 
     case 'Tours and tickets':
       return 'ticket';
     case 'Activities':
-      return 'star';
+      return 'flag';
     case 'Sites':
       return 'pin';
     case 'Museums and galleries':
@@ -99,6 +101,6 @@ export function typeIcon(type: string, transportMode?: string | null): IconName 
     case 'To buy or try':
       return 'bag';
     default:
-      return 'dot';
+      return 'tag';
   }
 }

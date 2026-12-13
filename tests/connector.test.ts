@@ -61,6 +61,12 @@ describe('add_entry payloads', () => {
     expect(r.payload.checked_at).toBeNull();
   });
 
+  it("keeps a tour's meeting point and marks it for review", () => {
+    const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Food walk', type: 'Tours and tickets', meeting_point: 'Praça do Comércio, by the arch' }, ctx, undefined, NOW));
+    expect((r.payload.custom_metadata as Record<string, unknown>).meeting_point).toBe('Praça do Comércio, by the arch');
+    expect(Object.keys(r.payload.ai_fields as object)).toContain('custom_metadata.meeting_point');
+  });
+
   it('accepts an explicit UTC offset as the zone', () => {
     const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Walk', type: 'Nature and walks', date: '2030-05-03', start_time: '09:30', time_zone: '+01:00' }, ctx, undefined, NOW));
     expect(r.payload.start_at).toBe('2030-05-03T08:30:00.000Z');

@@ -186,6 +186,7 @@ export function MenuChip<T extends string>({
   icon,
   dashed,
   filled,
+  plain,
 }: {
   label: string;
   value: T;
@@ -200,6 +201,8 @@ export function MenuChip<T extends string>({
   dashed?: boolean;
   /** Tinted background (Booked, To book). */
   filled?: boolean;
+  /** Plain text until clicked (no border or caret), as in the details panel's Entry type row. */
+  plain?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const current = options.find((o) => o.value === value)?.label ?? value;
@@ -215,6 +218,7 @@ export function MenuChip<T extends string>({
         onPress={() => setOpen(true)}
         style={({ pressed, hovered }: PressState) => [
           styles.chip,
+          plain && styles.chipPlain,
           tone !== 'neutral' && { borderColor: t.line },
           filled && { backgroundColor: t.bg },
           dashed && styles.dashed,
@@ -225,7 +229,7 @@ export function MenuChip<T extends string>({
         {aiFilled ? <AiDot /> : null}
         {icon ? <Icon name={icon} size={13} color={ink} strokeWidth={2} /> : null}
         <Text style={[styles.chipText, { color: ink }]}>{current}</Text>
-        {disabled ? null : <Icon name="caret" size={11} color={colors.mute} strokeWidth={2} />}
+        {disabled || plain ? null : <Icon name="caret" size={11} color={colors.mute} strokeWidth={2} />}
       </Pressable>
       <Modal transparent visible={open} animationType="fade" onRequestClose={() => setOpen(false)}>
         <Pressable accessibilityLabel="Close list" style={styles.menuBackdrop} onPress={() => setOpen(false)}>
@@ -558,6 +562,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   dashed: { borderStyle: 'dashed' },
+  chipPlain: { borderColor: 'transparent', backgroundColor: 'transparent', paddingHorizontal: 4 },
   chipHover: { backgroundColor: colors.hover },
   chipPress: { backgroundColor: colors.sel },
   chipText: { fontFamily: font.family, fontSize: 12.5, fontWeight: '500', color: colors.ink },

@@ -39,6 +39,41 @@ export const BOOKING_LABEL: Record<BookingStatus, string> = {
   booked: 'Booked',
 };
 
+/** Reservation as shown in the details panel (change C): "Not needed" reads "Not booked". No data change. */
+export const RESERVATION_LABEL: Record<BookingStatus, string> = {
+  not_needed: 'Not booked',
+  to_book: 'To book',
+  booked: 'Booked',
+};
+
+/** A tour's meeting point (change O), kept in custom_metadata like opening hours. */
+export const MEETING_KEY = 'meeting_point';
+export const MEETING_AI_PATH = `custom_metadata.${MEETING_KEY}`;
+
+/** Fields a type shows in the details panel even when blank (change O). */
+export type StandardField = 'stay_policy' | 'breakfast' | 'route' | 'hours' | 'phone' | 'website' | 'meeting_point';
+
+const DO_AND_SEE_FIELDS: StandardField[] = ['hours', 'website'];
+const STANDARD_FIELDS: Record<StandardType, StandardField[]> = {
+  Stay: ['stay_policy', 'phone', 'website', 'breakfast'],
+  'Getting around': ['route'],
+  Restaurants: ['hours', 'phone', 'website'],
+  'Tours and tickets': ['meeting_point', 'website'],
+  Activities: DO_AND_SEE_FIELDS,
+  Sites: DO_AND_SEE_FIELDS,
+  'Museums and galleries': DO_AND_SEE_FIELDS,
+  'Nature and walks': DO_AND_SEE_FIELDS,
+  Markets: DO_AND_SEE_FIELDS,
+  'Cafés and treats': DO_AND_SEE_FIELDS,
+  Shopping: DO_AND_SEE_FIELDS,
+  'To buy or try': [],
+};
+
+/** The standard fields of a type (custom types have none beyond date, address and description). */
+export function standardFields(type: string): StandardField[] {
+  return isStandardType(type) ? STANDARD_FIELDS[type] : [];
+}
+
 export function defaultBookingStatus(type: string): BookingStatus {
   return TO_BOOK_BY_DEFAULT.includes(type) ? 'to_book' : 'not_needed';
 }
