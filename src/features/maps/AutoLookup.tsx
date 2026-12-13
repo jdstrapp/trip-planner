@@ -1,29 +1,28 @@
-// Addresses added without a Google lookup (by Claude through the connector) are looked up once,
-// one at a time, while the trip is open (change G). A failed lookup is saved as "failed", so it is
-// not repeated; the owner can look it up again from the details panel. Renders nothing.
-import { useEffect, useRef } from 'react';
+// Background work while the trip is open, one entry at a time and once per entry per visit:
+// addresses added without a Google lookup (by Claude through the connector, change G), and
+// opening hours that are missing or stale before the trip (change N). Renders nothing.
+import { useEffect, useRef, useState } from 'react';
 
 import type { Entry } from '@/data/models';
-import { needsAutoLookup } from './findAll';
 
-export function AutoLookup({ entries, lookUp }: { entries: Entry[]; lookUp: (e: Entry) => Promise<unknown> }) {
+export function AutoLookup({ entries, needs, run }: { entries: Entry[]; needs: (e: Entry) => boolean; run: (e: Entry) => Promise<unknown> }) {
   const tried = useRef(new Set<string>());
-  const busy = useRef(false);
-  const run = useRef(lookUp);
+  const [busy, setBusy] = useState(false);
+  const latest = useRef({ needs, run });
   useEffect(() => {
-    run.current = lookUp;
+    latest.current = { needs, run };
   });
   useEffect(() => {
-    if (busy.current) return;
-    const next = entries.find((e) => needsAutoLookup(e) && !tried.current.has(e.id));
+    if (busy) return;
+    const next = entries.find((e) => latest.current.needs(e) && !tried.current.has(e.id));
     if (!next) return;
     tried.current.add(next.id);
-    busy.current = true;
-    run.current(next)
+    setBusy(true);
+    latest.current
+      .run(next)
       .catch(() => undefined)
-      .finally(() => {
-        busy.current = false;
-      });
-  }, [entries]);
+      // Done: look for the next one (the entries may not have changed if nothing was saved).
+      .finally(() => setBusy(false));
+  }, [entries, busy]);
   return null;
 }

@@ -12,6 +12,8 @@ export type AddressLookup = {
   flag: AddressFlag | null;
   /** When the lookup ran (ISO). */
   at: string;
+  /** Google's place ID, for opening hours (change N). */
+  place_id?: string | null;
 };
 
 export const FLAG_TEXT: Record<AddressFlag, string> = {
@@ -40,6 +42,7 @@ export type LookupResult = {
   partial?: boolean;
   /** Google's address parts (long and short names), for comparing with the original. */
   parts?: string[];
+  placeId?: string;
 };
 
 /** Lower case, accents and punctuation removed, so "Bến Thành" matches "Ben Thanh". */
@@ -107,7 +110,7 @@ export type LookupOutcome = {
 export function outcomeOf(original: string, r: LookupResult, ref: { lat: number; lng: number } | null, now = new Date()): LookupOutcome {
   const flag = flagFor(original, r, ref);
   return {
-    lookup: { google: r.address || null, flag, at: now.toISOString() },
+    lookup: { google: r.address || null, flag, at: now.toISOString(), place_id: r.placeId ?? null },
     latitude: r.lat,
     longitude: r.lng,
     pin_status: flag ? 'approximate' : 'verified',
@@ -120,8 +123,8 @@ export function noPin(flag: AddressFlag, now = new Date()): LookupOutcome {
 }
 
 /** The owner chose this place (a suggestion, or one of several): it is right by definition. */
-export function chosen(r: Pick<LookupResult, 'address' | 'lat' | 'lng'>, now = new Date()): LookupOutcome {
-  return { lookup: { google: r.address || null, flag: null, at: now.toISOString() }, latitude: r.lat, longitude: r.lng, pin_status: 'verified' };
+export function chosen(r: Pick<LookupResult, 'address' | 'lat' | 'lng' | 'placeId'>, now = new Date()): LookupOutcome {
+  return { lookup: { google: r.address || null, flag: null, at: now.toISOString(), place_id: r.placeId ?? null }, latitude: r.lat, longitude: r.lng, pin_status: 'verified' };
 }
 
 /** "Looks right": the flag clears and the pin counts as exact. */

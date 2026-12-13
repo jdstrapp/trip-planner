@@ -37,6 +37,8 @@ import { directionsOrigin, directionsUrl, money, placeQuery, telUrl } from './fa
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
+import { dayText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
+import { hoursOf, hoursPlace, withGoogleHours } from './hoursFetch';
 
 type Props = {
   trip: Trip;
@@ -242,7 +244,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     const base = { ...d, address: finder != null && loaded.address.trim() ? loaded.address : s.text };
     try {
       const pin = await pinForPlace(s.placeId, token);
-      await commit(pin ? withOutcome(base, chosen(pin)) : withOutcome(base, noPin('not_found')), 'address');
+      const next = pin ? withOutcome(base, chosen(pin)) : withOutcome(base, noPin('not_found'));
+      await commit(await withGoogleHours(next, hoursPlace(next.address_lookup)), 'address');
     } catch {
       await commit(withOutcome(base, noPin('failed')), 'address');
     } finally {
@@ -261,7 +264,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
         (q) => pinForAddress(q, near),
       );
       if (several.length) setChoices(several as Found[]);
-      await commit(withOutcome(base, outcome), key);
+      await commit(await withGoogleHours(withOutcome(base, outcome), hoursPlace(outcome.lookup)), key);
     } finally {
       setFinding(false);
     }
@@ -277,12 +280,14 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   /** The owner chose one of several matching places: Google's address is that place's. */
   const chooseFound = async (f: Found) => {
     setChoices(null);
-    await commit(withOutcome(d, chosen(f)));
+    const next = withOutcome(d, chosen(f));
+    await commit(await withGoogleHours(next, hoursPlace(next.address_lookup)));
   };
   /** "Looks right": the owner vouches for Google's address; the flag clears and the pin is exact. */
-  const looksRight = () => {
+  const looksRight = async () => {
     if (!d.address_lookup) return;
-    apply({ ...d, address_lookup: confirmed(d.address_lookup), pin_status: d.latitude != null ? 'verified' : d.pin_status });
+    const next = { ...d, address_lookup: confirmed(d.address_lookup), pin_status: d.latitude != null ? ('verified' as const) : d.pin_status };
+    apply(await withGoogleHours(next, hoursPlace(next.address_lookup)));
   };
   const findPin = () => {
     setChoices(null);
@@ -293,6 +298,39 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const flag = lookup?.flag ?? null;
   /** Retry shows only when the lookup failed or is flagged, or an address was never looked up. */
   const canRetry = !isNew && !finding && !!d.address.trim() && (!!flag || !lookup);
+
+  // ---- Opening hours (change N) ---------------------------------------------------------------
+
+  const hours = hoursOf(d.custom_metadata);
+  const keepsHours = hasHours(d.type);
+  const [hoursText, setHoursText] = useState('');
+  const [showWeek, setShowWeek] = useState(false);
+  const setHours = (base: EntryDraft, h: OpeningHours | null): EntryDraft => {
+    const meta = { ...base.custom_metadata };
+    if (h) meta[HOURS_KEY] = h;
+    else delete meta[HOURS_KEY];
+    return { ...base, custom_metadata: meta };
+  };
+  const editHours = () => {
+    setHoursText(hours?.periods ? toText(hours.periods) : '');
+    startEdit('hours');
+  };
+  /** Typed hours are the owner's: Google never replaces them. Cleared text removes the hours. */
+  const saveHours = () => {
+    if (!hoursText.trim()) return void commit(setHours(d, null), 'hours');
+    const r = parseHours(hoursText);
+    if (!r.ok) return setErrors({ hours: r.error });
+    void commit(setHours(d, { periods: r.periods, source: 'owner', at: new Date().toISOString() }), 'hours');
+  };
+  /** Replaces the owner's hours with Google's current ones (only if Google has some). */
+  const takeGoogleHours = async () => {
+    const next = await withGoogleHours(setHours(d, null), hoursPlace(d.address_lookup));
+    if (hoursOf(next.custom_metadata)) apply(next);
+  };
+  const hoursSource = (h: OpeningHours) => (h.source === 'owner' ? 'Edited by you' : h.source === 'claude' ? 'From Claude' : `Google, ${formatDate(h.at.slice(0, 10))}`);
+  const endParsed = d.end_time ? parseTypedTime(d.end_time) : null;
+  /** A quiet note when a timed visit falls outside the hours (never an alert). */
+  const hoursNote = !isStay && !isTransport && d.date && startParsed && !d.end_date ? visitNote(hours, d.date, startParsed, endParsed, fmt) : null;
 
   const children = entry ? allEntries.filter((e) => e.parent_entry_id === entry.id) : [];
   const parent = d.parent_entry_id ? allEntries.find((e) => e.id === d.parent_entry_id) : undefined;
@@ -379,6 +417,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   addText('website', 'Website');
   addText('reserve_url', 'Booking page');
   addText('notes', 'Notes');
+  if (keepsHours && !hours) addItems.push({ label: 'Opening hours', onPress: editHours });
   if (isStay && st && !st.check_in_time && !st.check_out_time) addItems.push({ label: 'Hotel check-in and check-out times', onPress: () => startEdit('policy') });
   if (!d.source.trim() && !d.source_url.trim()) addItems.push({ label: 'Source', onPress: () => startEdit('source') });
 
@@ -652,6 +691,12 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             </View>
           )
         ) : null}
+        {hoursNote && editing !== 'when' ? (
+          <View style={styles.googleLine}>
+            <Icon name="clock" size={12} color={colors.mute} />
+            <Text style={[styles.mute, { flex: 1 }]}>{hoursNote}</Text>
+          </View>
+        ) : null}
 
         {/* Facts: one row each; the icon at the end opens it */}
         <View style={styles.facts}>
@@ -671,7 +716,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               {canRetry && (flag === 'several' || flag === 'imprecise' || flag === 'not_found') ? (
                 <Button label="Choose the place" icon="pin" variant="link" compact onPress={findPin} />
               ) : null}
-              {flag && CAN_CONFIRM.includes(flag) ? <Button label="Looks right" icon="check" variant="link" compact onPress={looksRight} /> : null}
+              {flag && CAN_CONFIRM.includes(flag) ? <Button label="Looks right" icon="check" variant="link" compact onPress={() => void looksRight()} /> : null}
             </View>
           ) : null}
           {choices && editing !== 'address' ? (
@@ -699,6 +744,57 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 </Pressable>
               ))}
               <Button label="None of these" variant="link" compact onPress={() => setChoices(null)} />
+            </View>
+          ) : null}
+          {keepsHours && (hours || editing === 'hours') ? (
+            editing === 'hours' ? (
+              <Editor title="Opening hours" onDone={saveHours} onCancel={cancel} error={err('hours')}>
+                <Field
+                  label="Hours, one line per day or days"
+                  value={hoursText}
+                  onChangeText={setHoursText}
+                  multiline
+                  hint='For example "Mon-Fri: 9:00-17:00", "Sat 10-14" and "Sun: closed". Days not listed are closed. Clear it to remove the hours.'
+                />
+              </Editor>
+            ) : (
+              <FactRow
+                icon="clock"
+                label="Opening hours"
+                ai={!!ai[HOURS_AI_PATH]}
+                onPress={editHours}
+                action={hours?.periods && entryDate && !isStay ? <IconButton label={showWeek ? 'Hide the week' : 'Show the whole week'} icon="calendar" onPress={() => setShowWeek(!showWeek)} /> : undefined}
+              >
+                {!hours?.periods ? (
+                  <Text style={styles.mute}>No opening hours known · {hours ? hoursSource(hours) : ''}</Text>
+                ) : (
+                  <View style={{ gap: 2 }}>
+                    {entryDate && !isStay ? (
+                      <Text style={styles.value}>
+                        {dayText(hours.periods, weekdayOf(entryDate), fmt) === 'Closed'
+                          ? `Closed ${formatDate(entryDate, { weekday: true })}`
+                          : `Open ${formatDate(entryDate, { weekday: true })}: ${dayText(hours.periods, weekdayOf(entryDate), fmt)}`}
+                      </Text>
+                    ) : null}
+                    {showWeek || !entryDate || isStay
+                      ? weekLines(hours.periods, fmt).map(([day, t]) => (
+                          <Text key={day} style={styles.value}>
+                            <Text style={styles.mute}>{day} </Text>
+                            {t}
+                          </Text>
+                        ))
+                      : null}
+                    <Text style={styles.mute}>{hoursSource(hours)}</Text>
+                  </View>
+                )}
+              </FactRow>
+            )
+          ) : null}
+          {hours?.google_differs && editing !== 'hours' ? (
+            <View style={styles.lookupActions}>
+              <Text style={[styles.mute, { color: colors.amber }]}>Google now shows different hours.</Text>
+              <Button label="Use Google's hours" variant="link" compact onPress={() => void takeGoogleHours()} />
+              <Button label="Keep mine" variant="link" compact onPress={() => apply(setHours(d, { ...hours, google_differs: false }))} />
             </View>
           ) : null}
           {textRow('local_name', 'translate', { label: 'Local name', display: <Text style={styles.value}>{d.local_name} <Text style={styles.mute}>· for drivers</Text></Text> })}

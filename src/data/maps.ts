@@ -2,11 +2,12 @@
 // the server; the browser only sends the owner's session. Types mirror the function's logic.ts.
 import { FunctionsHttpError } from '@supabase/supabase-js';
 
+import { fromGoogle } from '@/domain/hours';
 import { supabase } from './supabase/client';
 
 export type LatLng = { lat: number; lng: number };
 export type PinStatus = 'verified' | 'approximate' | 'missing';
-export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus; partial?: boolean; parts?: string[] };
+export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus; partial?: boolean; parts?: string[]; placeId?: string };
 export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
 /** A place found by a text search: a pin plus the place's own name. */
 export type Found = Pin & { placeId: string; name: string };
@@ -40,6 +41,10 @@ export const pinForPlace = (placeId: string, sessionToken: string) =>
 
 export const pinForAddress = (address: string, near?: LatLng | null) =>
   callMaps<{ pin: Pin | null }>({ action: 'geocode', address, near: near ?? null }).then((r) => r.pin);
+
+/** A place's weekly opening hours from Google (change N); null when Google has none. */
+export const hoursForPlace = (placeId: string) =>
+  callMaps<{ hours: unknown }>({ action: 'hours', placeId }).then((r) => fromGoogle(r.hours));
 
 /** Up to five places for a text (an address, a name, "TPE airport"), best first. */
 export const findPlaces = (query: string, near?: LatLng | null, kind?: FindKind | null) =>

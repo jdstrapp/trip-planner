@@ -130,6 +130,9 @@ const entryFields = {
   end_date: isoDate('Local end date, only if it ends on a later day'),
   time_zone: optText('IANA time zone of the place (e.g. Europe/Lisbon) or offset (+01:00). Required with times.'),
   place: optText('For an idea not yet on a day: the name of one of the trip\'s places (from get_trip).'),
+  opening_hours: optText(
+    'Weekly opening hours in local time, only when the source states them: "Mon-Fri: 9:00-17:00; Sat: 10:00-14:00; Sun: closed". Days left out are closed. The app also fetches hours from Google once the address is looked up; Google\'s replace these.',
+  ),
   stay: stayShape,
   transport: transportShape,
   booking: bookingShape,

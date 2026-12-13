@@ -18,7 +18,8 @@ import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
 import { findPlaces, pinForAddress } from '@/data/maps';
 import { lookUp, outcomeOf } from '@/domain/addressCheck';
 import { AutoLookup } from '@/features/maps/AutoLookup';
-import { hotelRef, judge, needsPin, pinQuery } from '@/features/maps/findAll';
+import { hotelRef, judge, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
+import { hoursPlace, needsHours, withGoogleHours } from '@/features/entries/hoursFetch';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { LEG_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { EntryDetails } from '@/features/entries/EntryDetails';
@@ -272,10 +273,20 @@ export default function TripScreen() {
     const near = h ? { lat: h.latitude!, lng: h.longitude! } : null;
     const { outcome } = await lookUp((e.address ?? '').trim(), hotelRef(e, all), (q) => findPlaces(q, near), (q) => pinForAddress(q, near));
     const before = entryToDraft(e, ctx);
-    const out = draftToPayload({ ...before, address_lookup: outcome.lookup, latitude: outcome.latitude, longitude: outcome.longitude, pin_status: outcome.pin_status }, ctx, before);
+    const looked = { ...before, address_lookup: outcome.lookup, latitude: outcome.latitude, longitude: outcome.longitude, pin_status: outcome.pin_status };
+    const out = draftToPayload(await withGoogleHours(looked, hoursPlace(outcome.lookup)), ctx, before);
     if (!out.ok) return null;
     await save.mutateAsync(out.payload);
     return outcome;
+  }
+
+  /** Opening hours fetched again (missing, or stale before the trip); saved only if they changed. */
+  async function refreshHours(e: Entry) {
+    const before = entryToDraft(e, ctx);
+    const next = await withGoogleHours(before, hoursPlace(e.address_lookup));
+    if (next === before) return;
+    const out = draftToPayload(next, ctx, before);
+    if (out.ok) await save.mutateAsync(out.payload);
   }
 
   /**
@@ -697,7 +708,8 @@ export default function TripScreen() {
         {details && !wide ? <View style={[styles.overlay, medium ? { width: detailsW, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
       </View>
 
-      <AutoLookup entries={all} lookUp={lookUpEntry} />
+      <AutoLookup entries={all} needs={needsAutoLookup} run={lookUpEntry} />
+      <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
       <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
       <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
       <AddDialog visible={adding !== null} onClose={() => setAdding(null)} onStart={startAdd} initial={adding ?? undefined} />

@@ -16,7 +16,7 @@ export type PinStatus = 'verified' | 'approximate' | 'missing';
  * A pin. partial: Google matched only part of the text. parts: the address's parts (long and
  * short names), so the app can check them against the owner's original address (change G).
  */
-export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus; partial?: boolean; parts?: string[] };
+export type Pin = { address: string; lat: number; lng: number; pin_status: PinStatus; partial?: boolean; parts?: string[]; placeId?: string };
 export type Suggestion = { placeId: string; text: string; main: string; secondary: string };
 /** A place found by a text search: a pin plus the place's own name. */
 export type Found = Pin & { placeId: string; name: string };
@@ -29,6 +29,7 @@ export type Leg = { mode: LegMode; minutes: number; meters: number; polyline: st
 export type MapsRequest =
   | { action: 'autocomplete'; input: string; sessionToken: string; near?: LatLng | null }
   | { action: 'details'; placeId: string; sessionToken: string }
+  | { action: 'hours'; placeId: string }
   | { action: 'geocode'; address: string; near?: LatLng | null }
   | { action: 'find'; query: string; near?: LatLng | null; kind?: FindKind | null }
   | { action: 'route'; origin: LatLng; destination: LatLng; mode: LegMode; departAt?: string | null };
@@ -55,6 +56,11 @@ export function parseRequest(body: unknown): MapsRequest | string {
       const placeId = str(body.placeId, 300);
       if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId) || !token) return 'details needs placeId and sessionToken.';
       return { action: 'details', placeId, sessionToken: token };
+    }
+    case 'hours': {
+      const placeId = str(body.placeId, 300);
+      if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId)) return 'hours needs placeId.';
+      return { action: 'hours', placeId };
     }
     case 'geocode': {
       const address = str(body.address, 300);
@@ -90,6 +96,14 @@ export function autocompleteBody(r: Extract<MapsRequest, { action: 'autocomplete
 
 /** Place Details: only the Essentials fields (address and location), to stay in the cheapest tier. */
 export const DETAILS_FIELDS = 'id,formattedAddress,location';
+
+/** Opening hours (change N): one field, asked only for types that keep hours. */
+export const HOURS_FIELDS = 'regularOpeningHours';
+
+/** Google's weekly hours, passed on as Google gives them (the app converts them). */
+export function hoursFrom(json: unknown): unknown {
+  return isObj(json) && isObj(json.regularOpeningHours) ? { periods: json.regularOpeningHours.periods ?? [] } : null;
+}
 
 /** Text Search: up to five places, so the app can ask "which one?" only when it is unclear. */
 export const SEARCH_FIELDS = 'places.id,places.displayName,places.formattedAddress,places.location,places.types,places.addressComponents';
@@ -160,7 +174,13 @@ export function pinFromDetails(json: unknown): Pin | null {
   if (!isObj(json) || !isObj(json.location)) return null;
   const { latitude, longitude } = json.location as Record<string, unknown>;
   if (typeof latitude !== 'number' || typeof longitude !== 'number') return null;
-  return { address: typeof json.formattedAddress === 'string' ? json.formattedAddress : '', lat: latitude, lng: longitude, pin_status: 'verified' };
+  return {
+    address: typeof json.formattedAddress === 'string' ? json.formattedAddress : '',
+    lat: latitude,
+    lng: longitude,
+    pin_status: 'verified',
+    ...(typeof json.id === 'string' ? { placeId: json.id } : {}),
+  };
 }
 
 /** Kinds of result that are a specific place (an airport, a station, a business), not an area. */
@@ -189,6 +209,7 @@ export function pinFromGeocode(json: unknown): Pin | null {
     pin_status: exact ? 'verified' : 'approximate',
     partial,
     parts: partsOf(r.address_components),
+    ...(typeof r.place_id === 'string' ? { placeId: r.place_id } : {}),
   };
 }
 

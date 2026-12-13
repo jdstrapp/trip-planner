@@ -6,6 +6,7 @@
 import { addDays, daysBetween, isIsoDate } from '../../../src/domain/dates.ts';
 import { defaultBookingStatus, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
+import { HOURS_AI_PATH, HOURS_KEY, parseHours, toText, type OpeningHours } from '../../../src/domain/hours.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Row shapes (subset of the database columns this module reads)
@@ -184,6 +185,8 @@ export type EntryFieldsInput = {
   time_zone?: Opt<string>;
   /** Name of one of the trip's places, for an idea not yet on a day. */
   place?: Opt<string>;
+  /** Weekly opening hours as text, e.g. "Mon-Fri: 9:00-17:00; Sun: closed". Empty clears them. */
+  opening_hours?: Opt<string>;
   stay?: StayInput | null;
   transport?: TransportInput | null;
   booking?: BookingInput | null;
@@ -432,6 +435,20 @@ export function buildEntryPayload(
       else errors.push(`date: ${date} is outside the trip (${tripRange(ctx)}).`);
     }
     for (const k of whenKeys) if (has(input, k)) mark(k === 'time_zone' ? 'zone' : k);
+  }
+
+  // Opening hours (change N): Claude's hours, marked for review; Google's later ones replace them.
+  if (has(input, 'opening_hours')) {
+    const text = clean(input.opening_hours);
+    const meta = { ...(p.custom_metadata as Record<string, unknown>) };
+    if (!text) delete meta[HOURS_KEY];
+    else {
+      const r = parseHours(text);
+      if (!r.ok) errors.push(`opening_hours: ${r.error}`);
+      else meta[HOURS_KEY] = { periods: r.periods, source: 'claude', at: now.toISOString() } satisfies OpeningHours;
+    }
+    p.custom_metadata = meta;
+    mark(HOURS_AI_PATH);
   }
 
   // Place for an entry not on a day (ideas). Entries on a day take that day's place.
@@ -690,6 +707,13 @@ export function tripTiming(t: TripRow): string {
   return 'dates not set';
 }
 
+/** "Mon: 09:00-17:00; …; Sun: Closed (from Google)", or undefined when none are stored. */
+function hoursSummary(h: OpeningHours | undefined): string | undefined {
+  if (!h) return undefined;
+  const from = h.source === 'owner' ? 'the owner' : h.source === 'claude' ? 'Claude' : 'Google';
+  return h.periods ? `${toText(h.periods).replace(/\n/g, '; ')} (from ${from})` : `not known (looked up with ${from})`;
+}
+
 export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
   const day = e.day_id ? ctx.days.find((d) => d.id === e.day_id) : undefined;
   const place = e.place_id ? ctx.places.find((p) => p.id === e.place_id) : undefined;
@@ -730,6 +754,7 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
     // The app looks the original address up with Google; Claude sees the result and any doubt.
     google_address: e.address_lookup?.google ?? undefined,
     address_check: e.address_lookup?.flag ?? undefined,
+    opening_hours: hoursSummary(e.custom_metadata?.[HOURS_KEY] as OpeningHours | undefined),
     website: e.website,
     source_url: e.source_url,
     notes: e.notes,
