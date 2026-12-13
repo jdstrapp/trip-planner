@@ -119,6 +119,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     setSnapshot(from);
     setEditing(k);
     setFinder(null);
+    // An entry without a saved time takes the local zone of its day or place.
+    if (k === 'when' && from.date && followZone) setD((p) => ({ ...p, zone: autoZone(zones, p.date || null, p.place_id) }));
     const day = startDate();
     if (!day) return;
     if (k === 'when' && !from.date) setWhen('date', day);
@@ -181,17 +183,20 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   }
 
   const set = <K extends keyof EntryDraft>(k: K, v: EntryDraft[K]) => setD((p) => ({ ...p, [k]: v }));
-  // A new entry's zone follows its date or place until the owner picks one (zoneChosen).
+  // The zone follows the date or place (the local zone there) until the owner picks one
+  // (zoneChosen) or a time has been saved with it: a zone saved without a time means nothing.
+  const followZone = !zoneChosen && (isNew || !loaded.start_time);
+  const followLegZone = !zoneChosen && (isNew || !loaded.transport?.dep_time);
   const setWhen = (k: 'date' | 'place_id', v: string | null) =>
     setD((p) => {
       const next = { ...p, [k]: v } as EntryDraft;
-      return isNew && !zoneChosen ? { ...next, zone: autoZone(zones, next.date || null, next.place_id) } : next;
+      return followZone ? { ...next, zone: autoZone(zones, next.date || null, next.place_id) } : next;
     });
   const setLeg = (patch: Partial<NonNullable<EntryDraft['transport']>>) =>
     setD((p) => {
       if (!p.transport) return p;
       const t = { ...p.transport, ...patch };
-      if (isNew && !zoneChosen) {
+      if (followLegZone) {
         if (patch.dep_date !== undefined) t.dep_zone = autoZone(zones, t.dep_date || null);
         if (patch.arr_date !== undefined) t.arr_zone = autoZone(zones, t.arr_date || null);
       }
@@ -405,7 +410,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const arrive = stTimes ? stayTimeOf(stTimes, 'arrive') : null;
   const leave = stTimes ? stayTimeOf(stTimes, 'leave') : null;
   const hm = (m: number) => fmt(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
-  const placeName = d.place_id ? places.find((p) => p.id === d.place_id)?.name : null;
   const line = dateLine(d, fmt);
   const dateKey = isStay ? 'stay' : isTransport ? 'transport' : 'when';
 
@@ -646,10 +650,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   ) : null}
                 </View>
               ) : (
-                <View style={{ gap: 1 }}>
-                  <AddText label="date" />
-                  {placeName && !isStay && !isTransport ? <Text style={styles.mute}>In {placeName}, not on a day yet</Text> : null}
-                </View>
+                <AddText label="date" />
               )}
             </FactRow>
           )}
@@ -1228,44 +1229,40 @@ function StarButton({ on, locked, onPress }: { on: boolean; locked: boolean; onP
 }
 
 const RESERVATION_ORDER: BookingStatus[] = ['not_needed', 'to_book', 'booked'];
+const RESERVATION_ICON: Record<BookingStatus, IconName> = { not_needed: 'dot', to_book: 'alert', booked: 'check' };
 const RESERVATION_TINT: Record<BookingStatus, string> = { not_needed: colors.mute, to_book: colors.amber, booked: colors.accent };
 
 /**
- * Reservation (change C): a small three-position switch, Not booked / To book / Booked. Only the
- * current status is written, small, underneath. Click a position, or use the arrow keys.
+ * Reservation (change C): a small segmented control with three icons, Not booked / To book /
+ * Booked (each named on hover). Only the current status is written, small, underneath.
  */
 function ReservationSwitch({ value, onChange }: { value: BookingStatus; onChange: (v: BookingStatus) => void }) {
-  const i = RESERVATION_ORDER.indexOf(value);
-  const tint = RESERVATION_TINT[value];
   return (
-    <View
-      accessibilityRole="adjustable"
-      accessibilityLabel={`Reservation: ${RESERVATION_LABEL[value]}`}
-      accessibilityValue={{ text: RESERVATION_LABEL[value] }}
-      accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-      onAccessibilityAction={(e) => {
-        const next = RESERVATION_ORDER[i + (e.nativeEvent.actionName === 'increment' ? 1 : -1)];
-        if (next) onChange(next);
-      }}
-      style={styles.reservation}
-    >
-      <View style={styles.track}>
-        <View style={[styles.trackFill, { width: `${i * 50}%`, backgroundColor: tint }]} />
-        {RESERVATION_ORDER.map((s, j) => (
-          <Pressable
-            key={s}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: s === value }}
-            accessibilityLabel={RESERVATION_LABEL[s]}
-            onPress={() => s !== value && onChange(s)}
-            {...({ title: RESERVATION_LABEL[s] } as object)}
-            style={[styles.stop, { left: `${j * 50}%` }]}
-          >
-            <View style={[styles.knob, s === value ? { backgroundColor: tint, borderColor: tint, transform: [{ scale: 1.25 }] } : j < i && { backgroundColor: tint, borderColor: tint }]} />
-          </Pressable>
-        ))}
+    <View style={styles.reservation}>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Reservation" style={styles.segments}>
+        {RESERVATION_ORDER.map((s, j) => {
+          const on = s === value;
+          return (
+            <Pressable
+              key={s}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={RESERVATION_LABEL[s]}
+              onPress={() => !on && onChange(s)}
+              {...({ title: RESERVATION_LABEL[s] } as object)}
+              style={({ hovered }: PressState) => [
+                styles.segment,
+                j > 0 && styles.segmentLine,
+                hovered && !on && { backgroundColor: colors.hover },
+                on && { backgroundColor: RESERVATION_TINT[s] },
+              ]}
+            >
+              <Icon name={RESERVATION_ICON[s]} size={13} color={on ? '#ffffff' : colors.mute} strokeWidth={2.2} />
+            </Pressable>
+          );
+        })}
       </View>
-      <Text style={[styles.reservationLabel, { color: value === 'not_needed' ? colors.mute : tint }]}>{RESERVATION_LABEL[value]}</Text>
+      <Text style={[styles.reservationLabel, { color: RESERVATION_TINT[value] }]}>{RESERVATION_LABEL[value]}</Text>
     </View>
   );
 }
@@ -1476,11 +1473,10 @@ const styles = StyleSheet.create({
   typeIcon: { height: 28, justifyContent: 'center', paddingLeft: 2 },
   controls: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingLeft: 0 },
   star: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  reservation: { alignItems: 'center', gap: 3, paddingTop: 4 },
-  track: { width: 40, height: 12, borderRadius: 6, backgroundColor: colors.sel, borderWidth: 1, borderColor: colors.line },
-  trackFill: { position: 'absolute', left: 0, top: 0, bottom: 0, borderRadius: 6, opacity: 0.35 },
-  stop: { position: 'absolute', top: -5, width: 20, height: 20, marginLeft: -10, alignItems: 'center', justifyContent: 'center' },
-  knob: { width: 10, height: 10, borderRadius: 5, borderWidth: 1.5, borderColor: colors.mute, backgroundColor: colors.card },
+  reservation: { alignItems: 'center', gap: 2 },
+  segments: { flexDirection: 'row', borderWidth: 1, borderColor: colors.line, borderRadius: 6, overflow: 'hidden' },
+  segment: { width: 28, height: 22, alignItems: 'center', justifyContent: 'center' },
+  segmentLine: { borderLeftWidth: 1, borderLeftColor: colors.line },
   reservationLabel: { fontFamily: font.family, fontSize: 11, lineHeight: 13 },
   addText: { fontFamily: font.family, fontSize: 14, lineHeight: 19, color: colors.faint },
   indent: { paddingLeft: 28 },
