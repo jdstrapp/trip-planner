@@ -215,3 +215,15 @@ describe('before the trip', () => {
     expect(beforeTrip([booked], days, { ...all, alert: 'to_book' }, '2030-01-01', 'UTC')).toHaveLength(0);
   });
 });
+
+describe('map names and colours', () => {
+  it('shortens names and groups types into four kinds', async () => {
+    const { shortName, mapGroup } = await import('../src/domain/entryTypes');
+    expect(shortName('Flight BR 35: Toronto (YYZ) to Taipei (TPE)')).toBe('Flight BR 35');
+    expect(shortName('Airport transfer (La Siesta Premium Saigon)')).toBe('Airport transfer');
+    expect(shortName('War Remnants Museum and Reunification Palace')).toBe('War Remnants Museum a…');
+    expect(['Restaurants', 'Cafés and treats', 'Museums and galleries', 'Tours and tickets', 'Markets', 'To buy or try', 'Stay'].map(mapGroup)).toEqual([
+      'eat', 'eat', 'see', 'see', 'shop', 'shop', 'stay',
+    ]);
+  });
+});

@@ -20,7 +20,8 @@ import { money } from '@/features/entries/facts';
 import { useDayRoute } from '@/features/maps/useDayRoute';
 import type { RouteLeg } from '@/features/maps/useRoute';
 import type { Scope } from '@/features/trip/Sidebar';
-import { calColors, colors, font, space, status, teal } from '@/theme/tokens';
+import { mapGroup } from '@/domain/entryTypes';
+import { calColors, colors, font, mapColors, space, status, teal } from '@/theme/tokens';
 import {
   beforeTrip,
   dayLong,
@@ -147,8 +148,12 @@ function BeforeTrip(p: ItineraryProps) {
   const list = beforeTrip(p.entries, p.days, p.filters, p.today, p.trip.home_time_zone);
   const key = 'before-trip';
   const isClosed = p.closed[key] ?? false;
-  if (!list.length) return null;
   const open = list.filter((d) => d.status !== 'paid' && d.status !== 'passed').length;
+  const empty = (
+    <Text style={[styles.mute, { paddingLeft: 28 }]}>
+      None saved yet. Payments and cancellation deadlines come from each booking&apos;s details (Booked entries); those on trip days show in that day&apos;s All day band.
+    </Text>
+  );
   return (
     <View style={styles.ns}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: !isClosed }} onPress={() => p.onToggle(key, !isClosed)} style={styles.nsHead}>
@@ -156,11 +161,13 @@ function BeforeTrip(p: ItineraryProps) {
         <Text accessibilityRole="header" style={styles.nsTitle}>
           {p.days.length ? 'Before the trip' : 'Deadlines and payments'}
         </Text>
-        <Text style={styles.mute}>{`${open} still to do · ${list.length - open} paid or passed`}</Text>
+        <Text style={styles.mute}>{list.length ? `${open} still to do · ${list.length - open} paid or passed` : 'nothing before the trip'}</Text>
       </Pressable>
       {isClosed
         ? null
-        : list.map((d, k) => {
+        : !list.length
+          ? empty
+          : list.map((d, k) => {
             const done = d.status === 'paid' || d.status === 'passed';
             const urgent = d.status === 'overdue';
             const tone = urgent ? colors.red : done ? colors.mute : d.status === 'due' || d.status === 'soon' ? colors.amber : colors.ink;
@@ -385,6 +392,8 @@ function Row({
   const start = e.start_at && e.start_time_zone ? utcToLocal(e.start_at, e.start_time_zone) : null;
   const end = e.end_at && (e.end_time_zone ?? e.start_time_zone) ? utcToLocal(e.end_at, (e.end_time_zone ?? e.start_time_zone)!) : null;
   const note = ev.stay?.note ?? (hasHours(e.type) && start && start.date === date ? visitNote(h, date, start.time, end?.date === date ? end.time : null, fmt) : null);
+  // The same colour as the entry's pin on the map.
+  const markColor = mark === 'H' ? teal[700] : mapColors[e.transport ? 'travel' : e.breakfast_of ? 'eat' : mapGroup(e.type)];
   const tone = st?.tone === 'green' ? colors.green : st?.tone === 'amber' ? colors.amber : colors.mute;
   return (
     <Pressable
@@ -397,8 +406,8 @@ function Row({
       {numbered ? (
         <View style={styles.markCol} accessibilityLabel={mark ? `Map mark ${mark}` : undefined}>
           {mark ? (
-            <View style={[styles.mark, mark === 'H' && styles.markHotel]}>
-              <Text style={[styles.markText, mark === 'H' && { color: '#ffffff' }]}>{mark}</Text>
+            <View style={[styles.mark, { borderColor: markColor }, mark === 'H' && styles.markHotel]}>
+              <Text style={[styles.markText, { color: markColor }, mark === 'H' && { color: '#ffffff' }]}>{mark}</Text>
             </View>
           ) : null}
         </View>

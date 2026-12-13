@@ -137,6 +137,14 @@ describe('add_entry payloads', () => {
     ))).toMatch(/arrival is before departure/);
   });
 
+  it('guesses a new journey\'s mode from its name when Claude gives none', () => {
+    const r = ok(buildEntryPayload(
+      { trip_id: 'trip-1', title: 'Private transfer: Pù Luông to Hanoi', type: 'Getting around', transport: { departure_date: '2030-05-03', departure_time: '13:00', departure_time_zone: 'Asia/Ho_Chi_Minh' } },
+      ctx, undefined, NOW,
+    ));
+    expect(r.payload.transport).toMatchObject({ transport_mode: 'ride' });
+  });
+
   it('validates links, email and currency', () => {
     const e = fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', website: 'example.com', email: 'nope', booking: { currency: 'euro' } }, ctx));
     expect(e).toMatch(/website: enter a full link/);

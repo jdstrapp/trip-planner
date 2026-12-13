@@ -13,6 +13,8 @@ export type MapPoint = {
   label?: string;
   approximate?: boolean;
   selected?: boolean;
+  /** Pin colour, by the entry's broad kind (hotels are always filled teal). */
+  color?: string;
 };
 
 /** A route line: Google's encoded road path, or a straight (dashed) path between points. */
@@ -26,4 +28,9 @@ export type TripMapProps = {
   label: string;
   /** Where to look when there are no pins: the trip's region (its hotels), never the globe. */
   region?: { lat: number; lng: number }[];
+  /**
+   * The map fits its pins only when this changes (a new place, or a day with another hotel);
+   * filters and choosing an entry keep the owner's zoom. Without it, any change of pins refits.
+   */
+  fitKey?: string;
 };

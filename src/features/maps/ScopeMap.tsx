@@ -8,10 +8,11 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon } from '@/components/Icon';
 import { TripMap, type MapLine, type MapPoint } from '@/components/TripMap';
 import type { Entry, Place, TripDay } from '@/data/models';
+import { MAP_GROUP_LABEL, mapGroup, shortName, type MapGroup } from '@/domain/entryTypes';
 import { pinState } from '@/domain/route';
 import type { ScopePin } from '@/features/plan/itineraryRules';
 import type { Scope } from '@/features/trip/Sidebar';
-import { colors, font, grey, space, teal } from '@/theme/tokens';
+import { colors, font, grey, mapColors, space, teal } from '@/theme/tokens';
 import { useTripRegion } from './AreaMaps';
 import type { DayRoute } from './useDayRoute';
 
@@ -19,7 +20,7 @@ export const MAP_HEIGHT = 220;
 
 const onMap = (e: Entry) => pinState(e) !== 'missing';
 
-function point(e: Entry, kind: MapPoint['kind'], mark: string, selectedId: string | null): MapPoint {
+function point(e: Entry, kind: MapPoint['kind'], mark: string, selectedId: string | null, named: boolean): MapPoint {
   return {
     id: e.id,
     lat: e.latitude!,
@@ -27,7 +28,8 @@ function point(e: Entry, kind: MapPoint['kind'], mark: string, selectedId: strin
     mark,
     title: e.title,
     kind,
-    label: kind === 'hotel' ? e.title : undefined,
+    label: named || kind === 'hotel' ? shortName(e.title) : undefined,
+    color: mapColors[e.breakfast_of ? 'eat' : mapGroup(e.type)],
     approximate: pinState(e) === 'approximate',
     selected: e.id === selectedId,
   };
@@ -39,6 +41,7 @@ export function ScopeMap({
   days,
   entries,
   pins,
+  fitKey,
   hidden,
   route,
   numbers,
@@ -54,6 +57,8 @@ export function ScopeMap({
   days: TripDay[];
   entries: Entry[];
   pins: ScopePin[];
+  /** When this changes the map fits its pins again (see TripMap). */
+  fitKey: string;
   /** Entries in scope that the filter leaves out. */
   hidden: number;
   /** The day's route, in day scope. */
@@ -78,11 +83,11 @@ export function ScopeMap({
     for (const p of pins) {
       if (!onMap(p.entry) || onRoute.has(p.entry.id)) continue;
       // On a day, only the route is numbered; anything else Planned shows as a plain stop.
-      out.push(point(p.entry, p.role === 'hotel' ? 'hotel' : p.role === 'planned' ? 'stop' : 'small', p.role === 'hotel' ? 'H' : numbers?.get(p.entry.id) ?? '•', selectedId));
+      out.push(point(p.entry, p.role === 'hotel' ? 'hotel' : p.role === 'planned' ? 'stop' : 'small', p.role === 'hotel' ? 'H' : numbers?.get(p.entry.id) ?? '•', selectedId, scope.kind !== 'trip'));
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, route?.points, onRoute, selectedId, numbers]);
+  }, [sig, route?.points, onRoute, selectedId, numbers, scope.kind]);
 
   // The whole trip: a dashed line through the places in order (each at its first hotel), not a road.
   const tripLine: MapLine[] = useMemo(() => {
@@ -99,11 +104,14 @@ export function ScopeMap({
 
   const day = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
   const hasSmall = points.some((p) => p.kind === 'small');
+  // Colours in use, named in the key (colour is never the only cue: names show beside pins).
+  const inUse = new Set(points.filter((p) => p.kind !== 'hotel').map((p) => p.color));
+  const groupsShown = (['eat', 'see', 'shop', 'travel'] as MapGroup[]).filter((g) => inUse.has(mapColors[g]));
   const label = scope.kind === 'trip' ? 'Map of the whole trip' : scope.kind === 'place' ? `Map of ${places.find((p) => p.id === scope.id)?.name ?? 'the place'}` : `Map of ${day?.date ?? 'the day'}`;
 
   return (
     <View style={styles.wrap}>
-      <TripMap points={points} lines={lines} onSelect={onSelect} height={MAP_HEIGHT} label={label} region={region} />
+      <TripMap points={points} lines={lines} onSelect={onSelect} height={MAP_HEIGHT} label={label} region={region} fitKey={fitKey} />
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Hide the map"
@@ -115,6 +123,9 @@ export function ScopeMap({
       </Pressable>
       <View style={styles.keyRow} accessibilityLabel="Map key">
         <Key dot={<View style={[styles.dot, styles.dotHotel]}><Text style={styles.dotTextHotel}>H</Text></View>} text="hotel" />
+        {groupsShown.map((g) => (
+          <Key key={g} dot={<View style={[styles.swatch, { borderColor: mapColors[g] }]} />} text={MAP_GROUP_LABEL[g]} />
+        ))}
         <Key dot={<View style={styles.dot}><Text style={styles.dotText}>{route || numbers ? '1' : '•'}</Text></View>} text={route || numbers ? 'planned, in time order (as in the list)' : 'planned'} />
         {hasSmall || scope.kind !== 'trip' ? <Key dot={<View style={styles.small} />} text="not scheduled" /> : null}
         {route && lines.length ? <Key dot={<View style={styles.dash} />} text="route" /> : scope.kind === 'trip' && lines.length ? <Key dot={<View style={styles.dash} />} text="order of places" /> : null}
@@ -178,6 +189,7 @@ const styles = StyleSheet.create({
   dotText: { fontFamily: font.family, fontSize: 8.5, fontWeight: '700', color: teal[800] },
   dotTextHotel: { fontFamily: font.family, fontSize: 8.5, fontWeight: '700', color: '#ffffff' },
   small: { width: 10, height: 10, borderRadius: 5, borderWidth: 2, borderColor: teal[600], backgroundColor: '#ffffff' },
+  swatch: { width: 12, height: 12, borderRadius: 6, borderWidth: 3, backgroundColor: '#ffffff' },
   dash: { width: 16, borderTopWidth: 3, borderStyle: 'dashed', borderColor: teal[500] },
   find: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 },
   findText: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },

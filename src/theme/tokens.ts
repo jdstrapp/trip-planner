@@ -41,6 +41,15 @@ export const status = {
   moon: { 50: '#eceaf7', 700: '#4b4b8f' },
 } as const;
 
+/** Map pin colours by broad kind of entry (owner, Dec 13, 2026); the key names each one. */
+export const mapColors = {
+  stay: teal[700],
+  eat: '#b4441b',
+  see: '#3b5ba5',
+  shop: '#7a4a9a',
+  travel: grey[700],
+} as const;
+
 export const colors = {
   bg: '#ffffff',
   card: '#ffffff',

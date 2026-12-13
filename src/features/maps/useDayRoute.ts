@@ -8,6 +8,8 @@ import type { MapLine, MapPoint } from '@/components/TripMap';
 import type { Entry, TripDay } from '@/data/models';
 import { localSpan, plannedOnDay } from '@/domain/alerts';
 import { addDays } from '@/domain/dates';
+import { mapGroup, shortName } from '@/domain/entryTypes';
+import { mapColors } from '@/theme/tokens';
 import { routeStops, type PlaceMode, type Stop } from '@/domain/route';
 import { stayForNight } from '@/features/entries/facts';
 import { routeTime } from '@/features/plan/dayLabel';
@@ -60,7 +62,8 @@ export function useDayRoute(day: TripDay | null, all: Entry[], shown: Entry[], p
         mark: s.mark,
         title: s.title,
         kind: s.kind === 'hotel' ? 'hotel' : flight ? 'airport' : 'stop',
-        label: s.kind === 'hotel' || end ? s.title : undefined,
+        label: shortName(s.title),
+        color: mapColors[end ? 'travel' : s.entry.breakfast_of ? 'eat' : mapGroup(s.entry.type)],
         approximate: s.at.pin === 'approximate',
         selected: s.entry.id === selectedId,
       });

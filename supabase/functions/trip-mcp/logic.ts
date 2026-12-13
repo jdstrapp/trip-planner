@@ -4,7 +4,7 @@
 // Claude sets as needing review, and formats results. Unit-tested by tests/connector.test.ts.
 
 import { addDays, daysBetween, isIsoDate } from '../../../src/domain/dates.ts';
-import { defaultBookingStatus, MEETING_AI_PATH, MEETING_KEY, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
+import { defaultBookingStatus, guessMode, MEETING_AI_PATH, MEETING_KEY, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
 import { HOURS_AI_PATH, HOURS_KEY, parseHours, toText, type OpeningHours } from '../../../src/domain/hours.ts';
 
@@ -573,7 +573,8 @@ export function buildEntryPayload(
     const dep = leg('departure', curDep, cur?.departure_time_zone ?? null);
     const arr = leg('arrival', curArr, cur?.arrival_time_zone ?? null);
     if (dep.at && arr.at && arr.at < dep.at) errors.push('transport.arrival_time: arrival is before departure.');
-    const mode = has(t, 'mode') ? t.mode : cur?.transport_mode ?? 'flight';
+    // No mode given for a new journey: guessed from its name ("Private transfer" is a ride).
+    const mode = has(t, 'mode') ? t.mode : cur?.transport_mode ?? guessMode(title);
     if (!TRANSPORT_MODES.includes(mode as TransportMode)) errors.push(`transport.mode: use one of ${TRANSPORT_MODES.join(', ')}.`);
     const keep = (k: 'origin' | 'destination' | 'provider_number' | 'seats' | 'route_reference') => (has(t, k) ? clean(t[k]) : cur?.[k] ?? null);
     transport = {

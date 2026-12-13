@@ -152,7 +152,7 @@ describe('changeBooking', () => {
 
 describe('a new journey guesses its mode from its name', () => {
   it('reads transfers as rides, trains, rentals and flights', async () => {
-    const { guessMode } = await import('../src/features/entries/draft');
+    const { guessMode } = await import('../src/domain/entryTypes');
     expect(guessMode('Private transfer: Pù Luông to Hanoi')).toBe('ride');
     expect(guessMode('Grab to the airport')).toBe('ride');
     expect(guessMode('Train to Hue')).toBe('train');

@@ -3,7 +3,7 @@
 import type { Entry, EntryPayload, TransportMode, TripDay } from '@/data/models';
 import { addDays, formatDateRange, isIsoDate } from '@/domain/dates';
 import type { AddressLookup } from '@/domain/addressCheck';
-import { defaultBookingStatus, type BookingStatus, type Stage } from '@/domain/entryTypes';
+import { defaultBookingStatus, guessMode, type BookingStatus, type Stage } from '@/domain/entryTypes';
 import { clearEditedFields, type AiFields } from '@/domain/review';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '@/domain/time';
 
@@ -567,15 +567,3 @@ export function changeType(d: EntryDraft, type: string, defaultZone: string): En
   };
 }
 
-/**
- * A new journey's mode from its name: "Private transfer" is a ride, "Train to Hue" a train,
- * "Car rental" a rental car; anything else starts as a flight. The owner can change it.
- */
-export function guessMode(title: string): TransportMode {
-  const t = title.toLowerCase();
-  if (/rental car|car rental|car hire|hire car|rent a car/.test(t)) return 'rental_car';
-  if (/\btrain\b|\brail\b|railway|shinkansen/.test(t)) return 'train';
-  if (/\bflight\b|\bfly\b|airline/.test(t)) return 'flight';
-  if (/transfer|taxi|\bride\b|grab|uber|driver|\bcar\b|\bbus\b|shuttle|\bvan\b|limousine|pick-?up/.test(t)) return 'ride';
-  return 'flight';
-}

@@ -36,6 +36,7 @@ import { mondayOf } from '@/domain/calendar';
 import { movePayloads, type Move } from '@/features/calendar/moves';
 import { MapHidden, ScopeMap } from '@/features/maps/ScopeMap';
 import { useDayRoute } from '@/features/maps/useDayRoute';
+import { stayForNight } from '@/features/entries/facts';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TopBanner } from '@/features/trip/TopBanner';
 import { TripEditor } from '@/features/trips/TripEditor';
@@ -674,6 +675,14 @@ export default function TripScreen() {
           days={days}
           entries={all}
           pins={mapPins.pins}
+          fitKey={
+            // Keep the zoom for filters and for the next day in the same hotel (owner, Dec 13, 2026).
+            scope.kind === 'trip'
+              ? 'trip'
+              : scope.kind === 'place'
+                ? `place:${scope.id}`
+                : `hotel:${(scopeDay && (stayForNight(all, scopeDay.date) ?? stayForNight(all, addDays(scopeDay.date, -1)))?.id) ?? scopeDay?.place_id ?? scope.id}`
+          }
           hidden={mapPins.hidden}
           route={scope.kind === 'day' ? dayRoute : null}
           numbers={mapNumbers}

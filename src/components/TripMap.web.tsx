@@ -59,13 +59,13 @@ function pinElement(p: MapPoint): HTMLElement {
     alignItems: 'center',
     justifyContent: 'center',
     font: `700 ${p.selected ? 13 : 12}px ${font.family}`,
-    color: hotel ? '#ffffff' : teal[800],
+    color: hotel ? '#ffffff' : p.color ?? teal[800],
     background: hotel ? teal[700] : '#ffffff',
-    border: `2px ${p.approximate ? 'dashed' : 'solid'} ${p.approximate ? grey[500] : teal[700]}`,
+    border: `2px ${p.approximate ? 'dashed' : 'solid'} ${p.approximate ? grey[500] : hotel ? teal[700] : p.color ?? teal[700]}`,
     opacity: p.approximate ? '0.85' : '1',
     boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 3px rgba(0,0,0,0.3)',
   });
-  if (small) Object.assign(dot.style, { borderColor: p.approximate ? grey[500] : teal[600], boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 2px rgba(0,0,0,0.25)' });
+  if (small) Object.assign(dot.style, { borderColor: p.approximate ? grey[500] : p.color ?? teal[600], boxShadow: p.selected ? `0 0 0 4px ${teal[200]}` : '0 1px 2px rgba(0,0,0,0.25)' });
   if (!small) dot.textContent = p.mark;
   wrap.appendChild(dot);
   if (p.label) {
@@ -75,7 +75,7 @@ function pinElement(p: MapPoint): HTMLElement {
       left: `${size + 4}px`,
       top: '50%',
       transform: 'translateY(-50%)',
-      font: `600 11px ${font.family}`,
+      font: `600 ${small ? 10 : 11}px ${font.family}`,
       color: grey[800],
       background: 'rgba(255,255,255,0.92)',
       border: `1px solid ${grey[300]}`,
@@ -93,7 +93,7 @@ function pinElement(p: MapPoint): HTMLElement {
   return wrap;
 }
 
-export function TripMap({ points, lines = [], onSelect, height = 280, label, region }: TripMapProps) {
+export function TripMap({ points, lines = [], onSelect, height = 280, label, region, fitKey }: TripMapProps) {
   const box = useRef<ComponentRef<typeof View>>(null);
   const map = useRef<google.maps.Map | null>(null);
   const drawn = useRef<{ markers: google.maps.marker.AdvancedMarkerElement[]; lines: google.maps.Polyline[] }>({ markers: [], lines: [] });
@@ -163,8 +163,9 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
     // Only a change in what is on the map refits it. Choosing an entry keeps the owner's zoom
     // and pans its pin to the middle (owner, Dec 13, 2026).
     const view = points.length ? points : region ?? [];
-    const sig = `${view.map((v) => `${v.lat.toFixed(5)},${v.lng.toFixed(5)}`).join('|')}#${points.length}`;
-    if (sig === fitted.current) {
+    // A fit with no pins (still loading, or all filtered out) is redone once pins appear.
+    const sig = fitKey !== undefined ? `${fitKey}#${points.length ? 'pins' : 'none'}` : `${view.map((v) => `${v.lat.toFixed(5)},${v.lng.toFixed(5)}`).join('|')}#${points.length}`;
+    if (sig === fitted.current || (fitKey !== undefined && fitted.current === `${fitKey}#pins`)) {
       const sel = points.find((p) => p.selected);
       if (sel && sel.id !== centred.current) m.panTo({ lat: sel.lat, lng: sel.lng });
       centred.current = sel?.id ?? null;
@@ -180,7 +181,7 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
       for (const v of view) b.extend({ lat: v.lat, lng: v.lng });
       m.fitBounds(b, 40);
     }
-  }, [ready, points, lines, region]);
+  }, [ready, points, lines, region, fitKey]);
 
   return (
     <View style={[styles.wrap, { height }]} accessibilityLabel={label}>

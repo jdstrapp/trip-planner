@@ -129,3 +129,46 @@ export function groupEntries<T extends { type: string }>(
   }
   return out;
 }
+
+/** Map colour groups (owner, Dec 13, 2026): four broad kinds, plus journeys. */
+export type MapGroup = 'stay' | 'eat' | 'see' | 'shop' | 'travel';
+export const MAP_GROUP_LABEL: Record<MapGroup, string> = { stay: 'stay', eat: 'eat and drink', see: 'see and do', shop: 'shop and other', travel: 'getting around' };
+
+export function mapGroup(type: string): MapGroup {
+  switch (type) {
+    case 'Stay':
+      return 'stay';
+    case 'Getting around':
+      return 'travel';
+    case 'Restaurants':
+    case 'Cafés and treats':
+      return 'eat';
+    case 'Sites':
+    case 'Museums and galleries':
+    case 'Nature and walks':
+    case 'Activities':
+    case 'Tours and tickets':
+      return 'see';
+    default:
+      return 'shop';
+  }
+}
+
+/** A short name for a map pin: "Flight BR 35: Toronto to Taipei" reads "Flight BR 35". */
+export function shortName(title: string, max = 22): string {
+  const cut = title.split(/:| \(| – | - | \| /)[0].trim() || title.trim();
+  return cut.length > max ? `${cut.slice(0, max - 1).trimEnd()}…` : cut;
+}
+
+/**
+ * A new journey's mode from its name: "Private transfer" is a ride, "Train to Hue" a train,
+ * "Car rental" a rental car; anything else starts as a flight. The owner can change it.
+ */
+export function guessMode(title: string): 'flight' | 'train' | 'ride' | 'rental_car' {
+  const t = title.toLowerCase();
+  if (/rental car|car rental|car hire|hire car|rent a car/.test(t)) return 'rental_car';
+  if (/\btrain\b|\brail\b|railway|shinkansen/.test(t)) return 'train';
+  if (/\bflight\b|\bfly\b|airline/.test(t)) return 'flight';
+  if (/transfer|taxi|\bride\b|grab|uber|driver|\bcar\b|\bbus\b|shuttle|\bvan\b|limousine|pick-?up/.test(t)) return 'ride';
+  return 'flight';
+}
