@@ -109,8 +109,9 @@ export function AddDialog({
             autoFocus
           />
           <Text style={text.mute}>
-            The link is kept as the entry&apos;s source. A name is guessed from the link and marked for review; you complete
-            the rest. Reading details from the page itself comes in a later build phase.
+            The link is kept as the entry&apos;s source. A name is guessed from the link and marked for review. To fill in
+            the rest from the page, ask Claude in a chat, for example &ldquo;Fill in the details of Café Lua in my Lisbon
+            trip from its link.&rdquo;
           </Text>
         </View>
       ) : null}
@@ -138,7 +139,8 @@ export function AddDialog({
         <View style={{ gap: space.md }}>
           <Text style={text.body}>
             You can add and change entries from any Claude chat, for example &ldquo;Add Plum Rain Dumplings to my
-            Lisbon trip, dinner on May 4 at 7 pm.&rdquo; Anything Claude adds is marked To check for you to review.
+            Lisbon trip, dinner on May 4 at 7 pm,&rdquo; or &ldquo;Find the address, phone and opening hours of the
+            entries I added today.&rdquo; Anything Claude adds is marked To check for you to review.
           </Text>
           <Text style={text.mute}>
             To connect: in Claude, open Settings, then Connectors, add a custom connector with the Trip Planner address,
