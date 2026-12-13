@@ -36,7 +36,7 @@ import {
   type EntryDraft,
 } from './draft';
 import { AddressEditor } from './AddressEditor';
-import { directionsOrigin, directionsUrl, money, placeQuery, telUrl } from './facts';
+import { directionsOrigin, directionsUrl, mapTarget, money, telUrl } from './facts';
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
@@ -225,10 +225,17 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const startMin = startParsed ? Number(startParsed.slice(0, 2)) * 60 + Number(startParsed.slice(3, 5)) : null;
   const origin = directionsOrigin(allEntries, { date: entryDate, startMin, placeId: d.place_id }, { id: d.id, isStay });
   const open = (url: string) => void Linking.openURL(url);
-  const destination = placeQuery({ title: d.title, address: d.address || null, address_lookup: d.address_lookup, local_address: d.local_address || null });
-  const originText = origin ? placeQuery(origin) : null;
+  const destination = mapTarget({
+    title: d.title,
+    address: d.address || null,
+    address_lookup: d.address_lookup,
+    local_address: d.local_address || null,
+    latitude: d.latitude,
+    longitude: d.longitude,
+    pin_status: d.pin_status,
+  });
   const directionsLabel = origin ? `Directions from ${origin.title}` : 'Directions';
-  const directions = () => open(directionsUrl(mapApp, destination, originText));
+  const directions = () => open(directionsUrl(mapApp, destination, origin ? mapTarget(origin) : null));
 
   // ---- Pins (Phase 5) ------------------------------------------------------------------------
 
