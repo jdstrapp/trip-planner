@@ -55,7 +55,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - Places, days, nights, missing nights and counts are calculated by the app. Report them exactly as returned; never calculate or override them.
 - Everything you add or change is marked "To check" in the app for the owner to review. Say so when you confirm a change.
 - Before adding a restaurant, sight, museum, tour, activity, shop or stay, look up its public facts if you can search the web or read a link the owner gave: the full street address as the place itself publishes it (with its official name), website, phone, opening hours, a meeting point for tours, and a one-line description. Use the place's official site or a well-known listing, and tell the owner where each fact came from. If you cannot search, say so and save what the owner gave.
-- Put what a place is in description (one or two lines) and only practical reminders in notes. Never leave description empty when you know what the place is.
+- Put all your text about an entry (what it is, why go, practical tips) in description. Leave notes to the owner.
 - Ask the owner only for what only they know: dates and times, whether it is booked, the price paid, and which place they mean when several match. Never guess; leave a field empty and say it is missing.
 - Before creating a trip, confirm its name and dates (or approximate timing) with the owner if they are not clear.
 - You do not need a Google place ID or map pin: saving an address looks it up with Google straight away and stores the place ID and the pin. The result's "address" line says what Google found, or what the owner should check: pass it on. A precise address and name make that lookup right.
@@ -132,8 +132,8 @@ const bookingShape = z
 const entryFields = {
   stage: z.enum(['idea', 'shortlisted', 'planned', 'done']).optional().describe('Planning stage. Default for new entries: idea.'),
   booking_status: z.enum(['not_needed', 'to_book', 'booked']).optional().describe('Booking state, separate from stage. Default depends on type.'),
-  description: optText('One or two lines on what this is and why go (e.g. "One Michelin star; modern Vietnamese tasting menus"). Always fill this, not notes, with what the place is.'),
-  notes: optText('Practical notes only: what to remember or do (e.g. "pickup after flight BR 391", "book a week ahead"). Not the description.'),
+  description: optText('Everything worth knowing about it, in a few short sentences: what it is, why go, and practical tips (e.g. "Egg coffee since 1946. About 50,000 VND. Expect a queue.").'),
+  notes: optText('Leave empty: the owner keeps notes here. Put your text in description.'),
   address: optText('Address as found in the source (the app looks it up with Google and flags doubts)'),
   local_name: optText('Name in the local language'),
   local_address: optText('Address in the local language'),
