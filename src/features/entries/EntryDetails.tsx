@@ -15,7 +15,7 @@ import { TimeField } from '@/components/TimeField';
 import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
 import { ZonePicker } from '@/components/ZonePicker';
 import { useDeleteEntry, useSaveEntry, useSetEntryArchived } from '@/data/hooks';
-import { TRANSPORT_MODES, type Entry, type Place, type Trip } from '@/data/models';
+import { TRANSPORT_MODES, type Entry, type EntryPayload, type Place, type Trip } from '@/data/models';
 import { stayTimeOf } from '@/domain/calendar';
 import { formatDate, isIsoDate } from '@/domain/dates';
 import { addBookingLabel, MEETING_AI_PATH, MEETING_KEY, RESERVATION_LABEL, STAGE_LABEL, STANDARD_TYPES, standardFields, type BookingStatus } from '@/domain/entryTypes';
@@ -40,7 +40,7 @@ import { directionsOrigin, directionsUrl, mapTarget, money, telUrl } from './fac
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
-import { checkOutOf, dateLine, nightsBetween, stageAfterDateChange, starred, toggleStar } from './panel';
+import { checkOutOf, dateLine, nightsBetween, stageAfterDateChange, starred, toggleStar, unscheduledDraft } from './panel';
 import { dayText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
 import { hoursOf, hoursPlace, withGoogleHours } from './hoursFetch';
 
@@ -60,6 +60,8 @@ type Props = {
   onOpen: (id: string) => void;
   /** Open these details in their own window (computer only, change H). */
   onPopOut?: () => void;
+  /** A one-step change saved here, with the save that puts it back (the screen's Undo note). */
+  onUndoable?: (message: string, undo: EntryPayload) => void;
 };
 
 /** Shown on every archived entry: archiving never touches a real booking. */
@@ -69,7 +71,7 @@ export const ARCHIVE_PROVIDER_NOTE = 'Any real bookings are unchanged: nothing w
 type TextKey = 'title' | 'description' | 'address' | 'local_name' | 'local_address' | 'phone' | 'email' | 'website' | 'reserve_url' | 'notes';
 
 
-export function EntryDetails({ trip, places, ctx, zones, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen, onPopOut }: Props) {
+export function EntryDetails({ trip, places, ctx, zones, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen, onPopOut, onUndoable }: Props) {
   const loaded = useMemo(
     () => (entry ? entryToDraft(entry, ctx) : initialDraft ?? newDraft(trip.id, trip.home_time_zone)),
     // Reload when a different entry opens or the saved entry changes on the server.
@@ -133,34 +135,48 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     setEditing(null);
     setErrors({});
   };
-  /** Saves the draft (existing entries) or keeps it (new ones, saved with "Save entry"). */
-  const commit = async (next: EntryDraft = d, key?: string) => {
-    if (key && editing !== key) return; // already cancelled or saved
+  /** Saves the draft (existing entries) or keeps it (new ones, saved with "Save entry"). True once saved. */
+  const commit = async (next: EntryDraft = d, key?: string): Promise<boolean> => {
+    if (key && editing !== key) return false; // already cancelled or saved
     // Giving the entry a date makes it Planned; removing it, Shortlisted (change B).
     // A new entry compares with how it was before this edit (one-click changes have no edit).
     next = stageAfterDateChange(isNew ? (key && snapshot ? snapshot : next) : loaded, next);
     if (isNew) {
       setD(next);
       setEditing(null);
-      return;
+      return false;
     }
     if (JSON.stringify(next) === JSON.stringify(loaded)) {
       setEditing(null);
       setErrors({});
-      return;
+      return false;
     }
     const r = draftToPayload(next, ctx, loaded);
     if (!r.ok) {
       setErrors(r.errors);
-      return;
+      return false;
     }
     setErrors({});
     setEditing(null);
     try {
       await save.mutateAsync(r.payload);
+      return true;
     } catch {
       // shown from save.error
+      return false;
     }
+  };
+  /** Remove from schedule (V1.2): clears the date and times in one step, with Undo. */
+  const unschedule = async () => {
+    const next = unscheduledDraft(d);
+    if (isNew) {
+      setD(next);
+      setEditing(null);
+      setErrors({});
+      return;
+    }
+    const before = draftToPayload(loaded, ctx);
+    if ((await commit(next, 'when')) && before.ok) onUndoable?.(`${loaded.title || 'Entry'} moved to Not scheduled`, before.payload);
   };
   /** Change and save at once (chips, checkboxes). */
   const apply = (next: EntryDraft) => {
@@ -625,7 +641,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               <Field label="Route reference" value={d.transport.route_reference} onChangeText={(v) => setLeg({ route_reference: v })} />
             </Editor>
           ) : editing === 'when' ? (
-            <Editor title="Date" onDone={() => void commit(d, 'when')} onCancel={cancel} error={errors.date || errors.start_time || errors.end_time || errors.zone || errors.end_date}>
+            <Editor
+              title="Date"
+              onDone={() => void commit(d, 'when')}
+              onCancel={cancel}
+              error={errors.date || errors.start_time || errors.end_time || errors.zone || errors.end_date}
+              extra={loaded.date ? <Button label="Remove from schedule" variant="secondary" icon="close" compact onPress={() => void unschedule()} /> : undefined}
+            >
               <Row>
                 <DateField label="Date" value={d.date} onChange={(v) => setWhen('date', v)} error={err('date')} hint={d.start_time ? undefined : 'Without a time, the entry goes on this trip day.'} style={styles.grow} />
                 <TimeField label="Start" value={d.start_time} onChange={(v) => set('start_time', v)} format={format} error={err('start_time')} style={styles.narrowTime} />
@@ -1399,6 +1421,7 @@ function Editor({
   error,
   doneLabel = 'Done',
   busy,
+  extra,
 }: {
   title?: string;
   children: ReactNode;
@@ -1407,6 +1430,8 @@ function Editor({
   error?: string;
   doneLabel?: string;
   busy?: boolean;
+  /** A further action at the start of the footer (e.g. Remove from schedule). */
+  extra?: ReactNode;
 }) {
   const anyError = useContext(ErrorsContext);
   const shown = error || anyError;
@@ -1451,6 +1476,7 @@ function Editor({
       {children}
       {shown ? <Text style={styles.saveError}>{shown}</Text> : null}
       <View style={styles.editorFoot}>
+        {extra ? <View style={styles.editorExtra}>{extra}</View> : null}
         <Button label="Cancel" variant="secondary" compact onPress={onCancel} />
         <Button label={doneLabel} variant="secondary" icon="check" compact onPress={onDone} busy={busy} />
       </View>
@@ -1544,7 +1570,8 @@ const styles = StyleSheet.create({
   tip: { fontFamily: font.family, fontSize: 11, color: colors.mute },
   editor: { gap: space.sm, padding: space.sm, borderRadius: 8, borderWidth: 1, borderColor: colors.accent, backgroundColor: colors.card, marginVertical: 2 },
   editorTitle: { fontFamily: font.family, fontSize: 11, fontWeight: '700', color: colors.mute, textTransform: 'uppercase', letterSpacing: 0.5 },
-  editorFoot: { flexDirection: 'row', justifyContent: 'flex-end', gap: 6 },
+  editorFoot: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 6 },
+  editorExtra: { marginRight: 'auto' },
   section: { marginTop: 6 },
   sectionTitle: { fontFamily: font.family, fontSize: 11, fontWeight: '700', color: colors.mute, textTransform: 'uppercase', letterSpacing: 0.5, marginHorizontal: 4, marginBottom: 2 },
   sourceRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },

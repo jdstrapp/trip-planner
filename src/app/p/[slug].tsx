@@ -150,6 +150,7 @@ export default function PublicTripScreen() {
                 onPlaceMode={noop}
                 onStar={noop}
                 onReorder={noop}
+                onUnschedule={noop}
                 quickAdd={null}
               />
             </ScrollView>

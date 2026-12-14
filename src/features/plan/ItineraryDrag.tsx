@@ -15,7 +15,7 @@ import { parseTypedTime, type TimeFormat } from '@/domain/time';
 import { minutesText } from '@/features/calendar/parts';
 import { colors, font } from '@/theme/tokens';
 import { dayLong } from './itineraryRules';
-import { canReorder, lengthOf, suggestStart, type DropSpot } from './reorder';
+import { canReorder, canUnschedule, lengthOf, suggestStart, type DropSpot } from './reorder';
 
 /** The gap a drop lands in: the end of the row above and the start of the row below. */
 export type Gap = { prev: number | null; next: number | null };
@@ -39,9 +39,19 @@ const num = (s: string) => (s === 'x' ? null : Number(s));
 /** Week and Month day cells: dropping there plans the entry on that day ('' place = none). */
 const CAL = /^(?:wkdrop|caldrop)-(\d{4}-\d{2}-\d{2})$/;
 
+/** A place's Not scheduled list: dropping there takes the date and times away (V1.2). */
+export const NS_DROP = 'nsdrop~';
+/** The key a Not scheduled list is highlighted by while an entry is over it. */
+export const nsKey = (placeId: string | null) => `ns:${placeId ?? ''}`;
+
 function hitAt(x: number, y: number, placeOf?: (date: string) => string | null | undefined): Hit | null {
-  const el = document.elementFromPoint(x, y)?.closest(`[id^="${PREFIX}"],[id^="wkdrop-"],[id^="caldrop-"]`);
+  const el = document.elementFromPoint(x, y)?.closest(`[id^="${PREFIX}"],[id^="wkdrop-"],[id^="caldrop-"],[id^="${NS_DROP}"]`);
   if (!el) return null;
+  // An empty date means Not scheduled.
+  if (el.id.startsWith(NS_DROP)) {
+    const place = el.id.slice(NS_DROP.length) || null;
+    return { key: nsKey(place), half: 'top', spot: { date: '', placeId: place, prevEnd: null, nextStart: null } };
+  }
   const cal = CAL.exec(el.id);
   if (cal) {
     const place = placeOf?.(cal[1]);
@@ -83,7 +93,7 @@ export function useItineraryDrag(onDrop: (e: Entry, spot: DropSpot) => void, pla
       if (!shown || h?.key !== hit?.key || h?.half !== hit?.half) setDrag({ id: entry.id, over: h ? { key: h.key, half: h.half } : null });
       shown = true;
       hit = h;
-      ghostSet.current?.({ x: pe.clientX, y: pe.clientY, title: entry.title, where: h ? `To ${dayLong(h.spot.date)}: choose a time` : 'Drop between two plans, or on a day' });
+      ghostSet.current?.({ x: pe.clientX, y: pe.clientY, title: entry.title, where: !h ? 'Drop between two plans, or on a day' : h.spot.date ? `To ${dayLong(h.spot.date)}: choose a time` : canUnschedule(entry) ? 'To Not scheduled' : 'Already not scheduled' });
     };
     const finish = (drop: boolean) => {
       window.removeEventListener('pointermove', move);

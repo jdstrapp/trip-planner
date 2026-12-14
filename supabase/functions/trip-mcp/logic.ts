@@ -228,7 +228,28 @@ export type EntryFieldsInput = {
 };
 
 export type AddEntryInput = EntryFieldsInput & { trip_id: string; title: string; type: string };
-export type UpdateEntryInput = EntryFieldsInput & { entry_id: string };
+export type UpdateEntryInput = EntryFieldsInput & { entry_id: string; unschedule?: boolean };
+
+/**
+ * update_entry's unschedule (V1.2, owner Dec 14, 2026): the date, times and end date all go in
+ * one step, and like the app a Planned entry that is not booked becomes Shortlisted (change B).
+ * The place, address, bookings and notes stay. Not for stays and transport.
+ */
+export function unscheduleInput(input: EntryFieldsInput & { unschedule?: boolean }, existing: EntryRow): { fields: EntryFieldsInput } | { error: string } {
+  const { unschedule, ...fields } = input;
+  if (!unschedule) return { fields };
+  if (existing.stay || existing.transport || existing.type === 'Stay' || existing.type === 'Getting around') {
+    return { error: 'unschedule: stays and transport keep their dates. Change the stay or transport dates instead.' };
+  }
+  if (existing.parent_entry_id) return { error: 'unschedule: this entry is part of a tour and follows the tour\'s dates.' };
+  for (const k of ['date', 'start_time', 'end_time', 'end_date'] as const) {
+    if (has(fields, k) && fields[k] !== null) return { error: `unschedule: leave out ${k} (unschedule removes the date and times).` };
+  }
+  const out: EntryFieldsInput = { ...fields, date: null, start_time: null, end_time: null, end_date: null };
+  const booked = (fields.booking_status ?? existing.booking_status) === 'booked';
+  if (!has(fields, 'stage') && existing.stage === 'planned' && !booked) out.stage = 'shortlisted';
+  return { fields: out };
+}
 
 export type TripContext = { trip: TripRow; places: PlaceRow[]; days: DayRow[] };
 

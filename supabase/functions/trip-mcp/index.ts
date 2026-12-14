@@ -21,6 +21,7 @@ import {
   applyLookup,
   archivedText,
   buildEntryPayload,
+  unscheduleInput,
   buildTripPayload,
   buildGuidePatch,
   buildTripUpdate,
@@ -67,6 +68,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - There is no delete. If a delete is ever offered, delete only after the owner has clearly said yes in this chat to a question naming the entry and saying it cannot be undone.
 - Each place has a Guide of seven plain-text sections (visa and border, weather and clothing, local currency, language and key phrases, ride apps, health advisory, scams). Fill them with update_guide from official or well-known sources and give the source; read the current text with get_guide first and keep what the owner wrote unless they ask you to replace it. Never calculate exchange rates or conversions.
 - From a booking confirmation, save the booking (booking_status booked, booking.confirmation_number, total and currency, booked_through) and its money dates: every deposit, balance or other payment in payments (label, amount, currency, due_date; paid true, with paid_date if stated, for what is already paid), and every cancellation deadline in deadlines (local date, time and the provider's time zone). Take amounts and dates exactly as the booking states them; never work out a date, a remaining amount or a conversion yourself. If the booking gives only a date for a deadline, leave the time out and say so. Payments and deadlines show only for Booked entries; due dates appear in the app's Itinerary (Before the trip), Week and Month. Each list replaces the saved one, so read get_entry first and send the full list.
+- To take an entry off the schedule (back to its place's Not scheduled list), use update_entry with unschedule true: the date and times go, everything else stays, and a Planned entry that is not booked becomes Shortlisted. Do it directly when the owner asks. Stays, transport and entries in a tour cannot be unscheduled this way.
 - Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
 
 const TYPES_HINT =
@@ -457,9 +459,13 @@ function buildServer(db: Db) {
     {
       title: 'Update entry',
       description:
-        'Change fields of an existing entry. Only the fields given change; null clears a field. Times are local at the place. Changed fields are marked To check for the owner.',
+        'Change fields of an existing entry. Only the fields given change; null clears a field. Times are local at the place. Changed fields are marked To check for the owner. unschedule true takes the entry off the schedule in one step.',
       inputSchema: z.object({
         entry_id: z.string().uuid(),
+        unschedule: z
+          .boolean()
+          .optional()
+          .describe('true: remove the date, start and end times and end date (the entry goes back to Not scheduled at its place). Not for stays, transport or entries in a tour.'),
         title: z.string().optional(),
         type: z.string().optional().describe(TYPES_HINT),
         ...entryFields,
@@ -471,8 +477,10 @@ function buildServer(db: Db) {
         const existing = await loadEntry(db, args.entry_id);
         if (existing.archived_at) return failure('This entry is archived. Restore it first with restore_entry.');
         const ctx = await loadTrip(db, existing.trip_id);
-        const { entry_id: _id, ...fields } = args;
-        const built = buildEntryPayload(fields, ctx, existing);
+        const { entry_id: _id, ...input } = args;
+        const un = unscheduleInput(input, existing);
+        if ('error' in un) return failure(`Not saved. ${un.error}`);
+        const built = buildEntryPayload(un.fields, ctx, existing);
         if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
         if (!built.marked.length) return failure('Nothing to change: give at least one field.');
         const looked = needsLookup(built.payload, existing) ? await googleLookup(db, built.payload, existing.trip_id) : { payload: built.payload, outcome: null };

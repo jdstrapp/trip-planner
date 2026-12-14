@@ -465,7 +465,11 @@ export default function TripScreen() {
           ? `${e.title} now ends ${formatTime(`${String(Math.floor(m.endMin / 60)).padStart(2, '0')}:${String(m.endMin % 60).padStart(2, '0')}`, format)}`
           : m.kind === 'stay'
             ? `${m.role === 'arrive' ? 'Planned arrival' : 'Planned departure'} at ${e.title}: ${formatTime(`${String(Math.floor(m.startMin / 60)).padStart(2, '0')}:${String(m.startMin % 60).padStart(2, '0')}`, format)}`
-            : `${e.title} moved to ${formatDate(m.date, { weekday: true })}`;
+            : m.kind === 'unschedule'
+              ? `${e.title} moved to Not scheduled`
+              : m.kind === 'allDay'
+                ? `${e.title}: times removed, all day ${formatDate(m.date, { weekday: true })}`
+                : `${e.title} moved to ${formatDate(m.date, { weekday: true })}`;
     void saveWithUndo(movePayloads(e, m, ctx), text);
   }
 
@@ -640,6 +644,7 @@ export default function TripScreen() {
     onPlaceMode: setPlaceMode,
     onStar: starEntry,
     onReorder: reorderEntry,
+    onUnschedule: (e: Entry) => moveEntry(e, { kind: 'unschedule' }),
     quickAdd,
   };
 
@@ -829,6 +834,7 @@ export default function TripScreen() {
       onSaved={(savedId) => select(savedId)}
       onOpen={select}
       onPopOut={popOut && selectedEntry && !newEntry ? () => void openWindow(t.id, { kind: 'details' }) : undefined}
+      onUndoable={(message, undo) => setToast({ message, undo })}
     />
   ) : null;
 

@@ -4,13 +4,18 @@ import type { Entry, EntryPayload } from '@/data/models';
 import { localSpan, minToHhmm, rangeOnStartDay } from '@/domain/alerts';
 import { addDays, daysBetween } from '@/domain/dates';
 import { draftToPayload, entryToDraft, type DraftContext } from '@/features/entries/draft';
+import { reorderPayloads, unschedulePayloads } from '@/features/plan/reorder';
 
 export type Move =
   | { kind: 'time'; startMin: number }
   | { kind: 'resize'; endMin: number }
   | { kind: 'day'; date: string }
   /** A stay's planned arrival or departure time (dates and nights never change by dragging). */
-  | { kind: 'stay'; role: 'arrive' | 'leave'; startMin: number };
+  | { kind: 'stay'; role: 'arrive' | 'leave'; startMin: number }
+  /** Dropped on Week's All day row: the times go, the entry stays on that day (V1.2). */
+  | { kind: 'allDay'; date: string; placeId: string | null }
+  /** Dropped on Not scheduled: the date and times go (V1.2). */
+  | { kind: 'unschedule' };
 
 export type MoveResult = { apply: EntryPayload; undo: EntryPayload } | { error: string };
 
@@ -27,6 +32,8 @@ export function canResize(e: Entry): boolean {
 }
 
 export function movePayloads(e: Entry, move: Move, ctx: DraftContext): MoveResult {
+  if (move.kind === 'unschedule') return unschedulePayloads(e, ctx);
+  if (move.kind === 'allDay') return reorderPayloads(e, { date: move.date, placeId: move.placeId }, '', ctx);
   if (move.kind === 'stay') {
     if (!e.stay || e.archived_at) return { error: 'This stay cannot be changed here. Open it to check.' };
     if (move.startMin < 0 || move.startMin >= 1440) return { error: 'Keep the time within the day.' };

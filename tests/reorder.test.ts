@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry, TripDay } from '../src/data/models';
-import { canReorder, lengthOf, reorderPayloads, suggestStart } from '../src/features/plan/reorder';
+import { movePayloads } from '../src/features/calendar/moves';
+import { canReorder, canUnschedule, lengthOf, reorderPayloads, suggestStart, unschedulePayloads } from '../src/features/plan/reorder';
 
 // Made-up test trip (not the owner's real plans): May 1–4, 2030, Lisbon then Porto.
 const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03', '2030-05-04'].map((date, i) => ({ id: `d${i + 1}`, trip_id: 't1', date, place_id: i < 2 ? 'lis' : 'opo', night_covered: i < 3 }));
@@ -73,5 +74,44 @@ describe('drag to reorder', () => {
     expect(reorderPayloads(e, { date: '2030-05-01', placeId: 'lis' }, 'soon', ctx)).toHaveProperty('error');
     expect(reorderPayloads(e, { date: '2030-05-01', placeId: 'lis' }, '23:00', ctx)).toHaveProperty('error');
     expect(reorderPayloads(timed('2030-05-01', '10:00', null, { parent_entry_id: 'x' }), { date: '2030-05-01', placeId: 'lis' }, '9:00', ctx)).toHaveProperty('error');
+  });
+});
+
+describe('unschedule in one step (V1.2, owner Dec 14, 2026)', () => {
+  it('only a plain entry with a date can be unscheduled', () => {
+    expect(canUnschedule(timed('2030-05-01', '10:00', '11:00'))).toBe(true);
+    expect(canUnschedule(entry({ day_id: 'd1' }))).toBe(true);
+    expect(canUnschedule(entry({}))).toBe(false);
+    expect(canUnschedule(timed('2030-05-01', '10:00', '11:00', { parent_entry_id: 'tour' }))).toBe(false);
+  });
+
+  it('clears the date, both times and the day; keeps the place; Planned and not booked becomes Shortlisted', () => {
+    const e = timed('2030-05-01', '10:00', '11:30', { address: 'Rua Augusta 1', notes: 'Bring cash' });
+    const r = unschedulePayloads(e, ctx);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.apply).toMatchObject({ start_at: null, end_at: null, day_id: null, place_id: 'lis', stage: 'shortlisted', address: 'Rua Augusta 1', notes: 'Bring cash' });
+    expect(r.undo).toMatchObject({ start_at: e.start_at, end_at: e.end_at, stage: 'planned' });
+  });
+
+  it('a booked entry stays Planned; an all-day entry loses its day', () => {
+    const booked = timed('2030-05-02', '19:00', null, { booking_status: 'booked' });
+    const r = unschedulePayloads(booked, ctx);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.apply).toMatchObject({ start_at: null, stage: 'planned' });
+    const allDay = unschedulePayloads(entry({ day_id: 'd2' }), ctx);
+    if ('error' in allDay) throw new Error(allDay.error);
+    expect(allDay.apply).toMatchObject({ day_id: null, start_at: null });
+  });
+
+  it('refuses stays and journeys', () => {
+    expect('error' in unschedulePayloads(timed('2030-05-01', '10:00', null, { type: 'Getting around', transport: {} as Entry['transport'] }), ctx)).toBe(true);
+  });
+
+  it('dropped on All day: the times go, the entry stays on that day', () => {
+    const e = timed('2030-05-01', '10:00', '11:00');
+    const r = movePayloads(e, { kind: 'allDay', date: '2030-05-02', placeId: 'lis' }, ctx);
+    if ('error' in r) throw new Error(r.error);
+    expect(r.apply).toMatchObject({ start_at: null, end_at: null, day_id: 'd2', stage: 'planned' });
+    expect('error' in movePayloads(e, { kind: 'unschedule' }, ctx)).toBe(false);
   });
 });

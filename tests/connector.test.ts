@@ -15,6 +15,7 @@ import {
   needsLookup,
   summarizeEntry,
   summarizeTrip,
+  unscheduleInput,
   type EntryRow,
   type TripContext,
 } from '../supabase/functions/trip-mcp/logic';
@@ -186,6 +187,23 @@ describe('update_entry payloads', () => {
 
   it('clears a field when given null', () => {
     expect(ok(buildEntryPayload({ notes: null }, ctx, existing, NOW)).payload.notes).toBeNull();
+  });
+
+  it('unschedules in one step (V1.2): date and times go, place and notes stay, Planned not booked becomes Shortlisted', () => {
+    const un = unscheduleInput({ unschedule: true }, existing);
+    if ('error' in un) throw new Error(un.error);
+    const r = ok(buildEntryPayload(un.fields, ctx, existing, NOW));
+    expect(r.payload).toMatchObject({ start_at: null, end_at: null, start_time_zone: null, day_id: null, place_id: 'pl-lis', notes: 'owner note', stage: 'shortlisted' });
+    expect(r.marked).toEqual(expect.arrayContaining(['date', 'start_time', 'stage']));
+    const booked = unscheduleInput({ unschedule: true }, { ...existing, booking_status: 'booked' });
+    expect('fields' in booked && booked.fields.stage).toBeUndefined();
+  });
+
+  it('refuses to unschedule stays, transport, tour parts, or with a new date', () => {
+    expect(unscheduleInput({ unschedule: true }, { ...existing, type: 'Stay' })).toHaveProperty('error');
+    expect(unscheduleInput({ unschedule: true }, { ...existing, parent_entry_id: 'tour' })).toHaveProperty('error');
+    expect(unscheduleInput({ unschedule: true, date: '2030-05-03' }, existing)).toHaveProperty('error');
+    expect(unscheduleInput({ notes: 'x' }, existing)).toEqual({ fields: { notes: 'x' } });
   });
 });
 

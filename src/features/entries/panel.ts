@@ -36,6 +36,14 @@ export function stageAfterDateChange(before: EntryDraft, after: EntryDraft): Ent
   return after;
 }
 
+/**
+ * Remove from schedule (V1.2, owner Dec 14, 2026): the date, both times and the end date go in
+ * one step; the place, address, bookings and notes stay. The stage follows the date rule above.
+ */
+export function unscheduledDraft(d: EntryDraft): EntryDraft {
+  return stageAfterDateChange(d, { ...d, date: '', start_time: '', end_time: '', end_date: '' });
+}
+
 /** Nights between check-in and check-out days (null unless both are dates and out is later). */
 export function nightsBetween(checkIn: string, checkOut: string): number | null {
   if (!isIsoDate(checkIn) || !isIsoDate(checkOut)) return null;

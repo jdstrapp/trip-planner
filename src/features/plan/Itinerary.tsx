@@ -43,8 +43,8 @@ import {
   toBookAt,
   tripCounts,
 } from './itineraryRules';
-import { DropTarget, Draggable, TimePrompt, useItineraryDrag, type DragApi } from './ItineraryDrag';
-import type { DropSpot } from './reorder';
+import { DropTarget, Draggable, NS_DROP, nsKey, TimePrompt, useItineraryDrag, type DragApi } from './ItineraryDrag';
+import { canUnschedule, type DropSpot } from './reorder';
 import { IssueLine } from './shared';
 
 const AUTO = 'auto';
@@ -74,6 +74,8 @@ export type ItineraryProps = {
   onStar: (e: Entry) => void;
   /** A drop in a day (change P), once the owner chose the time ('' = no time). */
   onReorder: (e: Entry, spot: DropSpot, time: string) => void;
+  /** A drop on Not scheduled: the date and times go (V1.2). */
+  onUnschedule: (e: Entry) => void;
   quickAdd: ReactNode;
   /** Only the Not scheduled lists of the scope, below Week and Month (owner, Dec 13, 2026). */
   unscheduledOnly?: boolean;
@@ -100,7 +102,10 @@ export function Itinerary(p: ItineraryProps) {
   const [pending, setPending] = useState<{ entry: Entry; spot: DropSpot } | null>(null);
   // A calendar day (Week or Month) takes a drop too: its place is that day's place.
   const { ghost, ...drag } = useItineraryDrag(
-    (entry, spot) => setPending({ entry, spot }),
+    (entry, spot) => {
+      if (spot.date) setPending({ entry, spot });
+      else if (canUnschedule(entry)) p.onUnschedule(entry);
+    },
     (date) => {
       const d = days.find((x) => x.date === date);
       return d ? d.place_id : undefined;
@@ -595,8 +600,9 @@ function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
   const hotels = distanceHotels(p.scope, p.days, p.entries, place?.id ?? null);
   const groups = groupByType(list);
   const summary = notScheduledSummary(list);
+  const over = !!p.drag.draggingId && p.drag.over?.key === nsKey(place?.id ?? null);
   return (
-    <View style={styles.ns}>
+    <View nativeID={p.drag.enabled ? `${NS_DROP}${place?.id ?? ''}` : undefined} style={[styles.ns, over && styles.nsOver]}>
       <View style={styles.nsHead}>
         <Text accessibilityRole="header" style={styles.nsTitle}>
           {place ? `Not scheduled in ${place.name}` : 'Not scheduled, no place yet'}
@@ -745,6 +751,7 @@ const styles = StyleSheet.create({
   leg: { fontFamily: font.family, fontSize: 11.5, color: colors.mute, flexShrink: 1 },
   legShort: { color: colors.amber },
   ns: { gap: 2, borderTopWidth: 2, borderTopColor: colors.line, paddingTop: space.sm },
+  nsOver: { borderTopColor: colors.accent, backgroundColor: colors.hover, borderRadius: 6 },
   nsHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, paddingVertical: 4 },
   nsTitle: { fontFamily: font.family, fontSize: 15, fontWeight: '700', color: colors.ink },
   groupRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 },

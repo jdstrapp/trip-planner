@@ -5,7 +5,7 @@ import type { Entry, EntryPayload } from '@/data/models';
 import { localSpan, minToHhmm } from '@/domain/alerts';
 import { parseTypedTime } from '@/domain/time';
 import { draftToPayload, entryToDraft, type DraftContext } from '@/features/entries/draft';
-import { stageAfterDateChange } from '@/features/entries/panel';
+import { stageAfterDateChange, unscheduledDraft } from '@/features/entries/panel';
 
 export type ReorderResult = { apply: EntryPayload; undo: EntryPayload } | { error: string };
 
@@ -24,6 +24,22 @@ export function canReorder(e: Entry): boolean {
   if (e.stay || e.transport || e.parent_entry_id || e.archived_at) return false;
   const span = localSpan(e);
   return !span || span.endDate === null || span.endDate === span.startDate;
+}
+
+/** Whether an entry can go back to Not scheduled in one step: a plain entry that has a date. */
+export function canUnschedule(e: Entry): boolean {
+  return canReorder(e) && (!!e.day_id || !!localSpan(e));
+}
+
+/** The save for Remove from schedule, or a drop onto Not scheduled (V1.2, owner Dec 14, 2026). */
+export function unschedulePayloads(e: Entry, ctx: DraftContext): ReorderResult {
+  if (!canUnschedule(e)) return { error: e.stay || e.transport ? 'Stays and journeys keep their dates. Open the entry to change them.' : 'This entry is not scheduled.' };
+  const original = entryToDraft(e, ctx);
+  const apply = draftToPayload(unscheduledDraft(original), ctx, original);
+  if (!apply.ok) return { error: Object.values(apply.errors)[0] ?? 'This change could not be saved.' };
+  const undo = draftToPayload(original, ctx);
+  if (!undo.ok) return { error: 'This entry has a value that needs fixing first. Open it to check.' };
+  return { apply: apply.payload, undo: undo.payload };
 }
 
 /** The entry's length in minutes when it has a start and an end on the same day, else null. */

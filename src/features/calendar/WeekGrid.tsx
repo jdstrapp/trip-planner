@@ -1,5 +1,6 @@
 // Week view: seven days in All day, Daytime and Night rows (05-feature-specification §8).
-// Drag a timed entry to another day; stays and multi-day entries do not drag.
+// Drag a timed entry to another day, onto All day (its times go) or onto Not scheduled (V1.2);
+// stays and multi-day entries do not drag.
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
@@ -8,6 +9,7 @@ import { allDayItems, calEvents, mondayOf, nightOf } from '@/domain/calendar';
 import { addDays, formatDate } from '@/domain/dates';
 import { Floating } from '@/components/Floating';
 import { canDrag } from '@/features/calendar/moves';
+import { NS_DROP } from '@/features/plan/ItineraryDrag';
 import { calColors, colors, font } from '@/theme/tokens';
 import { AllDayChip, EventChip, NightChip, type CalendarProps } from './parts';
 
@@ -19,18 +21,30 @@ export function WeekGrid(p: CalendarProps) {
   const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   const tripDates = new Set(p.days.map((d) => d.date));
   const placeDates = p.scopePlace ? new Set(p.days.filter((d) => d.place_id === p.scopePlace!.id).map((d) => d.date)) : null;
+  // `over` is a date in the Day row, `all:<date>` in the All day row, or `ns` on Not scheduled.
   const [dragging, setDragging] = useState<{ id: string; title: string; from: string; over: string | null; x: number; y: number } | null>(null);
   const web = Platform.OS === 'web';
   // The week fills the space it is given (at least MIN_WEEK wide, then it scrolls sideways).
   // Without a set width, long titles would stretch each day to the length of its longest line.
   const [boxWidth, setBoxWidth] = useState<number | null>(null);
   const gridWidth = Math.max(MIN_WEEK, boxWidth ?? MIN_WEEK);
-  const dropText = (d: { from: string; over: string | null }) =>
-    !d.over || d.over === d.from ? 'Drop on another day' : tripDates.has(d.over) ? `Move to ${formatDate(d.over, { weekday: true })}` : 'Not a trip day';
+  const allDate = (over: string | null) => (over?.startsWith('all:') ? over.slice(4) : null);
+  const canDropOn = (d: { from: string; over: string | null }) =>
+    d.over === 'ns' || (allDate(d.over) !== null ? tripDates.has(allDate(d.over)!) : !!d.over && d.over !== d.from && tripDates.has(d.over));
+  const dropText = (d: { from: string; over: string | null }) => {
+    if (d.over === 'ns') return 'To Not scheduled';
+    const all = allDate(d.over);
+    if (all) return tripDates.has(all) ? `All day ${formatDate(all, { weekday: true })}: times removed` : 'Not a trip day';
+    return !d.over || d.over === d.from ? 'Drop on another day, All day or Not scheduled' : tripDates.has(d.over) ? `Move to ${formatDate(d.over, { weekday: true })}` : 'Not a trip day';
+  };
 
-  const dropDateAt = (x: number, y: number): string | null => {
-    const el = document.elementFromPoint(x, y)?.closest('[id^="wkdrop-"]');
-    return el ? el.id.slice('wkdrop-'.length) : null;
+  // The Day row (move to that day), the All day row (times removed) or Not scheduled (V1.2).
+  const dropAt = (x: number, y: number): string | null => {
+    const el = document.elementFromPoint(x, y)?.closest(`[id^="wkdrop-"],[id^="wkall-"],[id^="${NS_DROP}"]`);
+    if (!el) return null;
+    if (el.id.startsWith(NS_DROP)) return 'ns';
+    if (el.id.startsWith('wkall-')) return `all:${el.id.slice('wkall-'.length)}`;
+    return el.id.slice('wkdrop-'.length);
   };
 
   const startDrag = (e: { nativeEvent: { clientX: number; clientY: number }; preventDefault?: () => void }, entry: Entry, from: string) => {
@@ -42,7 +56,7 @@ export function WeekGrid(p: CalendarProps) {
     const move = (ev: PointerEvent) => {
       if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 6) moved = true;
       if (!moved) return;
-      over = dropDateAt(ev.clientX, ev.clientY);
+      over = dropAt(ev.clientX, ev.clientY);
       setDragging({ id: entry.id, title: entry.title, from, over, x: ev.clientX, y: ev.clientY });
     };
     const finish = (drop: boolean) => {
@@ -50,7 +64,11 @@ export function WeekGrid(p: CalendarProps) {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', cancel);
       setDragging(null);
-      if (drop && moved && over && over !== from && tripDates.has(over)) p.onMove(entry, { kind: 'day', date: over });
+      if (!drop || !moved || !over || !canDropOn({ from, over })) return;
+      const all = allDate(over);
+      if (over === 'ns') p.onMove(entry, { kind: 'unschedule' });
+      else if (all) p.onMove(entry, { kind: 'allDay', date: all, placeId: p.days.find((x) => x.date === all)?.place_id ?? null });
+      else p.onMove(entry, { kind: 'day', date: over });
     };
     const up = () => finish(true);
     // The browser took the gesture (for example to scroll): drop nothing.
@@ -68,7 +86,7 @@ export function WeekGrid(p: CalendarProps) {
         <Text style={styles.ghostTitle} numberOfLines={1}>
           {dragging.title}
         </Text>
-        <Text style={[styles.ghostWhere, dragging.over && dragging.over !== dragging.from && !tripDates.has(dragging.over) ? { color: colors.red } : null]}>{dropText(dragging)}</Text>
+        <Text style={[styles.ghostWhere, dragging.over && dragging.over !== dragging.from && !canDropOn(dragging) ? { color: colors.red } : null]}>{dropText(dragging)}</Text>
       </View>
       </Floating>
     ) : null}
@@ -89,6 +107,7 @@ export function WeekGrid(p: CalendarProps) {
           const events = calEvents(d, p.entries, p.filters);
           const night = nightOf(d, p.days, p.entries);
           const isOver = dragging?.over === d && inTrip;
+          const isOverAll = dragging?.over === `all:${d}` && inTrip;
           return (
             <View key={d} style={[styles.col, i > 0 && styles.sep, faded && styles.faded]}>
               <Pressable
@@ -105,7 +124,7 @@ export function WeekGrid(p: CalendarProps) {
                   </Text>
                 ) : null}
               </Pressable>
-              <View style={[styles.cell, styles.allRow]}>
+              <View nativeID={web ? `wkall-${d}` : undefined} style={[styles.cell, styles.allRow, isOverAll && styles.over]}>
                 {allDay.map((x, k) => (
                   <AllDayChip key={k} item={x} format={p.format} selectedId={p.selectedId} onSelect={p.onSelect} onOpenDay={p.onOpenDay} dense />
                 ))}
