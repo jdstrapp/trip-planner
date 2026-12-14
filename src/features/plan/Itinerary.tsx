@@ -119,9 +119,8 @@ export function Itinerary(p: ItineraryProps) {
     const scopeDay = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
     const inScope = scope.kind === 'trip' ? places : places.filter((pl) => pl.id === (scope.kind === 'place' ? scope.id : scopeDay?.place_id));
     return (
-      <View style={styles.page}>
+      <View style={styles.below}>
         {dragParts}
-        <Text style={styles.quiet}>Drag an item from Not scheduled onto a day to plan it; you choose the time.</Text>
         {inScope.map((pl) => (
           <NotScheduled key={pl.id} {...q} place={pl} list={notScheduled(entries, pl.id, filters)} startClosed={scope.kind === 'trip'} />
         ))}
@@ -658,6 +657,8 @@ function NsRow({ e, hotel, selected, onSelect, onStar }: { e: Entry; hotel: Entr
 
 const styles = StyleSheet.create({
   page: { gap: space.xl },
+  // Not scheduled below Week and Month: close under the calendar.
+  below: { gap: space.md, marginTop: -space.sm },
   quiet: { fontFamily: font.family, fontSize: 14, color: colors.mute },
   overview: { gap: 4 },
   overLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },

@@ -190,7 +190,6 @@ export function Legend({ view }: { view: CalView }) {
         <View style={[styles.swatch, styles.selected]} />
         <Text style={styles.legendText}>Open in details</Text>
       </View>
-      <Text style={styles.legendText}>Grey date: today. Faded: outside the place or the trip.</Text>
     </View>
   );
 }

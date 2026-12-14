@@ -129,7 +129,6 @@ export function WeekGrid(p: CalendarProps) {
         })}
       </View>
     </ScrollView>
-    {web ? <Text style={styles.free}>Drag an entry onto another day to move it there at the same time. To change its time, open the entry, or click the date to see the day in the Itinerary.</Text> : null}
     </View>
   );
 }
