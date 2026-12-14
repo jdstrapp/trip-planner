@@ -48,6 +48,8 @@ export function ScopeMap({
   selectedId,
   onSelect,
   onHide,
+  onPopOut,
+  height = MAP_HEIGHT,
   needPins,
   onFindPins,
   findingPins,
@@ -67,7 +69,11 @@ export function ScopeMap({
   numbers: Map<string, string> | null;
   selectedId: string | null;
   onSelect: (id: string) => void;
-  onHide: () => void;
+  /** Hide the map (left out in the map's own window). */
+  onHide?: () => void;
+  /** Open the map in its own window (computer only, change H). */
+  onPopOut?: () => void;
+  height?: number;
   /** Entries in scope without an exact pin, for "Find all on the map". */
   needPins: number;
   onFindPins: () => void;
@@ -111,16 +117,31 @@ export function ScopeMap({
 
   return (
     <View style={styles.wrap}>
-      <TripMap points={points} lines={lines} onSelect={onSelect} height={MAP_HEIGHT} label={label} region={region} fitKey={fitKey} />
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Hide the map"
-        {...({ title: 'Hide the map' } as object)}
-        onPress={onHide}
-        style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.hide, hovered && { backgroundColor: colors.hover }]}
-      >
-        <Icon name="close" size={14} color={colors.ink} />
-      </Pressable>
+      <TripMap points={points} lines={lines} onSelect={onSelect} height={height} label={label} region={region} fitKey={fitKey} />
+      <View style={styles.corner}>
+        {onPopOut ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open the map in its own window"
+            {...({ title: 'Open the map in its own window' } as object)}
+            onPress={onPopOut}
+            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.hide, hovered && { backgroundColor: colors.hover }]}
+          >
+            <Icon name="open" size={14} color={colors.ink} />
+          </Pressable>
+        ) : null}
+        {onHide ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Hide the map"
+            {...({ title: 'Hide the map' } as object)}
+            onPress={onHide}
+            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.hide, hovered && { backgroundColor: colors.hover }]}
+          >
+            <Icon name="close" size={14} color={colors.ink} />
+          </Pressable>
+        ) : null}
+      </View>
       <View style={styles.keyRow} accessibilityLabel="Map key">
         <Key dot={<View style={[styles.dot, styles.dotHotel]}><Text style={styles.dotTextHotel}>H</Text></View>} text="hotel" />
         {groupsShown.map((g) => (
@@ -167,10 +188,8 @@ function Key({ dot, text }: { dot: React.ReactNode; text: string }) {
 
 const styles = StyleSheet.create({
   wrap: { borderBottomWidth: 1, borderBottomColor: colors.line },
+  corner: { position: 'absolute', top: 8, right: 8, flexDirection: 'row', gap: 6 },
   hide: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
     width: 28,
     height: 28,
     borderRadius: 6,

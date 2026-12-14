@@ -58,6 +58,8 @@ type Props = {
   onClose: () => void;
   onSaved: (id: string) => void;
   onOpen: (id: string) => void;
+  /** Open these details in their own window (computer only, change H). */
+  onPopOut?: () => void;
 };
 
 /** Shown on every archived entry: archiving never touches a real booking. */
@@ -67,7 +69,7 @@ export const ARCHIVE_PROVIDER_NOTE = 'Any real bookings are unchanged: nothing w
 type TextKey = 'title' | 'description' | 'address' | 'local_name' | 'local_address' | 'phone' | 'email' | 'website' | 'reserve_url' | 'notes';
 
 
-export function EntryDetails({ trip, places, ctx, zones, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen }: Props) {
+export function EntryDetails({ trip, places, ctx, zones, format, entry, initialDraft, allEntries, onClose, onSaved, onOpen, onPopOut }: Props) {
   const loaded = useMemo(
     () => (entry ? entryToDraft(entry, ctx) : initialDraft ?? newDraft(trip.id, trip.home_time_zone)),
     // Reload when a different entry opens or the saved entry changes on the server.
@@ -510,6 +512,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             )}
             {err('title') && editing !== 'title' ? <Text style={styles.saveError}>{err('title')}</Text> : null}
           </View>
+          {onPopOut && entry ? <IconButton label="Open the details in their own window" icon="open" onPress={onPopOut} /> : null}
           <IconButton label="Close details" icon="close" onPress={onClose} />
         </View>
 

@@ -28,20 +28,20 @@ import { QuickAdd, type QuickAddScope } from '@/features/entries/QuickAdd';
 import { fixDoneText, fixPayloads } from '@/features/plan/fixes';
 import { GuideView } from '@/features/plan/GuideView';
 import { Itinerary } from '@/features/plan/Itinerary';
-import { placeNumbers, scopeDays, scopePins, type MainView } from '@/features/plan/itineraryRules';
+import { type MainView } from '@/features/plan/itineraryRules';
 import { SearchDialog } from '@/features/plan/SearchDialog';
-import { LinkButton, Toast } from '@/features/plan/shared';
+import { Toast } from '@/features/plan/shared';
 import { CalendarView } from '@/features/calendar/CalendarView';
 import { mondayOf } from '@/domain/calendar';
 import { movePayloads, type Move } from '@/features/calendar/moves';
 import { reorderPayloads, type DropSpot } from '@/features/plan/reorder';
-import { MapHidden, ScopeMap } from '@/features/maps/ScopeMap';
-import { useDayRoute } from '@/features/maps/useDayRoute';
-import { stayForNight } from '@/features/entries/facts';
+import { MapHidden } from '@/features/maps/ScopeMap';
+import { TripMapPanel } from '@/features/maps/TripMapPanel';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TopBanner } from '@/features/trip/TopBanner';
 import { TripEditor } from '@/features/trips/TripEditor';
 import { setLastTrip } from '@/lib/lastTrip';
+import { canPopOut, openWindow, post, readLastWindows, useWindowMessages, withoutWindow, withWindow, writeLastWindows, type OpenWindow, type WindowKind } from '@/lib/windows';
 import { clampPane, PANE_LIMITS, readMapHidden, readPanes, writeMapHidden, writePanes, type Panes } from '@/lib/panes';
 import { colors, font, space } from '@/theme/tokens';
 
@@ -155,16 +155,50 @@ export default function TripScreen() {
   // New timed entries use their place's zone: the guide's choice, else worked out from its country or town.
   const zoneCtx: ZoneContext = { days, places, guides: guides.data ?? [], homeZone: t?.home_time_zone || 'UTC' };
   const zone = autoZone(zoneCtx, scopeDay?.date, scopePlace?.id);
-  const shown = useMemo(() => applyFilters(all, filters), [all, filters]);
-  const mapGuide = guideFor(scopePlace?.place_key);
-  const dayRoute = useDayRoute(scopeDay ?? null, all, shown, mapGuide?.travel_mode ?? null, scope.kind === 'day' && !mapHidden, selected);
-  const mapPins = useMemo(() => scopePins(scope, all, days, filters), [scope, all, days, filters]);
-  const mapNumbers = useMemo(() => (scope.kind === 'place' ? placeNumbers(scopeDays(scope, days), shown) : null), [scope, days, shown]);
 
   const closeDetails = useCallback(() => {
     setSelected(null);
     setNewEntry(null);
   }, []);
+
+  // Pop-out windows (change H): which are open, the last set for Restore windows, and what
+  // the main window tells them (scope, open entry, filter).
+  const [wins, setWins] = useState<OpenWindow[]>([]);
+  const [lastWins, setLastWins] = useState<OpenWindow[]>(() => (Platform.OS === 'web' ? readLastWindows() : []));
+  const [findAsked, setFindAsked] = useState(0);
+  const popOut = canPopOut(width);
+  const isOpen = (k: WindowKind) => wins.some((w) => w.kind === k);
+  useWindowMessages(id, (m) => {
+    // The last set (for Restore windows) is what was open before the last window closed.
+    if (m.type === 'hello') {
+      setWins((w) => withWindow(w, m.win));
+      setLastWins(withWindow(wins, m.win));
+    }
+    if (m.type === 'bye') {
+      setWins((w) => withoutWindow(w, m.kind));
+      const rest = withoutWindow(wins, m.kind);
+      if (rest.length) setLastWins(rest);
+      // Closing the details window closes them; the next click shows them here again.
+      if (m.kind === 'details') setSelected(null);
+    }
+    if (m.type === 'select') {
+      setNewEntry(null);
+      setSelected(m.id);
+    }
+    if (m.type === 'findPins') setFindAsked((n) => n + 1);
+  });
+  useEffect(() => {
+    if (id) post(id, { type: 'who' });
+  }, [id]);
+  useEffect(() => {
+    writeLastWindows(lastWins);
+  }, [lastWins]);
+  const stateKey = JSON.stringify({ scope, selected, filters, findingPins });
+  useEffect(() => {
+    if (id && wins.length) post(id, { type: 'state', state: { scope, selectedId: selected, filters, findingPins } });
+    // stateKey stands for its parts; wins.length sends the state to a window that just opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, stateKey, wins.length]);
 
   // Keyboard: Ctrl/Cmd-K search, Escape closes the panel, left/right move between days.
   useEffect(() => {
@@ -514,21 +548,29 @@ export default function TripScreen() {
     : Math.min(panes.details, room);
 
   const guidePlace = guideOf ? places.find((x) => x.id === guideOf) : undefined;
-  let body: React.ReactNode;
-  if (guidePlace) {
-    // The Guide shows here for now; it becomes a pop-out window with the windows step (H, L).
-    body = (
-      <View style={{ gap: space.md }}>
-        <View style={styles.guideHead}>
-          <Text accessibilityRole="header" style={styles.title}>
-            Guide to {guidePlace.name}
-          </Text>
-          <LinkButton label="Back to the itinerary" onPress={() => setGuideOf(null)} />
-        </View>
-        <GuideView trip={t} place={guidePlace} places={places} guide={guideFor(guidePlace.place_key)} pending={guides.isPending} />
+  // The Guide opens in its own window on a computer; on an iPad or a phone (or when the
+  // browser blocks the window) it opens full-screen over the app with a Close button (H, L).
+  const openGuide = (placeId: string) => {
+    if (popOut && openWindow(t.id, { kind: 'guide', place: placeId })) return;
+    if (popOut) setToast({ message: 'The browser blocked the Guide window, so it opens here. Allow pop-ups for this site to open it in its own window.' });
+    setGuideOf(placeId);
+  };
+  const guideOverlay = guidePlace ? (
+    <View style={styles.guideOverlay} accessibilityViewIsModal>
+      <View style={styles.guideHead}>
+        <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
+          Guide to {guidePlace.name}
+        </Text>
+        <Button label="Close" variant="secondary" compact onPress={() => setGuideOf(null)} />
       </View>
-    );
-  } else if (view === 'itinerary') {
+      <ScrollView contentContainerStyle={styles.content}>
+        <GuideView trip={t} place={guidePlace} places={places} guide={guideFor(guidePlace.place_key)} pending={guides.isPending} />
+      </ScrollView>
+    </View>
+  ) : null;
+
+  let body: React.ReactNode;
+  if (view === 'itinerary') {
     body = (
       <>
         <Itinerary
@@ -552,7 +594,7 @@ export default function TripScreen() {
             setAddFor({ placeId, date: start?.date });
             setAdding(start ? { tab: 'manual', type: start.type } : {});
           }}
-          onGuide={setGuideOf}
+          onGuide={openGuide}
           onLegMode={setLegMode}
           onPlaceMode={setPlaceMode}
           onStar={starEntry}
@@ -613,7 +655,7 @@ export default function TripScreen() {
         <IconButton label="Last day of the trip" icon="last" onPress={() => setCalDate(days[days.length - 1].date)} />
       </>
     );
-  } else if (view === 'itinerary' && !guidePlace && scopeIdx >= 0) {
+  } else if (view === 'itinerary' && scopeIdx >= 0) {
     const list = scope.kind === 'day' ? days : places;
     const unit = scope.kind === 'day' ? 'day' : 'place';
     nav = (
@@ -663,6 +705,19 @@ export default function TripScreen() {
         />
       ) : null}
       <View style={{ flex: 1 }} />
+      {popOut && !wins.length && lastWins.length ? (
+        <Button
+          label="Restore windows"
+          variant="secondary"
+          compact
+          icon="open"
+          onPress={() => {
+            // The app never reopens windows by itself: only this button does (H).
+            const blocked = lastWins.filter((w) => !openWindow(t.id, w)).length;
+            if (blocked) setToast({ message: `The browser blocked ${blocked === 1 ? 'one window' : `${blocked} windows`}. Allow pop-ups for this site, then choose Restore windows again.` });
+          }}
+        />
+      ) : null}
       <View style={styles.nav}>{nav}</View>
     </View>
   );
@@ -675,29 +730,21 @@ export default function TripScreen() {
   };
   const main = (
     <View style={{ flex: 1 }}>
-      {mapHidden ? (
+      {isOpen('map') ? null : mapHidden ? (
         <MapHidden onShow={() => hideMap(false)} />
       ) : (
-        <ScopeMap
+        // There is only ever one map: while it has its own window, the main view takes the space.
+        <TripMapPanel
           scope={scope}
           places={places}
           days={days}
           entries={all}
-          pins={mapPins.pins}
-          fitKey={
-            // Keep the zoom for filters and for the next day in the same hotel (owner, Dec 13, 2026).
-            scope.kind === 'trip'
-              ? 'trip'
-              : scope.kind === 'place'
-                ? `place:${scope.id}`
-                : `hotel:${(scopeDay && (stayForNight(all, scopeDay.date) ?? stayForNight(all, addDays(scopeDay.date, -1)))?.id) ?? scopeDay?.place_id ?? scope.id}`
-          }
-          hidden={mapPins.hidden}
-          route={scope.kind === 'day' ? dayRoute : null}
-          numbers={mapNumbers}
+          guides={guides.data ?? []}
+          filters={filters}
           selectedId={selected}
           onSelect={select}
           onHide={() => hideMap(true)}
+          onPopOut={popOut ? () => void openWindow(t.id, { kind: 'map' }) : undefined}
           needPins={needPins}
           onFindPins={() => void findPins(scopePlaceId ?? undefined)}
           findingPins={findingPins}
@@ -708,7 +755,8 @@ export default function TripScreen() {
     </View>
   );
 
-  const details = detailsOpen ? (
+  // An entry shows in the details window while it is open; a new entry is always written here.
+  const details = detailsOpen && !(isOpen('details') && !newEntry) ? (
     <EntryDetails
       key={selectedEntry?.id ?? 'new'}
       trip={t}
@@ -722,6 +770,7 @@ export default function TripScreen() {
       onClose={closeDetails}
       onSaved={(savedId) => select(savedId)}
       onOpen={select}
+      onPopOut={popOut && selectedEntry && !newEntry ? () => void openWindow(t.id, { kind: 'details' }) : undefined}
     />
   ) : null;
 
@@ -773,8 +822,20 @@ export default function TripScreen() {
         initial={adding ?? undefined}
       />
       <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
+      {guideOverlay}
+      <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
     </View>
   );
+}
+
+/** Runs once each time the token goes up: a Find all asked for from the map window. */
+function OnRequest({ token, run }: { token: number; run: () => void }) {
+  useEffect(() => {
+    if (token) run();
+    // Only a new request runs it, not a new function.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
+  return null;
 }
 
 // On the web the page is pinned to the browser window, so browser zoom (Ctrl + / Ctrl -) or a
@@ -791,7 +852,8 @@ const styles = StyleSheet.create({
   viewBar: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: colors.line },
   calTitle: { fontFamily: font.family, fontSize: 15, fontWeight: '700', color: colors.ink },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  guideHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' },
+  guideOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.bg, zIndex: 20 },
+  guideHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, paddingHorizontal: space.xl, paddingVertical: space.md, borderBottomWidth: 1, borderBottomColor: colors.line, backgroundColor: colors.card },
   content: { padding: space.xl, gap: space.lg, maxWidth: 1040, width: '100%', alignSelf: 'center', paddingBottom: 96 },
   title: { fontFamily: font.family, fontSize: 26, fontWeight: '700', color: colors.ink },
   empty: { padding: space.xl, borderRadius: 10, borderWidth: 1, borderColor: colors.line, borderStyle: 'dashed' },
