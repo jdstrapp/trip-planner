@@ -598,6 +598,7 @@ export default function TripScreen() {
         <Button label="Close" variant="secondary" compact onPress={() => setGuideOf(null)} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
+        {guides.error ? <Notice tone="error">{guides.error.message}</Notice> : null}
         <GuideView trip={t} place={guidePlace} places={places} guide={guideFor(guidePlace.place_key)} pending={guides.isPending} />
       </ScrollView>
     </View>

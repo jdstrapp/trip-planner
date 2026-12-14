@@ -62,7 +62,7 @@ export default function WindowScreen() {
       </View>
     );
   }
-  if (!t) {
+  if (!t || entries.error) {
     return (
       <View style={styles.pad}>
         <Notice tone="error">{(trip.error ?? entries.error)?.message ?? 'This trip could not be loaded.'}</Notice>
@@ -122,6 +122,7 @@ export default function WindowScreen() {
         <Text accessibilityRole="header" style={styles.title}>
           Guide to {place.name}
         </Text>
+        {guides.error ? <Notice tone="error">{guides.error.message}</Notice> : null}
         <GuideView trip={t} place={place} places={places} guide={guides.data?.find((g) => g.place_key === place.place_key)} pending={guides.isPending} />
       </ScrollView>
     ) : (

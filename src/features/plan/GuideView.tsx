@@ -243,7 +243,7 @@ const styles = StyleSheet.create({
   section: { borderBottomWidth: 1, borderBottomColor: colors.line },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: 10, paddingHorizontal: 4, borderRadius: 6 },
   title: { fontFamily: font.family, fontSize: 16, fontWeight: '700', color: colors.ink, flexShrink: 1 },
-  empty: { fontFamily: font.family, fontSize: 12.5, color: colors.faint, marginLeft: 'auto' },
+  empty: { fontFamily: font.family, fontSize: 12.5, color: colors.mute, marginLeft: 'auto' },
   inside: { gap: space.sm, paddingLeft: 26, paddingRight: 4, paddingBottom: space.md },
   body: { fontFamily: font.family, fontSize: 15, lineHeight: 22, color: colors.ink },
   link: { color: colors.accent, textDecorationLine: 'underline' },

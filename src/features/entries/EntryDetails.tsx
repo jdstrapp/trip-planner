@@ -522,7 +522,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               />
             ) : (
               <Pressable accessibilityRole="button" accessibilityLabel={`Name: ${d.title || 'not set'}. Click to edit`} onPress={() => startEdit('title')} style={hoverRow}>
-                <Text accessibilityRole="header" style={[styles.title, !d.title && { color: colors.faint }]}>
+                <Text accessibilityRole="header" style={[styles.title, !d.title && { color: colors.mute }]}>
                   {d.title || 'Name'}
                 </Text>
                 {ai.title ? <AiDot /> : null}
@@ -1492,7 +1492,7 @@ const styles = StyleSheet.create({
   segment: { width: 28, height: 22, alignItems: 'center', justifyContent: 'center' },
   segmentLine: { borderLeftWidth: 1, borderLeftColor: colors.line },
   reservationLabel: { fontFamily: font.family, fontSize: 11, lineHeight: 13 },
-  addText: { fontFamily: font.family, fontSize: 14, lineHeight: 19, color: colors.faint },
+  addText: { fontFamily: font.family, fontSize: 14, lineHeight: 19, color: colors.mute },
   indent: { paddingLeft: 28 },
   aiNote: {
     flexDirection: 'row',

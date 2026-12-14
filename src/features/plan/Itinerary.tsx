@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: 'transparent' },
   rowOn: { backgroundColor: teal[50], borderLeftColor: colors.accent },
   time: { width: 58, fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.ink, paddingTop: 1 },
-  timeUnset: { color: colors.faint, fontStyle: 'italic' },
+  timeUnset: { color: colors.mute, fontStyle: 'italic' },
   iconCol: { width: 20, alignItems: 'center', paddingTop: 2 },
   markCol: { width: 22, alignItems: 'center', paddingTop: 1 },
   mark: { width: 19, height: 19, borderRadius: 10, borderWidth: 2, borderColor: teal[700], backgroundColor: '#ffffff', alignItems: 'center', justifyContent: 'center' },

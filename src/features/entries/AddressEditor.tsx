@@ -167,7 +167,7 @@ const styles = StyleSheet.create({
   itemOn: { backgroundColor: colors.accentTint },
   main: { fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.ink },
   secondary: { fontFamily: font.family, fontSize: 12, color: colors.mute },
-  credit: { fontFamily: font.family, fontSize: 10, color: colors.faint, textAlign: 'right', paddingHorizontal: space.sm, paddingBottom: 4 },
-  tip: { fontFamily: font.family, fontSize: 11, color: colors.faint },
+  credit: { fontFamily: font.family, fontSize: 10, color: colors.mute, textAlign: 'right', paddingHorizontal: space.sm, paddingBottom: 4 },
+  tip: { fontFamily: font.family, fontSize: 11, color: colors.mute },
   error: { fontFamily: font.family, fontSize: 12, color: colors.red },
 });
