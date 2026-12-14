@@ -50,6 +50,9 @@ export const hoursForPlace = (placeId: string) =>
 export const localForPlace = (placeId: string, language: string) =>
   callMaps<{ local: { name: string | null; address: string | null } | null }>({ action: 'local', placeId, language }).then((r) => r.local);
 
+/** A place ID checked again (Phase 7): its current ID, or null when Google no longer knows it. */
+export const refreshPlaceId = (placeId: string) => callMaps<{ id: string | null }>({ action: 'refreshId', placeId }).then((r) => r.id);
+
 /** Up to five places for a text (an address, a name, "TPE airport"), best first. */
 export const findPlaces = (query: string, near?: LatLng | null, kind?: FindKind | null) =>
   callMaps<{ places: Found[] }>({ action: 'find', query, near: near ?? null, kind: kind ?? null }).then((r) => r.places);

@@ -15,9 +15,9 @@ import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime, parseTypedTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
-import { findPlaces, localForPlace, pinForAddress } from '@/data/maps';
+import { findPlaces, localForPlace, pinForAddress, refreshPlaceId } from '@/data/maps';
 import { needsLocal } from '@/domain/localLanguage';
-import { lookUp, outcomeOf } from '@/domain/addressCheck';
+import { lookUp, outcomeOf, placeIdStale, withPlaceId } from '@/domain/addressCheck';
 import { AutoLookup } from '@/features/maps/AutoLookup';
 import { hotelRef, judge, keepPin, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
 import { hoursPlace, needsHours, withGoogleHours } from '@/features/entries/hoursFetch';
@@ -346,6 +346,19 @@ export default function TripScreen() {
     if (!found?.address) return;
     const before = entryToDraft(e, ctx);
     const out = draftToPayload({ ...before, local_address: found.address, local_name: before.local_name.trim() ? before.local_name : found.name ?? '' }, ctx, before);
+    if (out.ok) await save.mutateAsync(out.payload);
+  }
+
+  /**
+   * A place ID older than 12 months is checked again with Google's free IDs-only lookup (Phase 7).
+   * If Google no longer knows the place, the ID goes and directions use the address.
+   */
+  async function refreshId(e: Entry) {
+    const l = e.address_lookup;
+    if (!l?.place_id) return;
+    const id = await refreshPlaceId(l.place_id);
+    const before = entryToDraft(e, ctx);
+    const out = draftToPayload({ ...before, address_lookup: withPlaceId(l, id) }, ctx, before);
     if (out.ok) await save.mutateAsync(out.payload);
   }
 
@@ -844,6 +857,7 @@ export default function TripScreen() {
       <AutoLookup entries={all} needs={needsAutoLookup} run={lookUpEntry} />
       <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
       <AutoLookup entries={all} needs={(e) => !!needsLocal(e, countryOf(e))} run={fillLocal} />
+      <AutoLookup entries={all} needs={(e) => !e.archived_at && placeIdStale(e.address_lookup)} run={refreshId} />
       <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
       <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
       <AddDialog

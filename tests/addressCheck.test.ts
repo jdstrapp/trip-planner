@@ -86,3 +86,18 @@ describe('lookUp', () => {
     expect(r.outcome.lookup.flag).toBe('failed');
   });
 });
+
+describe('place ID age (Phase 7)', () => {
+  const now = new Date('2028-06-01T00:00:00Z');
+  it('is stale after 12 months', async () => {
+    const { placeIdStale, withPlaceId } = await import('@/domain/addressCheck');
+    const l = { google: 'x', flag: null, at: '2027-05-01T00:00:00Z', place_id: 'ChIJold' };
+    expect(placeIdStale(l, now)).toBe(true);
+    expect(placeIdStale({ ...l, at: '2027-07-01T00:00:00Z' }, now)).toBe(false);
+    expect(placeIdStale({ ...l, place_id: null }, now)).toBe(false);
+    expect(placeIdStale({ ...l, at: '' }, now)).toBe(false);
+    expect(placeIdStale(null, now)).toBe(false);
+    expect(withPlaceId(l, 'ChIJnew', now)).toEqual({ ...l, place_id: 'ChIJnew', at: '2028-06-01T00:00:00.000Z' });
+    expect(withPlaceId(l, null, now).place_id).toBeNull();
+  });
+});

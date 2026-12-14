@@ -177,3 +177,18 @@ export async function lookUp(
     return { outcome: noPin('failed', now), choices: [] };
   }
 }
+
+/** Google advises refreshing a stored place ID once it is older than 12 months (Phase 7). */
+export const PLACE_ID_MAX_AGE_DAYS = 365;
+
+/** True when the lookup's place ID is more than 12 months old. */
+export function placeIdStale(l: AddressLookup | null | undefined, now = new Date()): boolean {
+  if (!l?.place_id || !l.at) return false;
+  const t = Date.parse(l.at);
+  return Number.isFinite(t) && now.getTime() - t > PLACE_ID_MAX_AGE_DAYS * 86_400_000;
+}
+
+/** The lookup with the refreshed ID (null: Google no longer knows the place) and a new date. */
+export function withPlaceId(l: AddressLookup, id: string | null, now = new Date()): AddressLookup {
+  return { ...l, place_id: id, at: now.toISOString() };
+}

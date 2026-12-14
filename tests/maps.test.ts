@@ -138,3 +138,14 @@ describe('maps function: local language (owner, Dec 13, 2026)', () => {
     expect(localFrom({})).toBeNull();
   });
 });
+
+describe('place ID refresh (Phase 7)', () => {
+  it('accepts a place ID and reads the current one', async () => {
+    const m = await import('../supabase/functions/maps/logic');
+    expect(m.parseRequest({ action: 'refreshId', placeId: 'ChIJ_abc-1' })).toEqual({ action: 'refreshId', placeId: 'ChIJ_abc-1' });
+    expect(m.parseRequest({ action: 'refreshId', placeId: 'bad id!' })).toBe('refreshId needs placeId.');
+    expect(m.refreshedIdFrom({ id: 'ChIJnew' })).toBe('ChIJnew');
+    expect(m.refreshedIdFrom({})).toBeNull();
+    expect(m.ID_FIELDS).toBe('id');
+  });
+});

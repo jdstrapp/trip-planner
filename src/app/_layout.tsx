@@ -1,14 +1,19 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { MutationCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { Button } from '@/components/ui';
 import { clearSavedLegs } from '@/data/maps';
+import { installErrorLog, logError } from '@/lib/errorLog';
 import { postChanged, useWindowMessages } from '@/lib/windows';
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
-import { colors } from '@/theme/tokens';
+import { colors, font, space } from '@/theme/tokens';
+
+// Errors nothing else caught go to the owner's error log (Phase 7).
+installErrorLog();
 
 // Supabase builds the Claude connector approval address from the site URL plus a path, which can
 // leave a double slash (/trip-planner//oauth/consent). Collapse it before the router reads the URL.
@@ -82,7 +87,9 @@ export default function RootLayout() {
     () =>
       new QueryClient({
         // A save in any window tells the trip's other windows to reload (pop-outs, change H).
-        mutationCache: new MutationCache({ onSuccess: () => postChanged() }),
+        mutationCache: new MutationCache({ onSuccess: () => postChanged(), onError: (e) => logError(e) }),
+        // A failed load is shown on screen and saved to the error log.
+        queryCache: new QueryCache({ onError: (e) => logError(e) }),
         defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true } },
       }),
   );
@@ -104,6 +111,41 @@ export default function RootLayout() {
   );
 }
 
+/**
+ * Shown instead of a blank page when a screen breaks (Phase 7). The error is saved to the log;
+ * Reload starts the page again. Saved data is never affected.
+ */
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
+  useEffect(() => {
+    logError(error);
+  }, [error]);
+  return (
+    <View style={styles.loading}>
+      <View style={styles.broken}>
+        <Text accessibilityRole="header" style={styles.h1}>
+          Something went wrong on this page
+        </Text>
+        <Text style={styles.body}>Your trips are safe: nothing was lost. Reload the page to carry on. If it keeps happening, the Status page lists the error.</Text>
+        <View style={styles.actions}>
+          <Button
+            label="Reload"
+            compact
+            onPress={() => {
+              if (typeof window !== 'undefined') window.location.reload();
+              else void retry();
+            }}
+          />
+          <Button label="Try again" variant="secondary" compact onPress={() => void retry()} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
+  broken: { maxWidth: 480, gap: space.md, padding: space.xl },
+  h1: { fontFamily: font.family, fontSize: 22, fontWeight: '700', color: colors.ink },
+  body: { fontFamily: font.family, fontSize: 15, color: colors.ink, lineHeight: 21 },
+  actions: { flexDirection: 'row', gap: space.sm },
 });

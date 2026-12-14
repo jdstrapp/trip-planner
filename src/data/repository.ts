@@ -180,3 +180,14 @@ export async function fetchPublicTrip(slug: string): Promise<unknown | null> {
   if (error) fail('Loading the trip', error);
   return data ?? null;
 }
+
+// ---------------------------------------------------------------- error log (Phase 7)
+
+export type ClientError = { id: number; at: string; message: string; location: string | null; version: string | null };
+
+/** The owner's latest app errors, newest first (the Status page). */
+export async function fetchClientErrors(): Promise<ClientError[]> {
+  const { data, error } = await supabase.from('client_errors').select('id,at,message,location,version').order('at', { ascending: false }).limit(20);
+  if (error) fail('Loading the error log', error);
+  return (data ?? []) as ClientError[];
+}

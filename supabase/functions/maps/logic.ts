@@ -32,6 +32,8 @@ export type MapsRequest =
   | { action: 'hours'; placeId: string }
   /** A place's name and address in a local language (owner, Dec 13, 2026). */
   | { action: 'local'; placeId: string; language: string }
+  /** A stored place ID checked again after 12 months (Google's advice; IDs-only lookup is free). */
+  | { action: 'refreshId'; placeId: string }
   | { action: 'geocode'; address: string; near?: LatLng | null }
   | { action: 'find'; query: string; near?: LatLng | null; kind?: FindKind | null }
   | { action: 'route'; origin: LatLng; destination: LatLng; mode: LegMode; departAt?: string | null };
@@ -69,6 +71,11 @@ export function parseRequest(body: unknown): MapsRequest | string {
       const language = str(body.language, 10);
       if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId) || !language || !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(language)) return 'local needs placeId and language.';
       return { action: 'local', placeId, language };
+    }
+    case 'refreshId': {
+      const placeId = str(body.placeId, 300);
+      if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId)) return 'refreshId needs placeId.';
+      return { action: 'refreshId', placeId };
     }
     case 'geocode': {
       const address = str(body.address, 300);
@@ -273,4 +280,12 @@ export function corsHeaders(origin: string | null): Record<string, string> {
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     Vary: 'Origin',
   };
+}
+
+/** Place Details with only the ID: Google's free "IDs only" lookup, to refresh an old place ID. */
+export const ID_FIELDS = 'id';
+
+/** The place's current ID; null when Google no longer knows it (closed or merged). */
+export function refreshedIdFrom(json: unknown): string | null {
+  return isObj(json) && typeof json.id === 'string' && /^[A-Za-z0-9_-]+$/.test(json.id) ? json.id : null;
 }

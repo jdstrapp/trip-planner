@@ -18,6 +18,7 @@ import {
   GOOGLE,
   HOURS_FIELDS,
   hoursFrom,
+  ID_FIELDS,
   legFrom,
   LOCAL_FIELDS,
   localFrom,
@@ -25,6 +26,7 @@ import {
   parseRequest,
   pinFromDetails,
   pinFromGeocode,
+  refreshedIdFrom,
   ROUTE_FIELDS,
   routeBody,
   SEARCH_FIELDS,
@@ -46,7 +48,7 @@ async function google(url: string, init: RequestInit = {}, fieldMask?: string): 
   if (!res.ok) {
     // Quota reached or a bad request: log the reason for the owner's dashboard, answer plainly.
     console.error('Google request failed', res.status, JSON.stringify(body).slice(0, 500));
-    throw new Error(res.status === 429 ? 'quota' : 'google');
+    throw new Error(res.status === 429 ? 'quota' : res.status === 404 ? 'not_found' : 'google');
   }
   return body;
 }
@@ -68,6 +70,14 @@ const handle = pipeline([withSupabase({ auth: 'user' })], async (req: Request) =
         return json({ hours: hoursFrom(await google(`${GOOGLE.details}${encodeURIComponent(r.placeId)}`, {}, HOURS_FIELDS)) });
       case 'local':
         return json({ local: localFrom(await google(localUrl(r), {}, LOCAL_FIELDS)) });
+      case 'refreshId':
+        try {
+          return json({ id: refreshedIdFrom(await google(`${GOOGLE.details}${encodeURIComponent(r.placeId)}`, {}, ID_FIELDS)) });
+        } catch (e) {
+          // Google no longer knows this place: the app drops the ID and keeps the address.
+          if (e instanceof Error && e.message === 'not_found') return json({ id: null });
+          throw e;
+        }
       case 'geocode':
         return json({ pin: pinFromGeocode(await google(geocodeUrl(r, KEY))) });
       case 'find':
