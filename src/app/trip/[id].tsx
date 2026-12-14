@@ -39,6 +39,7 @@ import { reorderPayloads, type DropSpot } from '@/features/plan/reorder';
 import { MapHidden } from '@/features/maps/ScopeMap';
 import { TripMapPanel } from '@/features/maps/TripMapPanel';
 import { ShareDialog } from '@/features/trip/ShareDialog';
+import { readEntry, readScope, readView, screenParams } from '@/features/trip/screenState';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TopBanner } from '@/features/trip/TopBanner';
 import { TripEditor } from '@/features/trips/TripEditor';
@@ -73,7 +74,7 @@ function typingInField(): boolean {
 }
 
 export default function TripScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, ...params } = useLocalSearchParams<{ id: string; s?: string; v?: string; e?: string }>();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const trip = useTrip(id);
@@ -83,8 +84,9 @@ export default function TripScreen() {
   const save = useSaveEntry();
   const saveGuide = useSavePlaceGuide(id);
 
-  const [chosenScope, setScope] = useState<Scope>({ kind: 'trip' });
-  const [view, setView] = useState<MainView>('itinerary');
+  // The place or day, view and open entry come back from the address after a refresh.
+  const [chosenScope, setScope] = useState<Scope>(() => readScope(params.s));
+  const [view, setView] = useState<MainView>(() => readView(params.v));
   // One filter for every view and the map (change M).
   const [filters, setFilters] = useState<Filters>(() => defaultFilters('shared'));
   const [calDate, setCalDate] = useState<string | null>(null);
@@ -94,7 +96,7 @@ export default function TripScreen() {
   /** Where a new entry goes when added from a place's list or a missing night (else the scope). */
   const [addFor, setAddFor] = useState<{ placeId: string | null; date?: string } | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(() => readEntry(params.e));
   const [newEntry, setNewEntry] = useState<EntryDraft | null>(null);
   const [adding, setAdding] = useState<{ tab?: 'link' | 'manual'; url?: string; title?: string; type?: string } | null>(null);
   const [editingTrip, setEditingTrip] = useState(false);
@@ -134,6 +136,14 @@ export default function TripScreen() {
   useEffect(() => {
     if (id) setLastTrip(id);
   }, [id]);
+
+  // Keep the address in step with the screen (replaces the address; no new Back step).
+  const paramKey = JSON.stringify(screenParams(chosenScope, view, selected));
+  useEffect(() => {
+    router.setParams(JSON.parse(paramKey) as Record<string, string | undefined>);
+    // router is stable; paramKey stands for the screen state.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paramKey]);
 
   useEffect(() => {
     writePanes(panes);
@@ -283,7 +293,7 @@ export default function TripScreen() {
     } else setCalDate(null);
   };
 
-  const effectiveCalDate = calDate ?? (days.length ? (today >= days[0].date && today <= days[days.length - 1].date ? today : days[0].date) : today);
+  const effectiveCalDate = calDate ?? scopeDay?.date ?? (scope.kind === 'place' ? scopePlace?.first_day : undefined) ?? (days.length ? (today >= days[0].date && today <= days[days.length - 1].date ? today : days[0].date) : today);
 
   async function saveWithUndo(r: { apply: EntryPayload; undo: EntryPayload } | { error: string }, done: string) {
     if ('error' in r) {
