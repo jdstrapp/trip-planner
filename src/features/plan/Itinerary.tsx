@@ -124,7 +124,6 @@ export function Itinerary(p: ItineraryProps) {
         {inScope.map((pl) => (
           <NotScheduled key={pl.id} {...q} place={pl} list={notScheduled(entries, pl.id, filters)} />
         ))}
-        {loose.length ? <NotScheduled {...q} place={null} list={loose} /> : null}
       </View>
     );
   }
@@ -138,7 +137,8 @@ export function Itinerary(p: ItineraryProps) {
       {secs.map((s, i) => (
         <PlaceSection key={`${s.place?.id ?? 'none'}:${s.days[0]?.id ?? i}`} {...q} place={s.place} sectionDays={s.days} shown={shown} />
       ))}
-      {loose.length || (scope.kind === 'trip' && !days.length) ? <NotScheduled {...q} place={null} list={loose} /> : null}
+      {/* Entries with no place show only while the trip has no dates (then nothing has a place). */}
+      {scope.kind === 'trip' && !days.length ? <NotScheduled {...q} place={null} list={loose} /> : null}
       <View style={styles.addBox}>{p.quickAdd}</View>
     </View>
   );
