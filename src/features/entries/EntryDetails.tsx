@@ -455,6 +455,20 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   };
 
   // "+ Add detail": only fields that are not already showing.
+  const addPayment = () => {
+    startEdit(`payment:${d.payments.length}`, d);
+    set('payments', [...d.payments, { label: '', amount: '', currency: b?.currency || trip.home_currency, due_date: '', paid: false, paid_at: null }]);
+  };
+  const addDeadline = () => {
+    startEdit(`deadline:${d.deadlines.length}`, d);
+    set('deadlines', [...d.deadlines, { date: '', time: '23:59', description: 'Free cancellation until', penalty_text: '' }]);
+  };
+  // Payments and cancellation deadlines are offered up front only for hotels, flights and
+  // multi-day tours; for anything else they wait in Add detail (owner, Dec 13, 2026).
+  const moneyTerms =
+    isStay ||
+    (d.type === 'Getting around' && d.transport?.transport_mode === 'flight') ||
+    (d.type === 'Tours and tickets' && (children.length > 0 || !!d.end_date));
   const addItems: { label: string; onPress: () => void }[] = [];
   const addText = (k: TextKey, label: string) => {
     if (!d[k].trim()) addItems.push({ label, onPress: () => startEdit(k) });
@@ -468,6 +482,10 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   addText('notes', 'Notes');
   if (keepsHours && !hours && !fields.includes('hours')) addItems.push({ label: 'Opening hours', onPress: editHours });
   if (!showBooking && !d.parent_entry_id) addItems.push({ label: 'Booking details', onPress: startBooking });
+  if (!moneyTerms && !d.parent_entry_id) {
+    addItems.push({ label: 'Payment', onPress: addPayment });
+    addItems.push({ label: 'Cancellation deadline', onPress: addDeadline });
+  }
   if (!d.source.trim() && !d.source_url.trim()) addItems.push({ label: 'Source', onPress: () => startEdit('source') });
 
   const record = entry
@@ -997,26 +1015,12 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               {!b && editing !== 'booking' ? (
                 <Button label={addBookingLabel(d.type)} icon="add" variant="link" compact onPress={startBooking} />
               ) : null}
-              <Button
-                label="Payment"
-                icon="add"
-                variant="link"
-                compact
-                onPress={() => {
-                  startEdit(`payment:${d.payments.length}`, d);
-                  set('payments', [...d.payments, { label: '', amount: '', currency: b?.currency || trip.home_currency, due_date: '', paid: false, paid_at: null }]);
-                }}
-              />
-              <Button
-                label="Cancellation deadline"
-                icon="add"
-                variant="link"
-                compact
-                onPress={() => {
-                  startEdit(`deadline:${d.deadlines.length}`, d);
-                  set('deadlines', [...d.deadlines, { date: '', time: '23:59', description: 'Free cancellation until', penalty_text: '' }]);
-                }}
-              />
+              {moneyTerms ? (
+                <>
+                  <Button label="Payment" icon="add" variant="link" compact onPress={addPayment} />
+                  <Button label="Cancellation deadline" icon="add" variant="link" compact onPress={addDeadline} />
+                </>
+              ) : null}
             </View>
           </Section>
         ) : null}
