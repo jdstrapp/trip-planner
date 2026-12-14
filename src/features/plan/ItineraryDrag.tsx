@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
+import { Floating } from '@/components/Floating';
 import { Icon } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
 import { Button, Dialog } from '@/components/ui';
@@ -121,12 +122,14 @@ function Ghost({ bind }: { bind: (f: ((g: GhostState | null) => void) | null) =>
   }, [bind]);
   if (!g) return null;
   return (
-    <View pointerEvents="none" style={[ghost, { left: g.x + 14, top: g.y + 10 }]}>
-      <Text style={styles.ghostTitle} numberOfLines={1}>
-        {g.title}
-      </Text>
-      <Text style={styles.ghostWhere}>{g.where}</Text>
-    </View>
+    <Floating>
+      <View pointerEvents="none" style={[ghost, { left: g.x + 12, top: g.y + 8 }]}>
+        <Text style={styles.ghostTitle} numberOfLines={1}>
+          {g.title}
+        </Text>
+        <Text style={styles.ghostWhere}>{g.where}</Text>
+      </View>
+    </Floating>
   );
 }
 

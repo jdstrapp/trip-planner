@@ -6,6 +6,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle
 import type { Entry } from '@/data/models';
 import { allDayItems, calEvents, mondayOf, nightOf } from '@/domain/calendar';
 import { addDays, formatDate } from '@/domain/dates';
+import { Floating } from '@/components/Floating';
 import { canDrag } from '@/features/calendar/moves';
 import { calColors, colors, font } from '@/theme/tokens';
 import { AllDayChip, EventChip, NightChip, type CalendarProps } from './parts';
@@ -62,12 +63,14 @@ export function WeekGrid(p: CalendarProps) {
   return (
     <View style={{ gap: 6 }}>
     {dragging ? (
-      <View pointerEvents="none" style={[ghost, { left: dragging.x + 14, top: dragging.y + 10 }]}>
+      <Floating>
+      <View pointerEvents="none" style={[ghost, { left: dragging.x + 12, top: dragging.y + 8 }]}>
         <Text style={styles.ghostTitle} numberOfLines={1}>
           {dragging.title}
         </Text>
         <Text style={[styles.ghostWhere, dragging.over && dragging.over !== dragging.from && !tripDates.has(dragging.over) ? { color: colors.red } : null]}>{dropText(dragging)}</Text>
       </View>
+      </Floating>
     ) : null}
     <ScrollView horizontal onLayout={(e) => setBoxWidth(Math.floor(e.nativeEvent.layout.width))}>
       <View style={[styles.grid, { width: gridWidth }]}>

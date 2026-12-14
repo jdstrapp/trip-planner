@@ -102,6 +102,11 @@ export function notScheduledSummary(list: Entry[]): string {
 /** Lists longer than this are grouped by broad type (owner, Dec 13, 2026). */
 export const GROUP_AT = 8;
 
+/** The list in broad-type groups (Restaurants, Do and see, …), each opened on its own (owner, Dec 13, 2026). */
+export function groupByType<T extends { type: string }>(list: T[]): { heading: string; entries: T[] }[] {
+  return GROUP_ORDER.map((g) => ({ heading: g as string, entries: list.filter((e) => groupOf(e.type) === g) })).filter((g) => g.entries.length);
+}
+
 /** A long list in broad-type groups (Stay, Getting around, …); a short one as it is. */
 export function groupIfLong<T extends { type: string }>(list: T[]): { heading: string | null; entries: T[] }[] {
   if (list.length <= GROUP_AT) return list.length ? [{ heading: null, entries: list }] : [];

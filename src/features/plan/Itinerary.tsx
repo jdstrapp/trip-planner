@@ -29,7 +29,7 @@ import {
   distanceText,
   freeMinutes,
   freeText,
-  groupIfLong,
+  groupByType,
   nightText,
   notScheduled,
   notScheduledSummary,
@@ -117,14 +117,14 @@ export function Itinerary(p: ItineraryProps) {
 
   if (p.unscheduledOnly) {
     const scopeDay = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
-    const inScope = scope.kind === 'trip' ? places : places.filter((pl) => pl.id === (scope.kind === 'place' ? scope.id : scopeDay?.place_id));
+    const inScope = scope.kind === 'trip' ? [] : places.filter((pl) => pl.id === (scope.kind === 'place' ? scope.id : scopeDay?.place_id));
     return (
       <View style={styles.below}>
         {dragParts}
         {inScope.map((pl) => (
-          <NotScheduled key={pl.id} {...q} place={pl} list={notScheduled(entries, pl.id, filters)} startClosed={scope.kind === 'trip'} />
+          <NotScheduled key={pl.id} {...q} place={pl} list={notScheduled(entries, pl.id, filters)} />
         ))}
-        {loose.length ? <NotScheduled {...q} place={null} list={loose} startClosed={false} /> : null}
+        {loose.length ? <NotScheduled {...q} place={null} list={loose} /> : null}
       </View>
     );
   }
@@ -138,7 +138,7 @@ export function Itinerary(p: ItineraryProps) {
       {secs.map((s, i) => (
         <PlaceSection key={`${s.place?.id ?? 'none'}:${s.days[0]?.id ?? i}`} {...q} place={s.place} sectionDays={s.days} shown={shown} />
       ))}
-      {loose.length || (scope.kind === 'trip' && !days.length) ? <NotScheduled {...q} place={null} list={loose} startClosed={false} /> : null}
+      {loose.length || (scope.kind === 'trip' && !days.length) ? <NotScheduled {...q} place={null} list={loose} /> : null}
       <View style={styles.addBox}>{p.quickAdd}</View>
     </View>
   );
@@ -288,7 +288,8 @@ function PlaceSection(p: Inner & { place: Place | null; sectionDays: TripDay[]; 
       {sectionDays.map((d) => (
         <DayBlock key={d.id} {...p} day={d} placeMode={placeMode} legsOn={legsOn} numbers={numbers} />
       ))}
-      {place ? <NotScheduled {...p} place={place} list={list} startClosed={scope.kind === 'trip'} /> : null}
+      {/* The whole trip lists no place's unscheduled entries (owner, Dec 13, 2026). */}
+      {place && scope.kind !== 'trip' ? <NotScheduled {...p} place={place} list={list} /> : null}
     </View>
   );
 }
@@ -570,42 +571,54 @@ function NightBand({ night, date, selectedId, onSelect, onAdd }: { night: Return
   );
 }
 
-function NotScheduled(p: Inner & { place: Place | null; list: Entry[]; startClosed: boolean }) {
+/**
+ * A place's entries with no date yet. Each broad type (Restaurants, Do and see, …) opens on its
+ * own and starts closed (owner, Dec 13, 2026); the place's heading always shows.
+ */
+function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
   const { place, list } = p;
-  const key = `ns:${place?.id ?? 'none'}`;
-  const isClosed = p.closed[key] ?? p.startClosed;
   const hotel = place
     ? p.entries.find((e) => e.stay && isPlanned(e) && !e.archived_at && e.place_id === place.id && e.latitude != null && e.longitude != null)
     : undefined;
-  const groups = groupIfLong(list);
+  const groups = groupByType(list);
   const summary = notScheduledSummary(list);
   return (
     <View style={styles.ns}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: !isClosed }} onPress={() => p.onToggle(key, !isClosed)} style={styles.nsHead}>
-        <Icon name={isClosed ? 'chevronRight' : 'caret'} size={13} color={colors.mute} />
+      <View style={styles.nsHead}>
         <Text accessibilityRole="header" style={styles.nsTitle}>
           {place ? `Not scheduled in ${place.name}` : 'Not scheduled, no place yet'}
         </Text>
         <Text style={styles.mute}>{list.length ? `${summary} · give one a date to plan it` : 'Nothing waiting'}</Text>
+      </View>
+      {groups.map((g) => {
+        const key = `ns:${place?.id ?? 'none'}:${g.heading}`;
+        const isClosed = p.closed[key] ?? true;
+        return (
+          <View key={g.heading}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: !isClosed }}
+              onPress={() => p.onToggle(key, !isClosed)}
+              style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.groupRow, hovered && { backgroundColor: colors.hover }]}
+            >
+              <Icon name={isClosed ? 'chevronRight' : 'caret'} size={13} color={colors.mute} />
+              <Text style={styles.groupHead}>{g.heading}</Text>
+              <Text style={styles.mute}>{g.entries.length}</Text>
+            </Pressable>
+            {isClosed
+              ? null
+              : g.entries.map((e) => (
+                  <Draggable key={e.id} drag={p.drag} entry={e}>
+                    <NsRow e={e} hotel={hotel} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
+                  </Draggable>
+                ))}
+          </View>
+        );
+      })}
+      <Pressable accessibilityRole="button" onPress={() => p.onAdd(place?.id ?? null)} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.addTo, hovered && { backgroundColor: colors.hover }]}>
+        <Icon name="add" size={13} color={colors.accent} strokeWidth={2.2} />
+        <Text style={styles.link}>{place ? `Add to ${place.name}` : 'Add an idea'}</Text>
       </Pressable>
-      {isClosed ? null : (
-        <>
-          {groups.map((g) => (
-            <View key={g.heading ?? 'all'}>
-              {g.heading ? <Text style={styles.groupHead}>{g.heading}</Text> : null}
-              {g.entries.map((e) => (
-                <Draggable key={e.id} drag={p.drag} entry={e}>
-                  <NsRow e={e} hotel={hotel} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
-                </Draggable>
-              ))}
-            </View>
-          ))}
-          <Pressable accessibilityRole="button" onPress={() => p.onAdd(place?.id ?? null)} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.addTo, hovered && { backgroundColor: colors.hover }]}>
-            <Icon name="add" size={13} color={colors.accent} strokeWidth={2.2} />
-            <Text style={styles.link}>{place ? `Add to ${place.name}` : 'Add an idea'}</Text>
-          </Pressable>
-        </>
-      )}
     </View>
   );
 }
@@ -711,7 +724,8 @@ const styles = StyleSheet.create({
   ns: { gap: 2, borderTopWidth: 2, borderTopColor: colors.line, paddingTop: space.sm },
   nsHead: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, paddingVertical: 4 },
   nsTitle: { fontFamily: font.family, fontSize: 15, fontWeight: '700', color: colors.ink },
-  groupHead: { fontFamily: font.family, fontSize: 11, fontWeight: '700', color: colors.mute, textTransform: 'uppercase', letterSpacing: 0.4, paddingLeft: 8, paddingTop: 8, paddingBottom: 2 },
+  groupRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6 },
+  groupHead: { fontFamily: font.family, fontSize: 12, fontWeight: '700', color: colors.ink, textTransform: 'uppercase', letterSpacing: 0.4 },
   nsRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: 'transparent' },
   star: { width: 22, alignItems: 'center', paddingTop: 1 },
   addTo: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6 },

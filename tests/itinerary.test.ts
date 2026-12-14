@@ -7,6 +7,7 @@ import {
   distanceText,
   freeMinutes,
   freeText,
+  groupByType,
   groupIfLong,
   nightText,
   notScheduled,
@@ -113,6 +114,12 @@ describe('not scheduled', () => {
 
   it('sums up the list', () => {
     expect(notScheduledSummary(notScheduled(list, 'lis', all))).toBe('1 to date · 2 starred · 1 idea');
+  });
+
+  it('always groups by broad type for opening one type at a time', () => {
+    expect(groupByType([idea, star]).map((g) => g.heading)).toEqual([...new Set(groupByType([idea, star]).map((g) => g.heading))]);
+    expect(groupByType([idea, star]).flatMap((g) => g.entries)).toHaveLength(2);
+    expect(groupByType([])).toEqual([]);
   });
 
   it('groups by broad type only when the list is long', () => {
