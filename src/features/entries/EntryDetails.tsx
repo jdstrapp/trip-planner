@@ -14,7 +14,7 @@ import { Icon, typeIcon, type IconName } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
 import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
 import { ZonePicker } from '@/components/ZonePicker';
-import { useDeleteEntry, useProfile, useSaveEntry, useSetEntryArchived } from '@/data/hooks';
+import { useDeleteEntry, useSaveEntry, useSetEntryArchived } from '@/data/hooks';
 import { TRANSPORT_MODES, type Entry, type Place, type Trip } from '@/data/models';
 import { stayTimeOf } from '@/domain/calendar';
 import { formatDate, isIsoDate } from '@/domain/dates';
@@ -90,7 +90,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const archive = useSetEntryArchived(trip.id);
   const remove = useDeleteEntry(trip.id);
   const saveNight = useSaveEntry();
-  const mapApp = useProfile().data?.map_app ?? 'google';
 
   // Reset local edits when a different entry (or a newer saved version) loads.
   const [loadedFrom, setLoadedFrom] = useState(loaded);
@@ -237,7 +236,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     pin_status: d.pin_status,
   });
   const directionsLabel = origin ? `Directions from ${origin.title}` : 'Directions';
-  const directions = () => open(directionsUrl(mapApp, destination, origin ? mapTarget(origin) : null));
+  const directions = () => open(directionsUrl('google', destination, origin ? mapTarget(origin) : null));
 
   // ---- Pins (Phase 5) ------------------------------------------------------------------------
 

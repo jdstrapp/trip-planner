@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useProfile, useUpdateProfile } from '@/data/hooks';
-import { DEFAULT_BREAKFAST_TIME } from '@/data/models';
+import { DEFAULT_BREAKFAST_TIME, DEFAULT_DINNER_TIME, DEFAULT_LUNCH_TIME, type UiPreferences } from '@/data/models';
 import { formatTime } from '@/domain/time';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
@@ -10,8 +10,15 @@ import { ConnectedApps } from './ConnectedApps';
 import { Icon } from './Icon';
 import { Button, Dialog, IconButton, MenuChip, Notice } from './ui';
 
-/** Breakfast start choices, 05:00 to 10:00 in half hours. */
-const BREAKFAST_TIMES = Array.from({ length: 11 }, (_, i) => `${String(5 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+/** Half-hour choices from one hour to another, e.g. halfHours(5, 10) = 05:00 … 10:00. */
+const halfHours = (from: number, to: number) => Array.from({ length: (to - from) * 2 + 1 }, (_, i) => `${String(from + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
+
+/** The meal times (owner, Dec 14, 2026): breakfast drives generated breakfasts; lunch and dinner come into use later. */
+const MEALS: { key: 'breakfast_time' | 'lunch_time' | 'dinner_time'; label: string; fallback: string; times: string[] }[] = [
+  { key: 'breakfast_time', label: 'Breakfast', fallback: DEFAULT_BREAKFAST_TIME, times: halfHours(5, 10) },
+  { key: 'lunch_time', label: 'Lunch', fallback: DEFAULT_LUNCH_TIME, times: halfHours(11, 15) },
+  { key: 'dinner_time', label: 'Dinner', fallback: DEFAULT_DINNER_TIME, times: halfHours(17, 22) },
+];
 
 /**
  * The account icon at the top right (owner change, Dec 10, 2026). Opens the preferences,
@@ -59,24 +66,20 @@ export function AccountMenu({ light }: { light?: boolean } = {}) {
                   onChange={(v) => save({ time_format: v })}
                 />
               </Pref>
-              <Pref label="Breakfast" hint="Start time for new breakfasts at stays with breakfast included.">
-                <MenuChip
-                  label="Breakfast time"
-                  value={p.ui_preferences?.breakfast_time ?? DEFAULT_BREAKFAST_TIME}
-                  options={BREAKFAST_TIMES.map((v) => ({ value: v, label: formatTime(v, p.time_format) }))}
-                  onChange={(v) => save({ ui_preferences: { ...p.ui_preferences, breakfast_time: v } })}
-                />
-              </Pref>
-              <Pref label="Maps" hint="Directions open in this app.">
-                <MenuChip
-                  label="Map app"
-                  value={p.map_app}
-                  options={[
-                    { value: 'google', label: 'Google Maps' },
-                    { value: 'apple', label: 'Apple Maps' },
-                  ]}
-                  onChange={(v) => save({ map_app: v })}
-                />
+              <Pref label="Meal times" hint="Breakfast is when new breakfasts start at stays with breakfast included.">
+                <View style={styles.meals}>
+                  {MEALS.map((m) => (
+                    <View key={m.key} style={styles.meal}>
+                      <Text style={styles.mealLabel}>{m.label}</Text>
+                      <MenuChip
+                        label={`${m.label} time`}
+                        value={(p.ui_preferences?.[m.key] as string | undefined) ?? m.fallback}
+                        options={m.times.map((v) => ({ value: v, label: formatTime(v, p.time_format) }))}
+                        onChange={(v) => save({ ui_preferences: { ...p.ui_preferences, [m.key]: v } as UiPreferences })}
+                      />
+                    </View>
+                  ))}
+                </View>
               </Pref>
               <Pref label="Claude">
                 <ConnectedApps />
@@ -123,6 +126,9 @@ const styles = StyleSheet.create({
   who: { fontFamily: font.family, fontSize: 13, color: colors.mute },
   prefs: { gap: space.md },
   pref: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, flexWrap: 'wrap' },
+  meals: { gap: space.xs, alignItems: 'flex-end' },
+  meal: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  mealLabel: { fontFamily: font.family, fontSize: 13, color: colors.mute },
   prefHead: { flexShrink: 1, gap: 2, minWidth: 140 },
   prefLabel: { fontFamily: font.family, fontSize: 14, fontWeight: '600', color: colors.ink },
   hint: { fontFamily: font.family, fontSize: 12, color: colors.mute },

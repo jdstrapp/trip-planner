@@ -10,14 +10,17 @@ export type Profile = {
   display_name: string | null;
   time_format: TimeFormat;
   map_app: 'google' | 'apple';
-  /** Free-form owner preferences, e.g. breakfast_time ('07:00'). */
+  /** Free-form owner preferences: the meal times ('07:00', '12:00', '19:00'). */
   ui_preferences: UiPreferences;
 };
 
-export type UiPreferences = { breakfast_time?: string } & Record<string, unknown>;
+export type UiPreferences = { breakfast_time?: string; lunch_time?: string; dinner_time?: string } & Record<string, unknown>;
 
 /** Start of generated breakfasts when the owner has not chosen one. */
 export const DEFAULT_BREAKFAST_TIME = '07:00';
+/** The owner's usual lunch and dinner times (owner, Dec 14, 2026); for one-click times later. */
+export const DEFAULT_LUNCH_TIME = '12:00';
+export const DEFAULT_DINNER_TIME = '19:00';
 
 export type Place = {
   id: string;
