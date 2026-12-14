@@ -56,8 +56,8 @@ function hitAt(x: number, y: number, placeOf?: (date: string) => string | null |
 }
 
 /** Holds the drag; the ghost label follows the pointer without re-drawing the whole page. */
-export function useItineraryDrag(onDrop: (e: Entry, spot: DropSpot) => void, placeOf?: (date: string) => string | null | undefined): DragApi & { ghost: ReactNode } {
-  const enabled = Platform.OS === 'web';
+export function useItineraryDrag(onDrop: (e: Entry, spot: DropSpot) => void, placeOf?: (date: string) => string | null | undefined, allowed = true): DragApi & { ghost: ReactNode } {
+  const enabled = Platform.OS === 'web' && allowed;
   const [drag, setDrag] = useState<{ id: string; over: Over | null } | null>(null);
   const ghostSet = useRef<((g: GhostState | null) => void) | null>(null);
   const bind = useCallback((f: ((g: GhostState | null) => void) | null) => {

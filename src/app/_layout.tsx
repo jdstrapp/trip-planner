@@ -63,6 +63,8 @@ function RootNavigator() {
       <Stack.Screen name="health" options={{ title: 'Status · Trip Planner' }} />
       {/* Handles its own signed-out case: remembers the request and sends the owner to sign in. */}
       <Stack.Screen name="oauth/consent" options={{ title: 'Connect Claude · Trip Planner' }} />
+      {/* A published trip (Phase 6): open to everyone, signed in or not; read only. */}
+      <Stack.Screen name="p/[slug]" options={{ title: 'Trip · Trip Planner' }} />
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="trips" options={{ title: 'Trips · Trip Planner' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'Trip · Trip Planner' }} />

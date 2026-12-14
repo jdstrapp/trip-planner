@@ -77,6 +77,11 @@ export type ItineraryProps = {
   quickAdd: ReactNode;
   /** Only the Not scheduled lists of the scope, below Week and Month (owner, Dec 13, 2026). */
   unscheduledOnly?: boolean;
+  /**
+   * The public page (Phase 6): nothing to change or plan. No dragging, stars, Add, alerts, to-dos,
+   * deadlines or travel times; the owner's controls are hidden, not just disabled.
+   */
+  readOnly?: boolean;
 };
 
 /** The props the parts below share: the page's plus the drag in progress. */
@@ -100,6 +105,7 @@ export function Itinerary(p: ItineraryProps) {
       const d = days.find((x) => x.date === date);
       return d ? d.place_id : undefined;
     },
+    !p.readOnly,
   );
   const q: Inner = { ...p, drag };
   const dragParts = (
@@ -134,14 +140,14 @@ export function Itinerary(p: ItineraryProps) {
     <View style={styles.page}>
       {dragParts}
       {scope.kind === 'trip' ? <Overview {...p} /> : null}
-      {scope.kind === 'trip' ? <BeforeTrip {...p} /> : null}
+      {scope.kind === 'trip' && !p.readOnly ? <BeforeTrip {...p} /> : null}
       {!days.length ? <Text style={styles.quiet}>Set the trip&apos;s exact dates to see its days. Until then, everything is listed under Not scheduled.</Text> : null}
       {secs.map((s, i) => (
         <PlaceSection key={`${s.place?.id ?? 'none'}:${s.days[0]?.id ?? i}`} {...q} place={s.place} sectionDays={s.days} shown={shown} />
       ))}
       {/* Entries with no place show only while the trip has no dates (then nothing has a place). */}
       {scope.kind === 'trip' && !days.length ? <NotScheduled {...q} place={null} list={loose} /> : null}
-      <View style={styles.addBox}>{p.quickAdd}</View>
+      {p.readOnly ? null : <View style={styles.addBox}>{p.quickAdd}</View>}
     </View>
   );
 }
@@ -175,12 +181,16 @@ function Overview(p: ItineraryProps) {
         <Text style={styles.mute}>
           {days.length ? `${placeRange(days[0].date, days[days.length - 1].date)} · ${nights} ${nights === 1 ? 'night' : 'nights'} · ${places.length} ${places.length === 1 ? 'place' : 'places'}` : 'Dates not set yet'}
         </Text>
-        {chip('to_book', c.toBook, 'to book')}
-        {chip('deadlines', c.deadlines, c.deadlines === 1 ? 'deadline or payment' : 'deadlines and payments')}
-        {chip('to_check', c.toCheck, 'to check')}
-        {c.issues ? <Text style={styles.issueCount}>{`${c.issues} ${c.issues === 1 ? 'alert' : 'alerts'} in the days below`}</Text> : null}
+        {p.readOnly ? null : (
+          <>
+            {chip('to_book', c.toBook, 'to book')}
+            {chip('deadlines', c.deadlines, c.deadlines === 1 ? 'deadline or payment' : 'deadlines and payments')}
+            {chip('to_check', c.toCheck, 'to check')}
+            {c.issues ? <Text style={styles.issueCount}>{`${c.issues} ${c.issues === 1 ? 'alert' : 'alerts'} in the days below`}</Text> : null}
+          </>
+        )}
       </View>
-      {next ? (
+      {next && !p.readOnly ? (
         <Pressable accessibilityRole="button" onPress={() => p.onSelect(next.entry.id)} style={styles.inline}>
           <Icon name={next.kind === 'pay' ? 'money' : 'clock'} size={13} color={next.status === 'overdue' ? colors.red : colors.amber} />
           <Text style={styles.small}>
@@ -251,7 +261,7 @@ function PlaceSection(p: Inner & { place: Place | null; sectionDays: TripDay[]; 
   const { place, sectionDays, scope } = p;
   const guide = place ? p.guides.find((g) => g.place_key === place.place_key) : undefined;
   const placeMode = guide?.travel_mode ?? null;
-  const toBook = place ? toBookAt(p.entries, place.id) : 0;
+  const toBook = place && !p.readOnly ? toBookAt(p.entries, place.id) : 0;
   const list = place ? notScheduled(p.entries, place.id, p.filters) : [];
   const legsOn = scope.kind !== 'trip';
   // A place numbers its stops across its days, as the map does; a day uses its route's marks.
@@ -271,7 +281,7 @@ function PlaceSection(p: Inner & { place: Place | null; sectionDays: TripDay[]; 
               {toBook ? <Text style={styles.amberText}>{` · ${toBook} to book`}</Text> : null}
             </Text>
           </View>
-          {legsOn ? (
+          {legsOn && !p.readOnly ? (
             <MenuChip label="Longer legs" icon="directions" value={placeMode ?? DEFAULT_PLACE_MODE} options={PLACE_MODES.map((m) => ({ ...m, label: `Longer legs: ${m.label}` }))} onChange={(v) => p.onPlaceMode(place.place_key, v as PlaceMode)} />
           ) : null}
           <Pressable
@@ -302,12 +312,15 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
   const i = days.findIndex((d) => d.id === day.id);
   const word = dayWord(days, i);
   const route = useDayRoute(day, entries, p.shown, p.placeMode, p.legsOn, p.selectedId);
-  const allDay = allDayItems(day.date, { days, places, entries, today: p.today, defaultZone: p.trip.home_time_zone }, filters);
+  // The public page leaves out the owner's to-dos (a missing night, a payment due).
+  const allDay = allDayItems(day.date, { days, places, entries, today: p.today, defaultZone: p.trip.home_time_zone }, filters).filter((x) => !p.readOnly || (x.kind !== 'missing' && x.kind !== 'deadline'));
+  // Travel lines need the owner's map service, so visitors see only the free time between plans.
+  const showLegs = p.legsOn && !p.readOnly;
   // Stays that are not Planned (other hotels being considered) wait in Not scheduled.
   const timed = calEvents(day.date, entries, filters).filter((ev) => !ev.entry.stay || isPlanned(ev.entry));
   const night = nightOf(day.date, days, entries);
   const overlaps = overlapsOn(day.date, entries);
-  const issues = dayIssues(day, days, places, entries).filter((x) => x.kind === 'overlap');
+  const issues = p.readOnly ? [] : dayIssues(day, days, places, entries).filter((x) => x.kind === 'overlap');
   const marks = scope.kind === 'day' ? routeMarks(route.stops) : p.numbers;
   const markOf = (e: Entry) => (!marks ? undefined : marks.get(e.id) ?? (e.stay && isPlanned(e) ? 'H' : undefined));
   const payDue = allDay.some((x) => x.kind === 'deadline' && x.item.kind === 'pay' && (x.item.status === 'due' || x.item.status === 'overdue'));
@@ -328,11 +341,11 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
   timed.forEach((ev, k) => {
     const gap = { prev: prevEnd, next: ev.s };
     const leg = legTo.get(ev.entry.id);
-    if (leg && !used.has(leg)) {
+    if (showLegs && leg && !used.has(leg)) {
       // The first leg comes from the hotel you woke up in: its travel time, no free time.
       used.add(leg);
       rows.push(target(`g${k}`, gap, 'fill', <LegLine leg={leg} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null ? leg.from.title : undefined} />));
-    } else if (prevEnd !== null && !p.legsOn) {
+    } else if (prevEnd !== null && !showLegs) {
       const f = freeMinutes(prevEnd, ev.s, null);
       if (f !== null && f >= 60) rows.push(target(`g${k}`, gap, 'fill', <Text style={styles.leg}>{freeText(f)}</Text>));
     }
@@ -351,7 +364,7 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
     prevEnd = end;
   });
   const home = route.legs.find((l) => !l.booked && !used.has(l) && l.to.role === 'end');
-  if (home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} free={null} onLegMode={p.onLegMode} back />));
+  if (showLegs && home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} free={null} onLegMode={p.onLegMode} back />));
 
   return (
     <View style={styles.day}>
@@ -384,7 +397,7 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
 
       <View>{rows.length ? rows : target('empty', { prev: null, next: null }, 'fill', <Text style={[styles.mute, styles.nothing]}>No timed plans on this day.</Text>)}</View>
 
-      {target('night', { prev: prevEnd, next: null }, 'top', <NightBand night={night} date={day.date} selectedId={p.selectedId} onSelect={p.onSelect} onAdd={() => p.onAdd(day.place_id, { type: 'Stay', date: day.date })} />)}
+      {target('night', { prev: prevEnd, next: null }, 'top', <NightBand night={night} readOnly={p.readOnly} date={day.date} selectedId={p.selectedId} onSelect={p.onSelect} onAdd={() => p.onAdd(day.place_id, { type: 'Stay', date: day.date })} />)}
     </View>
   );
 }
@@ -536,8 +549,8 @@ function AllDayLine({ item, fmt, selectedId, onSelect, onAdd }: { item: AllDayIt
   );
 }
 
-function NightBand({ night, date, selectedId, onSelect, onAdd }: { night: ReturnType<typeof nightOf>; date: string; selectedId: string | null; onSelect: (id: string) => void; onAdd: () => void }) {
-  if (night.kind === 'outside') return null;
+function NightBand({ night, readOnly, date, selectedId, onSelect, onAdd }: { night: ReturnType<typeof nightOf>; readOnly?: boolean; date: string; selectedId: string | null; onSelect: (id: string) => void; onAdd: () => void }) {
+  if (night.kind === 'outside' || (readOnly && night.kind === 'missing')) return null;
   if (night.kind === 'trip_ends') {
     return (
       <View style={[styles.band, styles.bandNight]}>
@@ -588,7 +601,7 @@ function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
         <Text accessibilityRole="header" style={styles.nsTitle}>
           {place ? `Not scheduled in ${place.name}` : 'Not scheduled, no place yet'}
         </Text>
-        <Text style={styles.mute}>{list.length ? `${summary} · give one a date to plan it` : 'Nothing waiting'}</Text>
+        <Text style={styles.mute}>{list.length ? (p.readOnly ? summary : `${summary} · give one a date to plan it`) : 'Nothing waiting'}</Text>
       </View>
       {groups.map((g) => {
         const key = `ns:${place?.id ?? 'none'}:${g.heading}`;
@@ -609,25 +622,28 @@ function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
               ? null
               : g.entries.map((e) => (
                   <Draggable key={e.id} drag={p.drag} entry={e}>
-                    <NsRow e={e} hotels={hotels} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
+                    <NsRow e={e} hotels={hotels} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.readOnly ? undefined : p.onStar} />
                   </Draggable>
                 ))}
           </View>
         );
       })}
+      {p.readOnly ? null : (
       <Pressable accessibilityRole="button" onPress={() => p.onAdd(place?.id ?? null)} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.addTo, hovered && { backgroundColor: colors.hover }]}>
         <Icon name="add" size={13} color={colors.accent} strokeWidth={2.2} />
         <Text style={styles.link}>{place ? `Add to ${place.name}` : 'Add an idea'}</Text>
       </Pressable>
+      )}
     </View>
   );
 }
 
-function NsRow({ e, hotels, selected, onSelect, onStar }: { e: Entry; hotels: Entry[]; selected: boolean; onSelect: (id: string) => void; onStar: (e: Entry) => void }) {
+/** onStar left out (the public page): the star only shows, it cannot be changed. */
+function NsRow({ e, hotels, selected, onSelect, onStar }: { e: Entry; hotels: Entry[]; selected: boolean; onSelect: (id: string) => void; onStar?: (e: Entry) => void }) {
   const on = e.stage !== 'idea';
   const locked = e.stage === 'done' || !!e.archived_at;
   const facts: string[] = [];
-  if (isPlanned(e) && !e.archived_at) facts.push('needs a date');
+  if (isPlanned(e) && !e.archived_at && onStar) facts.push('needs a date');
   if (e.archived_at) facts.push('archived');
   const near = nearestHotel(e, hotels);
   if (near) facts.push(`${distanceText(near.metres)} from ${near.hotel.title}`);
@@ -640,17 +656,23 @@ function NsRow({ e, hotels, selected, onSelect, onStar }: { e: Entry; hotels: En
       onPress={() => onSelect(e.id)}
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.nsRow, hovered && !selected && { backgroundColor: colors.hover }, selected && styles.rowOn]}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={on ? `Unstar ${e.title}` : `Star ${e.title}`}
-        accessibilityState={{ checked: on, disabled: locked }}
-        disabled={locked}
-        onPress={() => onStar(e)}
-        hitSlop={6}
-        style={styles.star}
-      >
-        <Icon name="star" size={15} color={on ? colors.accent : colors.faint} fill={on ? colors.accent : 'none'} />
-      </Pressable>
+      {onStar ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={on ? `Unstar ${e.title}` : `Star ${e.title}`}
+          accessibilityState={{ checked: on, disabled: locked }}
+          disabled={locked}
+          onPress={() => onStar(e)}
+          hitSlop={6}
+          style={styles.star}
+        >
+          <Icon name="star" size={15} color={on ? colors.accent : colors.faint} fill={on ? colors.accent : 'none'} />
+        </Pressable>
+      ) : (
+        <View style={styles.star} accessibilityLabel={on ? 'Shortlisted' : undefined}>
+          {on ? <Icon name="star" size={15} color={colors.accent} fill={colors.accent} /> : null}
+        </View>
+      )}
       <View style={styles.iconCol}>
         <Icon name={entryIcon(e)} size={15} color={colors.mute} />
       </View>

@@ -5,6 +5,7 @@ import { useQueries } from '@tanstack/react-query';
 
 import { pinForText, travelLeg, type Leg } from '@/data/maps';
 import type { Entry } from '@/data/models';
+import { usePublicMode } from '@/lib/publicMode';
 import { chooseMode, legPlan, transportQuery, type LegMode, type PlaceMode, type Stop, type StopPin } from '@/domain/route';
 
 export type RouteLeg = {
@@ -31,11 +32,12 @@ const bookedMinutes = (e: Entry): number | null => {
 };
 
 export function useRouteLegs(stops: Stop[], placeMode: PlaceMode | null): RouteLeg[] {
+  const isPublic = usePublicMode();
   const pairs = stops.slice(1).map((to, i) => ({ from: stops[i], to, plan: legPlan(stops[i], to, bookedMinutes(to.via ?? to.entry)) }));
   const results = useQueries({
     queries: pairs.map(({ from, to, plan }) => ({
       queryKey: plan.kind === 'fetch' ? ['leg', from.at, to.at, plan.override, placeMode] : ['leg', 'none'],
-      enabled: plan.kind === 'fetch',
+      enabled: plan.kind === 'fetch' && !isPublic,
       staleTime: Infinity,
       retry: false,
       queryFn: async (): Promise<{ leg: Leg | null; walkMinutes: number | null; mode: LegMode | null }> => {
@@ -72,6 +74,7 @@ export function useRouteLegs(stops: Stop[], placeMode: PlaceMode | null): RouteL
  * Looked-up places are kept in the browser, so an airport is found once.
  */
 export function useTransportEnds(transports: Entry[], near: { lat: number; lng: number } | null): (e: Entry, end: 'from' | 'to') => StopPin {
+  const isPublic = usePublicMode();
   const asks = transports.flatMap((e) =>
     (['from', 'to'] as const).map((end) => ({
       key: `${e.id}:${end}`,
@@ -83,7 +86,7 @@ export function useTransportEnds(transports: Entry[], near: { lat: number; lng: 
   const results = useQueries({
     queries: asks.map((a) => ({
       queryKey: ['place-pin', a.query, a.kind],
-      enabled: !!a.query,
+      enabled: !!a.query && !isPublic,
       staleTime: Infinity,
       retry: false,
       queryFn: () => pinForText(a.query!, a.kind === 'airport' ? null : near, a.kind),

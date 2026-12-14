@@ -16,7 +16,8 @@ import { countryZones, offsetText, placeZone } from '@/domain/zones';
 import { colors, font, space } from '@/theme/tokens';
 import { checkCurrency, checkedLine, checkZone, GUIDE_SECTIONS, linkParts, sectionPatch, type Section } from './guideFields';
 
-export function GuideView({ trip, place, places, guide, pending }: { trip: Trip; place: Place; places: Place[]; guide: PlaceGuide | undefined; pending: boolean }) {
+/** readOnly (the public page): sections with text only, no editing and no review markers. */
+export function GuideView({ trip, place, places, guide, pending, readOnly }: { trip: Trip; place: Place; places: Place[]; guide: PlaceGuide | undefined; pending: boolean; readOnly?: boolean }) {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const border = borderPlace(place, places);
   const showVisa = !border || border.id === place.id;
@@ -25,15 +26,17 @@ export function GuideView({ trip, place, places, guide, pending }: { trip: Trip;
 
   return (
     <View style={{ gap: space.md }}>
-      <ZoneLine trip={trip} place={place} guide={guide} />
+      <ZoneLine trip={trip} place={place} guide={guide} readOnly={readOnly} />
+      {readOnly && !GUIDE_SECTIONS.some((s) => guide?.[s.key]) ? <Text style={styles.note}>No guide for {place.name} yet.</Text> : null}
       <View>
-        {GUIDE_SECTIONS.map((s) => (
+        {GUIDE_SECTIONS.filter((s) => !readOnly || !!guide?.[s.key]).map((s) => (
           <GuideSection
             key={s.key}
             trip={trip}
             place={place}
             section={s}
             guide={guide}
+            readOnly={readOnly}
             open={!!open[s.key]}
             onToggle={() => setOpen((o) => ({ ...o, [s.key]: !o[s.key] }))}
             elsewhere={s.key === 'visa_border_rules' && !showVisa && border ? `Visa and border rules for ${place.country} are in the ${border.name} guide, where the trip enters ${place.country}.` : null}
@@ -56,7 +59,7 @@ function guideZoneOptions(place: Place, trip: Trip, current: string) {
 }
 
 /** The place's time zone, used for entry times here: one line, changed in place. */
-function ZoneLine({ trip, place, guide }: { trip: Trip; place: Place; guide: PlaceGuide | undefined }) {
+function ZoneLine({ trip, place, guide, readOnly }: { trip: Trip; place: Place; guide: PlaceGuide | undefined; readOnly?: boolean }) {
   const save = useSavePlaceGuide(trip.id);
   const [editing, setEditing] = useState(false);
   const current = guide?.time_zone ?? '';
@@ -78,9 +81,9 @@ function ZoneLine({ trip, place, guide }: { trip: Trip; place: Place; guide: Pla
         <Icon name="clock" size={14} color={colors.mute} />
         <Text style={styles.zoneText}>
           Time zone: {shown ? `${zoneLabel(shown)} (${offsetText(shown, place.first_day)})` : 'not known'}
-          {!current && shown ? ' · automatic' : ''}
+          {!current && shown && !readOnly ? ' · automatic' : ''}
         </Text>
-        <Button label={editing ? 'Close' : 'Change'} variant="link" compact onPress={() => setEditing(!editing)} />
+        {readOnly ? null : <Button label={editing ? 'Close' : 'Change'} variant="link" compact onPress={() => setEditing(!editing)} />}
       </View>
       {editing ? (
         <ZonePicker
@@ -118,6 +121,7 @@ function GuideSection({
   place,
   section,
   guide,
+  readOnly,
   open,
   onToggle,
   elsewhere,
@@ -126,6 +130,7 @@ function GuideSection({
   place: Place;
   section: Section;
   guide: PlaceGuide | undefined;
+  readOnly?: boolean;
   open: boolean;
   onToggle: () => void;
   /** Visa rules shown at another place (the first in this country). */
@@ -136,7 +141,7 @@ function GuideSection({
   const [codeError, setCodeError] = useState<string | undefined>();
   const value = guide?.[section.key] ?? '';
   const isCurrency = section.key === 'currency_exchange';
-  const checked = checkedLine(guide?.ai_fields ?? {}, guide?.sources ?? {}, section.key);
+  const checked = readOnly ? null : checkedLine(guide?.ai_fields ?? {}, guide?.sources ?? {}, section.key);
 
   const submit = async () => {
     if (!editing) return;
@@ -213,6 +218,7 @@ function GuideSection({
             </View>
           ) : null}
           {save.error ? <Notice tone="error">{save.error.message}</Notice> : null}
+          {readOnly ? null : (
           <View style={styles.actions}>
             <Button
               label={value ? 'Edit' : 'Add'}
@@ -224,6 +230,7 @@ function GuideSection({
               }}
             />
           </View>
+          )}
         </View>
       )}
     </View>

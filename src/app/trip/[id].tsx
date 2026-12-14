@@ -38,6 +38,7 @@ import { movePayloads, type Move } from '@/features/calendar/moves';
 import { reorderPayloads, type DropSpot } from '@/features/plan/reorder';
 import { MapHidden } from '@/features/maps/ScopeMap';
 import { TripMapPanel } from '@/features/maps/TripMapPanel';
+import { ShareDialog } from '@/features/trip/ShareDialog';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TopBanner } from '@/features/trip/TopBanner';
 import { TripEditor } from '@/features/trips/TripEditor';
@@ -98,6 +99,7 @@ export default function TripScreen() {
   const [adding, setAdding] = useState<{ tab?: 'link' | 'manual'; url?: string; title?: string; type?: string } | null>(null);
   const [editingTrip, setEditingTrip] = useState(false);
   const [searching, setSearching] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: EntryPayload } | null>(null);
   const [panes, setPanes] = useState<Panes>(() => readPanes());
   const [findingPins, setFindingPins] = useState<string | null>(null);
@@ -816,6 +818,8 @@ export default function TripScreen() {
         types={typeOptions(all)}
         onSearch={() => setSearching(true)}
         onAdd={() => setAdding({})}
+        onShare={() => setSharing(true)}
+        published={!!t.published_at}
         compact={!wide}
       />
       <View ref={columnsRef} style={styles.columns} onLayout={(e) => setColsWidth(Math.round(e.nativeEvent.layout.width))}>
@@ -852,6 +856,7 @@ export default function TripScreen() {
         initial={adding ?? undefined}
       />
       <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
+      <ShareDialog visible={sharing} trip={t} onClose={() => setSharing(false)} />
       {guideOverlay}
       <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
     </View>

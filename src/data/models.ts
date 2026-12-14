@@ -75,6 +75,10 @@ export type Trip = {
   home_time_zone: string;
   home_currency: string;
   default_time_format: TimeFormat;
+  /** The public address while published (Phase 6); a new one each time it is published. */
+  public_slug?: string | null;
+  /** Set while the trip is published; null = private. */
+  published_at?: string | null;
   archived_at: string | null;
   created_at: string;
   updated_at: string;

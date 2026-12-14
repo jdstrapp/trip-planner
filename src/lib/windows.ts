@@ -78,7 +78,7 @@ export function canPopOut(width: number): boolean {
 }
 
 /** The app's address up to its routes (the site lives under /trip-planner/ on GitHub Pages). */
-function appBase(): string {
+export function appBase(): string {
   const p = window.location.pathname;
   const at = p.indexOf('/trip/');
   return at >= 0 ? p.slice(0, at + 1) : p.replace(/[^/]*$/, '');

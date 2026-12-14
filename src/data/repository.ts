@@ -35,7 +35,7 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 }
 
 const TRIP_COLUMNS =
-  'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,archived_at,created_at,updated_at';
+  'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,public_slug,published_at,archived_at,created_at,updated_at';
 
 export async function fetchProfile(): Promise<Profile | null> {
   const { data, error } = await supabase.from('profiles').select('id,display_name,time_format,map_app,ui_preferences').maybeSingle();
@@ -142,4 +142,41 @@ export async function savePlaceGuide(tripId: string, placeKey: string, patch: Pl
 export async function deleteEntry(id: string): Promise<void> {
   const { error } = await supabase.rpc('delete_entry', { p_entry: id });
   if (error) fail('Deleting entry', error);
+}
+
+// ---------------------------------------------------------------- publishing and export (Phase 6)
+
+/** Publishes the trip under a new address and returns it (the part after /p/). */
+export async function publishTrip(id: string): Promise<string> {
+  const { data, error } = await supabase.rpc('publish_trip', { p_trip: id });
+  if (error) fail('Publishing the trip', error);
+  return data as string;
+}
+
+/** Stops the public page at once; the old address never works again. */
+export async function unpublishTrip(id: string): Promise<void> {
+  const { error } = await supabase.rpc('unpublish_trip', { p_trip: id });
+  if (error) fail('Unpublishing the trip', error);
+}
+
+/** Everything about the trip, archived entries included: the owner's own copy. */
+export async function exportTrip(id: string): Promise<unknown> {
+  const { data, error } = await supabase.rpc('export_trip', { p_trip: id });
+  if (error) fail('Exporting the trip', error);
+  if (!data) throw new DataError('Exporting the trip: the trip was not found.');
+  return data;
+}
+
+/** Exactly what visitors see on the public page (whether or not it is published yet). */
+export async function exportPublicTrip(id: string): Promise<unknown> {
+  const { data, error } = await supabase.rpc('public_trip_export', { p_trip: id });
+  if (error) fail('Exporting the public version', error);
+  return data;
+}
+
+/** A published trip for anyone, signed in or not; null when there is none at that address. */
+export async function fetchPublicTrip(slug: string): Promise<unknown | null> {
+  const { data, error } = await supabase.rpc('get_public_trip', { p_slug: slug });
+  if (error) fail('Loading the trip', error);
+  return data ?? null;
 }

@@ -19,6 +19,8 @@ export function TopBanner({
   types,
   onSearch,
   onAdd,
+  onShare,
+  published,
   compact,
 }: {
   name: string;
@@ -29,6 +31,10 @@ export function TopBanner({
   types: string[];
   onSearch: () => void;
   onAdd: () => void;
+  /** Share and export (Phase 6). */
+  onShare: () => void;
+  /** The trip has a public page: the button turns teal. */
+  published: boolean;
   /** Narrow screens: the filter wraps onto its own line. */
   compact?: boolean;
 }) {
@@ -51,6 +57,7 @@ export function TopBanner({
       </View>
       <View style={{ flex: 1 }} />
       <View style={styles.right}>
+        <IconButton label={published ? 'Share and export (published)' : 'Share and export'} icon="globe" tone={published ? 'accent' : 'neutral'} onPress={onShare} />
         <IconButton label={Platform.OS === 'web' ? 'Search (Ctrl K)' : 'Search'} icon="search" onPress={onSearch} />
         <Pressable
           accessibilityRole="button"

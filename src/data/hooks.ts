@@ -10,6 +10,7 @@ export const keys = {
   trip: (id: string) => ['trip', id] as const,
   entries: (tripId: string) => ['entries', tripId] as const,
   guides: (tripId: string) => ['guides', tripId] as const,
+  publicTrip: (slug: string) => ['public-trip', slug] as const,
 };
 
 export function useProfile() {
@@ -119,4 +120,18 @@ export function useDeleteEntry(tripId: string) {
     mutationFn: (id: string) => repo.deleteEntry(id),
     onSuccess: () => invalidate(tripId),
   });
+}
+
+/** Publish or unpublish (Phase 6); the trip reloads with its new address. */
+export function usePublishTrip(tripId: string) {
+  const invalidate = useInvalidateTrip();
+  return useMutation({
+    mutationFn: (publish: boolean) => (publish ? repo.publishTrip(tripId) : repo.unpublishTrip(tripId).then(() => null)),
+    onSuccess: () => invalidate(tripId),
+  });
+}
+
+/** A published trip as visitors see it; null when there is none at that address. */
+export function usePublicTrip(slug: string) {
+  return useQuery({ queryKey: keys.publicTrip(slug), queryFn: () => repo.fetchPublicTrip(slug), enabled: !!slug, retry: 1 });
 }
