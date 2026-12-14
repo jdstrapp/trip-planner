@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { Icon } from '@/components/Icon';
 import { STAGE_LABEL } from '@/domain/entryTypes';
 import {
   ALERT_OPTIONS,
@@ -34,7 +35,7 @@ export function FilterBar({ view = 'shared', value, onChange, types }: { view?: 
       <MultiChip
         label="Status"
         summary={stageSummary}
-        options={STAGE_OPTIONS.map((s) => ({ value: s, label: STAGE_LABEL[s], on: value.stages.includes(s) }))}
+        options={STAGE_OPTIONS.map((s) => ({ value: s, label: STAGE_LABEL[s], on: value.stages.includes(s), star: s === 'shortlisted' }))}
         onToggle={(s) => onChange(toggleStage(value, s as (typeof STAGE_OPTIONS)[number]))}
       />
       <MultiChip
@@ -72,7 +73,8 @@ function MultiChip({
 }: {
   label: string;
   summary: string;
-  options: { value: string; label: string; on: boolean }[];
+  /** star: the teal star beside Shortlisted (a starred entry is Shortlisted, change B). */
+  options: { value: string; label: string; on: boolean; star?: boolean }[];
   onToggle: (v: string) => void;
   allNone?: { all: () => void; none: () => void };
   /** One choice only: picking it closes the list. */
@@ -124,6 +126,7 @@ function MultiChip({
                 >
                   <View style={[styles.box, single && styles.round, o.on && styles.boxOn]}>{o.on ? <Text style={styles.tick}>✓</Text> : null}</View>
                   <Text style={styles.itemText}>{o.label}</Text>
+                  {o.star ? <Icon name="star" size={14} color={colors.accent} fill={colors.accent} /> : null}
                 </Pressable>
               ))}
             </ScrollView>

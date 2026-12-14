@@ -73,6 +73,8 @@ export type ItineraryProps = {
   /** A drop in a day (change P), once the owner chose the time ('' = no time). */
   onReorder: (e: Entry, spot: DropSpot, time: string) => void;
   quickAdd: ReactNode;
+  /** Only the Not scheduled lists of the scope, below Week and Month (owner, Dec 13, 2026). */
+  unscheduledOnly?: boolean;
 };
 
 /** The props the parts below share: the page's plus the drag in progress. */
@@ -89,11 +91,17 @@ export function Itinerary(p: ItineraryProps) {
   }
   const loose = scope.kind === 'trip' ? notScheduled(entries, null, filters) : [];
   const [pending, setPending] = useState<{ entry: Entry; spot: DropSpot } | null>(null);
-  const { ghost, ...drag } = useItineraryDrag((entry, spot) => setPending({ entry, spot }));
+  // A calendar day (Week or Month) takes a drop too: its place is that day's place.
+  const { ghost, ...drag } = useItineraryDrag(
+    (entry, spot) => setPending({ entry, spot }),
+    (date) => {
+      const d = days.find((x) => x.date === date);
+      return d ? d.place_id : undefined;
+    },
+  );
   const q: Inner = { ...p, drag };
-
-  return (
-    <View style={styles.page}>
+  const dragParts = (
+    <>
       {ghost}
       <TimePrompt
         pending={pending}
@@ -104,6 +112,27 @@ export function Itinerary(p: ItineraryProps) {
           p.onReorder(e, spot, time);
         }}
       />
+    </>
+  );
+
+  if (p.unscheduledOnly) {
+    const scopeDay = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
+    const inScope = scope.kind === 'trip' ? places : places.filter((pl) => pl.id === (scope.kind === 'place' ? scope.id : scopeDay?.place_id));
+    return (
+      <View style={styles.page}>
+        {dragParts}
+        <Text style={styles.quiet}>Drag an item from Not scheduled onto a day to plan it; you choose the time.</Text>
+        {inScope.map((pl) => (
+          <NotScheduled key={pl.id} {...q} place={pl} list={notScheduled(entries, pl.id, filters)} startClosed={scope.kind === 'trip'} />
+        ))}
+        {loose.length ? <NotScheduled {...q} place={null} list={loose} startClosed={false} /> : null}
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.page}>
+      {dragParts}
       {scope.kind === 'trip' ? <Overview {...p} /> : null}
       {scope.kind === 'trip' ? <BeforeTrip {...p} /> : null}
       {!days.length ? <Text style={styles.quiet}>Set the trip&apos;s exact dates to see its days. Until then, everything is listed under Not scheduled.</Text> : null}

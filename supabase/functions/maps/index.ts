@@ -19,6 +19,9 @@ import {
   HOURS_FIELDS,
   hoursFrom,
   legFrom,
+  LOCAL_FIELDS,
+  localFrom,
+  localUrl,
   parseRequest,
   pinFromDetails,
   pinFromGeocode,
@@ -63,6 +66,8 @@ const handle = pipeline([withSupabase({ auth: 'user' })], async (req: Request) =
       }
       case 'hours':
         return json({ hours: hoursFrom(await google(`${GOOGLE.details}${encodeURIComponent(r.placeId)}`, {}, HOURS_FIELDS)) });
+      case 'local':
+        return json({ local: localFrom(await google(localUrl(r), {}, LOCAL_FIELDS)) });
       case 'geocode':
         return json({ pin: pinFromGeocode(await google(geocodeUrl(r, KEY))) });
       case 'find':

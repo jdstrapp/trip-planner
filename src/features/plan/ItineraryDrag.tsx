@@ -35,9 +35,18 @@ const PREFIX = 'itdrop~';
 const n = (v: number | null) => (v === null ? 'x' : String(v));
 const num = (s: string) => (s === 'x' ? null : Number(s));
 
-function hitAt(x: number, y: number): Hit | null {
-  const el = document.elementFromPoint(x, y)?.closest(`[id^="${PREFIX}"]`);
+/** Week and Month day cells: dropping there plans the entry on that day ('' place = none). */
+const CAL = /^(?:wkdrop|caldrop)-(\d{4}-\d{2}-\d{2})$/;
+
+function hitAt(x: number, y: number, placeOf?: (date: string) => string | null | undefined): Hit | null {
+  const el = document.elementFromPoint(x, y)?.closest(`[id^="${PREFIX}"],[id^="wkdrop-"],[id^="caldrop-"]`);
   if (!el) return null;
+  const cal = CAL.exec(el.id);
+  if (cal) {
+    const place = placeOf?.(cal[1]);
+    // Only a day of the trip takes a drop.
+    return place === undefined ? null : { key: `cal:${cal[1]}`, half: 'top', spot: { date: cal[1], placeId: place, prevEnd: null, nextStart: null } };
+  }
   const [, key, date, place, bp, bn, ap, an] = el.id.split('~');
   const r = el.getBoundingClientRect();
   const half = y < r.top + r.height / 2 ? 'top' : 'bottom';
@@ -46,7 +55,7 @@ function hitAt(x: number, y: number): Hit | null {
 }
 
 /** Holds the drag; the ghost label follows the pointer without re-drawing the whole page. */
-export function useItineraryDrag(onDrop: (e: Entry, spot: DropSpot) => void): DragApi & { ghost: ReactNode } {
+export function useItineraryDrag(onDrop: (e: Entry, spot: DropSpot) => void, placeOf?: (date: string) => string | null | undefined): DragApi & { ghost: ReactNode } {
   const enabled = Platform.OS === 'web';
   const [drag, setDrag] = useState<{ id: string; over: Over | null } | null>(null);
   const ghostSet = useRef<((g: GhostState | null) => void) | null>(null);
@@ -69,7 +78,7 @@ export function useItineraryDrag(onDrop: (e: Entry, spot: DropSpot) => void): Dr
     const move = (pe: PointerEvent) => {
       if (!moved && Math.hypot(pe.clientX - x0, pe.clientY - y0) <= 6) return;
       moved = true;
-      const h = hitAt(pe.clientX, pe.clientY);
+      const h = hitAt(pe.clientX, pe.clientY, placeOf);
       if (!shown || h?.key !== hit?.key || h?.half !== hit?.half) setDrag({ id: entry.id, over: h ? { key: h.key, half: h.half } : null });
       shown = true;
       hit = h;

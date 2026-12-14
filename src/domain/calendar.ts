@@ -201,6 +201,17 @@ export function mondayOf(date: string): string {
 }
 
 /** Month grid from the Monday on or before the 1st, whole weeks, ending with the month. */
+/**
+ * Month view as one continuous run of weeks (owner, Dec 13, 2026): Monday to Sunday, from the
+ * week before the trip starts to the week after it ends, scrolled up and down.
+ */
+export function tripWeeks(first: string, last: string): string[][] {
+  const weeks: string[][] = [];
+  const end = addDays(mondayOf(last), 7);
+  for (let m = addDays(mondayOf(first), -7); m <= end; m = addDays(m, 7)) weeks.push(Array.from({ length: 7 }, (_, i) => addDays(m, i)));
+  return weeks;
+}
+
 export function monthCells(date: string): string[] {
   const first = `${date.slice(0, 7)}-01`;
   const month = first.slice(0, 7);

@@ -7,7 +7,7 @@ import { Splitter } from '@/components/Splitter';
 import { Button, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
 import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
-import { autoZone, type ZoneContext } from '@/domain/zones';
+import { autoZone, placeAt, type ZoneContext } from '@/domain/zones';
 import { type QuickFix } from '@/domain/alerts';
 import { addDays, formatDate, todayIn } from '@/domain/dates';
 import { applyFilters, defaultFilters, entryStage, typeOptions, type Filters } from '@/domain/filters';
@@ -15,7 +15,8 @@ import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime, parseTypedTime } from '@/domain/time';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
-import { findPlaces, pinForAddress } from '@/data/maps';
+import { findPlaces, localForPlace, pinForAddress } from '@/data/maps';
+import { needsLocal } from '@/domain/localLanguage';
 import { lookUp, outcomeOf } from '@/domain/addressCheck';
 import { AutoLookup } from '@/features/maps/AutoLookup';
 import { hotelRef, judge, keepPin, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
@@ -27,7 +28,7 @@ import { EntryDetails } from '@/features/entries/EntryDetails';
 import { QuickAdd, type QuickAddScope } from '@/features/entries/QuickAdd';
 import { fixDoneText, fixPayloads } from '@/features/plan/fixes';
 import { GuideView } from '@/features/plan/GuideView';
-import { Itinerary } from '@/features/plan/Itinerary';
+import { Itinerary, type ItineraryProps } from '@/features/plan/Itinerary';
 import { type MainView } from '@/features/plan/itineraryRules';
 import { SearchDialog } from '@/features/plan/SearchDialog';
 import { Toast } from '@/features/plan/shared';
@@ -56,10 +57,11 @@ const VIEWS: { value: MainView; label: string }[] = [
   { value: 'month', label: 'Month' },
 ];
 
-function shiftMonth(date: string, by: number): string {
-  const [y, m] = date.split('-').map(Number);
-  const t = y * 12 + (m - 1) + by;
-  return `${Math.floor(t / 12)}-${String((t % 12) + 1).padStart(2, '0')}-01`;
+/** "February – March 2027": the months the trip covers. */
+function monthRange(first: string, last: string): string {
+  const name = (d: string, year: boolean) => new Date(`${d.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en', { month: 'long', ...(year ? { year: 'numeric' } : {}), timeZone: 'UTC' });
+  if (first.slice(0, 7) === last.slice(0, 7)) return name(first, true);
+  return `${name(first, first.slice(0, 4) !== last.slice(0, 4))} – ${name(last, true)}`;
 }
 
 /** True while the owner is typing, so single-key shortcuts do not fire. */
@@ -328,6 +330,23 @@ export default function TripScreen() {
     return outcome;
   }
 
+  /** The country an entry is in: its stay's, else its day's or its place's. */
+  const countryOf = (e: Entry) => e.stay?.country || placeAt(zoneCtx, days.find((d) => d.id === e.day_id)?.date, e.place_id)?.country || null;
+
+  /**
+   * A Planned hotel or restaurant gets its name and address in the local language from Google
+   * (owner, Dec 13, 2026). An address the owner already wrote is kept.
+   */
+  async function fillLocal(e: Entry) {
+    const want = needsLocal(e, countryOf(e));
+    if (!want) return;
+    const found = await localForPlace(want.placeId, want.language);
+    if (!found?.address) return;
+    const before = entryToDraft(e, ctx);
+    const out = draftToPayload({ ...before, local_address: found.address, local_name: before.local_name.trim() ? before.local_name : found.name ?? '' }, ctx, before);
+    if (out.ok) await save.mutateAsync(out.payload);
+  }
+
   /** Opening hours fetched again (missing, or stale before the trip); saved only if they changed. */
   async function refreshHours(e: Entry) {
     const before = entryToDraft(e, ctx);
@@ -569,38 +588,40 @@ export default function TripScreen() {
     </View>
   ) : null;
 
+  const itin: ItineraryProps = {
+    trip: t,
+    places,
+    days,
+    entries: all,
+    guides: guides.data ?? [],
+    scope,
+    filters,
+    onFilters: setFilters,
+    format,
+    today,
+    selectedId: selected,
+    onSelect: select,
+    onScope: changeScope,
+    closed,
+    onToggle: (key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow })),
+    onFix: applyFix,
+    onAdd: (placeId, start) => {
+      setAddFor({ placeId, date: start?.date });
+      setAdding(start ? { tab: 'manual', type: start.type } : {});
+    },
+    onGuide: openGuide,
+    onLegMode: setLegMode,
+    onPlaceMode: setPlaceMode,
+    onStar: starEntry,
+    onReorder: reorderEntry,
+    quickAdd,
+  };
+
   let body: React.ReactNode;
   if (view === 'itinerary') {
     body = (
       <>
-        <Itinerary
-          trip={t}
-          places={places}
-          days={days}
-          entries={all}
-          guides={guides.data ?? []}
-          scope={scope}
-          filters={filters}
-          onFilters={setFilters}
-          format={format}
-          today={today}
-          selectedId={selected}
-          onSelect={select}
-          onScope={changeScope}
-          closed={closed}
-          onToggle={(key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow }))}
-          onFix={applyFix}
-          onAdd={(placeId, start) => {
-            setAddFor({ placeId, date: start?.date });
-            setAdding(start ? { tab: 'manual', type: start.type } : {});
-          }}
-          onGuide={openGuide}
-          onLegMode={setLegMode}
-          onPlaceMode={setPlaceMode}
-          onStar={starEntry}
-          onReorder={reorderEntry}
-          quickAdd={quickAdd}
-        />
+        <Itinerary {...itin} />
         {!all.length ? (
           <View style={styles.empty}>
             <Text style={styles.emptyText}>
@@ -635,6 +656,13 @@ export default function TripScreen() {
         onEditTrip={() => setEditingTrip(true)}
       />
     );
+    // Below Week and Month, what is not scheduled yet in the scope, to drag onto a day (owner, Dec 13, 2026).
+    if (days.length) body = (
+      <>
+        {body}
+        <Itinerary {...itin} unscheduledOnly />
+      </>
+    );
   }
 
   // « ‹ › »: days in a day, places in a place, weeks or months in Week and Month.
@@ -644,9 +672,10 @@ export default function TripScreen() {
     if (scope.kind === 'place' && places[to]) changeScope({ kind: 'place', id: places[to].id });
   };
   let nav: React.ReactNode = null;
-  if (view !== 'itinerary' && days.length) {
-    const unit = view === 'week' ? 'week' : 'month';
-    const step = (dir: -1 | 1) => setCalDate(view === 'week' ? addDays(effectiveCalDate, 7 * dir) : shiftMonth(effectiveCalDate, dir));
+  if (view === 'week' && days.length) {
+    // Month scrolls up and down through the whole trip, so only Week steps (owner, Dec 13, 2026).
+    const unit = 'week';
+    const step = (dir: -1 | 1) => setCalDate(addDays(effectiveCalDate, 7 * dir));
     nav = (
       <>
         <IconButton label="First day of the trip" icon="first" onPress={() => setCalDate(days[0].date)} />
@@ -670,8 +699,8 @@ export default function TripScreen() {
   const calTitle =
     view === 'week'
       ? `Week of ${formatDate(mondayOf(effectiveCalDate))}`
-      : view === 'month'
-        ? new Date(`${effectiveCalDate.slice(0, 7)}-15T12:00:00Z`).toLocaleDateString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+      : view === 'month' && days.length
+        ? monthRange(days[0].date, days[days.length - 1].date)
         : null;
 
   const viewBar = (
@@ -810,6 +839,7 @@ export default function TripScreen() {
 
       <AutoLookup entries={all} needs={needsAutoLookup} run={lookUpEntry} />
       <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
+      <AutoLookup entries={all} needs={(e) => !!needsLocal(e, countryOf(e))} run={fillLocal} />
       <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
       <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
       <AddDialog

@@ -30,6 +30,8 @@ export type MapsRequest =
   | { action: 'autocomplete'; input: string; sessionToken: string; near?: LatLng | null }
   | { action: 'details'; placeId: string; sessionToken: string }
   | { action: 'hours'; placeId: string }
+  /** A place's name and address in a local language (owner, Dec 13, 2026). */
+  | { action: 'local'; placeId: string; language: string }
   | { action: 'geocode'; address: string; near?: LatLng | null }
   | { action: 'find'; query: string; near?: LatLng | null; kind?: FindKind | null }
   | { action: 'route'; origin: LatLng; destination: LatLng; mode: LegMode; departAt?: string | null };
@@ -61,6 +63,12 @@ export function parseRequest(body: unknown): MapsRequest | string {
       const placeId = str(body.placeId, 300);
       if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId)) return 'hours needs placeId.';
       return { action: 'hours', placeId };
+    }
+    case 'local': {
+      const placeId = str(body.placeId, 300);
+      const language = str(body.language, 10);
+      if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId) || !language || !/^[a-z]{2,3}(-[A-Z]{2})?$/.test(language)) return 'local needs placeId and language.';
+      return { action: 'local', placeId, language };
     }
     case 'geocode': {
       const address = str(body.address, 300);
@@ -96,6 +104,21 @@ export function autocompleteBody(r: Extract<MapsRequest, { action: 'autocomplete
 
 /** Place Details: only the Essentials fields (address and location), to stay in the cheapest tier. */
 export const DETAILS_FIELDS = 'id,formattedAddress,location';
+
+/** The name and address only, in the language asked for. */
+export const LOCAL_FIELDS = 'displayName,formattedAddress';
+
+export function localUrl(r: Extract<MapsRequest, { action: 'local' }>): string {
+  return `${GOOGLE.details}${encodeURIComponent(r.placeId)}?languageCode=${encodeURIComponent(r.language)}`;
+}
+
+/** Google's name and address in that language; null when it has neither. */
+export function localFrom(json: unknown): { name: string | null; address: string | null } | null {
+  if (!isObj(json)) return null;
+  const name = isObj(json.displayName) && typeof json.displayName.text === 'string' ? json.displayName.text.trim() || null : null;
+  const address = typeof json.formattedAddress === 'string' ? json.formattedAddress.trim() || null : null;
+  return name || address ? { name, address } : null;
+}
 
 /** Opening hours (change N): one field, asked only for types that keep hours. */
 export const HOURS_FIELDS = 'regularOpeningHours';

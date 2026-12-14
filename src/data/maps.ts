@@ -46,6 +46,10 @@ export const pinForAddress = (address: string, near?: LatLng | null) =>
 export const hoursForPlace = (placeId: string) =>
   callMaps<{ hours: unknown }>({ action: 'hours', placeId }).then((r) => fromGoogle(r.hours));
 
+/** A place's name and address in a local language, e.g. 'vi' or 'zh-TW'; null when Google has none. */
+export const localForPlace = (placeId: string, language: string) =>
+  callMaps<{ local: { name: string | null; address: string | null } | null }>({ action: 'local', placeId, language }).then((r) => r.local);
+
 /** Up to five places for a text (an address, a name, "TPE airport"), best first. */
 export const findPlaces = (query: string, near?: LatLng | null, kind?: FindKind | null) =>
   callMaps<{ places: Found[] }>({ action: 'find', query, near: near ?? null, kind: kind ?? null }).then((r) => r.places);

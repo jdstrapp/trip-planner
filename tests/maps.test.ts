@@ -5,6 +5,8 @@ import {
   corsHeaders,
   foundFrom,
   legFrom,
+  localFrom,
+  localUrl,
   parseRequest,
   pinFromDetails,
   pinFromGeocode,
@@ -122,5 +124,17 @@ describe('maps function: place search', () => {
     ]);
     expect(found[0].name).toBe('Taiwan Taoyuan International Airport');
     expect(foundFrom(null)).toEqual([]);
+  });
+});
+
+describe('maps function: local language (owner, Dec 13, 2026)', () => {
+  it('checks the request and asks Google in that language', () => {
+    expect(parseRequest({ action: 'local', placeId: 'ChIJabc', language: 'zh-TW' })).toEqual({ action: 'local', placeId: 'ChIJabc', language: 'zh-TW' });
+    expect(typeof parseRequest({ action: 'local', placeId: 'ChIJabc', language: 'vi; drop' })).toBe('string');
+    expect(localUrl({ action: 'local', placeId: 'ChIJabc', language: 'vi' })).toBe('https://places.googleapis.com/v1/places/ChIJabc?languageCode=vi');
+  });
+  it('reads the name and address', () => {
+    expect(localFrom({ displayName: { text: '台北101' }, formattedAddress: '110台北市信義區信義路五段7號' })).toEqual({ name: '台北101', address: '110台北市信義區信義路五段7號' });
+    expect(localFrom({})).toBeNull();
   });
 });

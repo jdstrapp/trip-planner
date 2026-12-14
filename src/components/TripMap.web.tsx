@@ -128,6 +128,8 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
           streetViewControl: false,
           mapTypeControl: false,
           fullscreenControl: true,
+          // Bottom right, with the zoom buttons: the app's own buttons use the top right corner.
+          fullscreenControlOptions: { position: google.maps.ControlPosition.RIGHT_BOTTOM },
           clickableIcons: false,
           gestureHandling: 'cooperative',
         });

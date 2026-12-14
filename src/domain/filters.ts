@@ -25,7 +25,8 @@ export type Filters = {
 
 /** Default: every stage except Archived (change M). */
 export const DEFAULT_FILTERS = {
-  shared: { stages: ['idea', 'shortlisted', 'planned', 'done'], types: null, alert: 'all' },
+  // Done is left out by default (owner, Dec 13, 2026): tick it under Status to see it.
+  shared: { stages: ['idea', 'shortlisted', 'planned'], types: null, alert: 'all' },
 } as const satisfies Record<string, Filters>;
 
 export type FilterView = keyof typeof DEFAULT_FILTERS;
