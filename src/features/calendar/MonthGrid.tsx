@@ -4,7 +4,7 @@
 import { useEffect } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { allDayItems, calEvents, mondayOf, nightOf, tripWeeks } from '@/domain/calendar';
+import { allDayItems, calEvents, calendarSpan, mondayOf, nightOf, tripWeeks } from '@/domain/calendar';
 import { calColors, colors, font, space } from '@/theme/tokens';
 import { AllDayChip, EventChip, NightChip, type CalendarProps } from './parts';
 
@@ -15,7 +15,9 @@ const monthName = (d: string) => new Date(`${d.slice(0, 7)}-15T12:00:00Z`).toLoc
 export function MonthGrid(p: CalendarProps) {
   const tripDates = new Set(p.days.map((d) => d.date));
   const placeDates = p.scopePlace ? new Set(p.days.filter((d) => d.place_id === p.scopePlace!.id).map((d) => d.date)) : null;
-  const weeks = tripWeeks(p.days[0].date, p.days[p.days.length - 1].date);
+  // The trip, plus the weeks of deadlines and payments still ahead (owner, Dec 14, 2026).
+  const span = calendarSpan(p.days, p.entries, p.today, p.trip.home_time_zone)!;
+  const weeks = tripWeeks(span.first, span.last);
 
   // Choosing a place or a day scrolls its week into view.
   useEffect(() => {
@@ -41,8 +43,9 @@ export function MonthGrid(p: CalendarProps) {
             <View style={styles.row}>
               {week.map((d) => {
                 const inTrip = tripDates.has(d);
-                const faded = !inTrip || (placeDates !== null && !placeDates.has(d));
                 const allDay = allDayItems(d, { days: p.days, places: p.places, entries: p.entries, today: p.today, defaultZone: p.trip.home_time_zone }, p.filters);
+                // A date outside the trip is greyed, unless a deadline or payment falls on it.
+                const faded = (!inTrip && !allDay.some((x) => x.kind === 'deadline')) || (placeDates !== null && !placeDates.has(d));
                 const events = calEvents(d, p.entries, p.filters);
                 const night = inTrip ? nightOf(d, p.days, p.entries) : null;
                 const dayNum = Number(d.slice(8));

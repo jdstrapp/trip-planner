@@ -82,9 +82,10 @@ export function WeekGrid(p: CalendarProps) {
         </View>
         {dates.map((d, i) => {
           const inTrip = tripDates.has(d);
-          const faded = !inTrip || (placeDates !== null && !placeDates.has(d));
           const place = p.places.find((pl) => p.days.find((x) => x.date === d)?.place_id === pl.id);
           const allDay = allDayItems(d, { days: p.days, places: p.places, entries: p.entries, today: p.today, defaultZone: p.trip.home_time_zone }, p.filters);
+          // A date outside the trip is greyed, unless a deadline or payment falls on it.
+          const faded = (!inTrip && !allDay.some((x) => x.kind === 'deadline')) || (placeDates !== null && !placeDates.has(d));
           const events = calEvents(d, p.entries, p.filters);
           const night = nightOf(d, p.days, p.entries);
           const isOver = dragging?.over === d && inTrip;

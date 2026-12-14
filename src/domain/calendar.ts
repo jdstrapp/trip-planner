@@ -205,6 +205,23 @@ export function mondayOf(date: string): string {
  * Month view as one continuous run of weeks (owner, Dec 13, 2026): Monday to Sunday, from the
  * week before the trip starts to the week after it ends, scrolled up and down.
  */
+/**
+ * The dates Month covers: the trip, widened to take in the deadlines and payments still ahead
+ * (from today on), so a balance due weeks before the trip shows on its date (owner, Dec 14, 2026).
+ * The Days panel keeps only the trip's own days.
+ */
+export function calendarSpan(days: TripDay[], entries: Entry[], today: string, defaultZone: string): { first: string; last: string } | null {
+  if (!days.length) return null;
+  let first = days[0].date;
+  let last = days[days.length - 1].date;
+  for (const d of deadlines(entries, today, defaultZone)) {
+    if (d.date < today) continue;
+    if (d.date < first) first = d.date;
+    if (d.date > last) last = d.date;
+  }
+  return { first, last };
+}
+
 export function tripWeeks(first: string, last: string): string[][] {
   const weeks: string[][] = [];
   const end = addDays(mondayOf(last), 7);

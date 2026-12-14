@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   archivedText,
+  deadlinesOut,
+  paymentsOut,
   buildEntryPayload,
   buildTripPayload,
   buildTripUpdate,
@@ -324,5 +326,57 @@ describe('update_guide (change L)', () => {
     expect(buildGuidePatch(null, { scams: 'Text' }, now)).toMatchObject({ ok: false });
     expect(buildGuidePatch(null, { currency_code: 'dong' }, now)).toMatchObject({ ok: false });
     expect(buildGuidePatch(null, { source: 'gov.uk' }, now)).toEqual({ ok: false, errors: ['Give at least one section to change.'] });
+  });
+});
+
+describe('payments and cancellation deadlines (doc 13 §10)', () => {
+  // Made-up booking, shaped like a tour confirmation: deposit paid, balance due before the trip.
+  const input = {
+    trip_id: 'trip-1',
+    title: 'Food tour',
+    type: 'Tours and tickets',
+    booking_status: 'booked' as const,
+    booking: { confirmation_number: 'TEST01', booked_through: 'Tour site' },
+    payments: [
+      { label: 'Deposit', amount: 81.65, currency: 'cad', paid: true },
+      { label: 'Balance', amount: 220.22, currency: 'CAD', due_date: '2030-03-27' },
+    ],
+    deadlines: [{ date: '2030-04-20', time_zone: 'Asia/Ho_Chi_Minh', penalty: 'Deposit kept' }],
+  };
+
+  it('saves each payment and deadline as the app stores them, marked To check', () => {
+    const r = ok(buildEntryPayload(input, ctx, undefined, NOW));
+    const pays = r.payload.payments as { label: string; amount: number; currency: string; due_at: string | null; due_time_zone: string | null; paid_at: string | null }[];
+    expect(pays[0]).toEqual({ label: 'Deposit', amount: 81.65, currency: 'CAD', due_at: null, due_time_zone: null, paid_at: NOW.toISOString() });
+    // Due at local midnight in the trip's home zone, like the app's own payments.
+    expect(pays[1]).toMatchObject({ label: 'Balance', amount: 220.22, due_at: '2030-03-27T04:00:00.000Z', due_time_zone: 'America/Toronto', paid_at: null });
+    const dls = r.payload.deadlines as { deadline_at: string; deadline_time_zone: string; description: string; penalty_text: string }[];
+    // Only a date given: 23:59 local in the provider's zone.
+    expect(dls).toEqual([{ deadline_at: '2030-04-20T16:59:00.000Z', deadline_time_zone: 'Asia/Ho_Chi_Minh', description: 'Free cancellation until', penalty_text: 'Deposit kept' }]);
+    expect(r.marked).toEqual(expect.arrayContaining(['payments', 'deadlines']));
+  });
+
+  it('reads them back in local terms', () => {
+    const r = ok(buildEntryPayload(input, ctx, undefined, NOW));
+    const out = paymentsOut(r.payload.payments as never, 'America/Toronto');
+    expect(out.map((p) => [p.label, p.due_date, p.paid])).toEqual([
+      ['Deposit', null, true],
+      ['Balance', '2030-03-27', false],
+    ]);
+    expect(deadlinesOut(r.payload.deadlines as never)).toEqual([{ date: '2030-04-20', time: '23:59', time_zone: 'Asia/Ho_Chi_Minh', description: 'Free cancellation until', penalty: 'Deposit kept' }]);
+  });
+
+  it('a paid date without a due date shows on that day', () => {
+    const r = ok(buildEntryPayload({ ...input, payments: [{ label: 'Deposit', amount: 10, currency: 'CAD', paid_date: '2030-01-15' }] }, ctx, undefined, NOW));
+    expect((r.payload.payments as { due_at: string; paid_at: string }[])[0]).toMatchObject({ due_at: '2030-01-15T05:00:00.000Z', paid_at: '2030-01-15T17:00:00.000Z' });
+  });
+
+  it('refuses bad amounts, codes, dates and zones; an empty list clears', () => {
+    const bad = buildEntryPayload({ ...input, payments: [{ amount: -1, currency: 'dollars', due_date: '27/01/2030' }], deadlines: [{ date: '2030-04-20', time_zone: 'Hanoi' }] }, ctx, undefined, NOW);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.errors.join(' ')).toMatch(/amount.*currency.*due_date.*time_zone/s);
+    const cleared = ok(buildEntryPayload({ ...input, payments: [], deadlines: null }, ctx, undefined, NOW));
+    expect(cleared.payload.payments).toEqual([]);
+    expect(cleared.payload.deadlines).toEqual([]);
   });
 });

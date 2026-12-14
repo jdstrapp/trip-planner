@@ -24,6 +24,8 @@ import {
   buildTripPayload,
   buildGuidePatch,
   buildTripUpdate,
+  deadlinesOut,
+  paymentsOut,
   findGuidePlace,
   GUIDE_SECTIONS,
   lookupNote,
@@ -47,7 +49,7 @@ const APP_URL = (Deno.env.get('APP_URL') ?? 'https://jdstrapp.github.io/trip-pla
 const TRIP_COLUMNS =
   'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,archived_at,created_at';
 const ENTRY_SELECT =
-  '*,stay:entry_stays(*),transport:entry_transports(*),booking:entry_bookings(*)';
+  '*,stay:entry_stays(*),transport:entry_transports(*),booking:entry_bookings(*),payments(*),deadlines:cancellation_deadlines(*)';
 
 const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entries (stays, transport, restaurants, tours, sites, ideas).
 - Call list_trips first to get trip ids; use find_entries to get entry ids before changing anything.
@@ -64,6 +66,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - Archive directly when the owner asks; do not ask for confirmation first. Archive is reversible with restore_entry. Relay the result as it is returned.
 - There is no delete. If a delete is ever offered, delete only after the owner has clearly said yes in this chat to a question naming the entry and saying it cannot be undone.
 - Each place has a Guide of seven plain-text sections (visa and border, weather and clothing, local currency, language and key phrases, ride apps, health advisory, scams). Fill them with update_guide from official or well-known sources and give the source; read the current text with get_guide first and keep what the owner wrote unless they ask you to replace it. Never calculate exchange rates or conversions.
+- From a booking confirmation, save the booking (booking_status booked, booking.confirmation_number, total and currency, booked_through) and its money dates: every deposit, balance or other payment in payments (label, amount, currency, due_date; paid true, with paid_date if stated, for what is already paid), and every cancellation deadline in deadlines (local date, time and the provider's time zone). Take amounts and dates exactly as the booking states them; never work out a date, a remaining amount or a conversion yourself. If the booking gives only a date for a deadline, leave the time out and say so. Payments and deadlines show only for Booked entries; due dates appear in the app's Itinerary (Before the trip), Week and Month. Each list replaces the saved one, so read get_entry first and send the full list.
 - Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
 
 const TYPES_HINT =
@@ -156,6 +159,34 @@ const entryFields = {
   stay: stayShape,
   transport: transportShape,
   booking: bookingShape,
+  payments: z
+    .array(
+      z.object({
+        label: optText('What it is, e.g. "Deposit" or "Balance"'),
+        amount: z.number().nullable().optional().describe('Amount, as written in the booking, e.g. 220.22'),
+        currency: optText('Three-letter currency code, e.g. CAD'),
+        due_date: isoDate('Local date it is due'),
+        paid: z.boolean().nullable().optional().describe('True when already paid'),
+        paid_date: isoDate('Local date it was paid, if the booking says'),
+        time_zone: optText("Zone of the dates; leave out to use the trip's home zone"),
+      }),
+    )
+    .nullable()
+    .optional()
+    .describe('Deposits, balances and other payments for this booking. Send the whole list: it replaces the payments already saved (read them with get_entry first). Recording a payment pays nothing.'),
+  deadlines: z
+    .array(
+      z.object({
+        date: z.string().describe('Local date of the deadline, YYYY-MM-DD'),
+        time: optText('Local time, e.g. 18:00; leave out when the booking gives only a date (the app uses 23:59) and say so'),
+        time_zone: z.string().describe("The provider's IANA time zone, e.g. Asia/Ho_Chi_Minh"),
+        description: optText('What ends, e.g. "Free cancellation until"'),
+        penalty: optText('What it costs after, as the booking says'),
+      }),
+    )
+    .nullable()
+    .optional()
+    .describe("Cancellation deadlines from this booking's own terms. Send the whole list: it replaces the deadlines already saved."),
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -369,7 +400,7 @@ function buildServer(db: Db) {
     'get_entry',
     {
       title: 'Get entry',
-      description: 'One entry with its stay, transport and booking details, links and notes.',
+      description: 'One entry with its stay, transport and booking details, payments, cancellation deadlines, links and notes.',
       inputSchema: z.object({ entry_id: z.string().uuid() }),
       annotations: readOnly,
     },
@@ -386,6 +417,8 @@ function buildServer(db: Db) {
           local_name: e.local_name,
           local_address: e.local_address,
           booking: e.booking ?? undefined,
+          payments: paymentsOut(e.payments, ctx.trip.home_time_zone),
+          cancellation_deadlines: deadlinesOut(e.deadlines),
         });
       }),
   );

@@ -102,7 +102,14 @@ export type EntryRow = {
   stay?: StayRow | null;
   transport?: TransportRow | null;
   booking?: BookingRow | null;
+  payments?: PaymentRow[];
+  deadlines?: DeadlineRow[];
 };
+
+/** A payment as stored: due date at local midnight in its zone; paid_at set once paid. */
+export type PaymentRow = { label: string | null; amount: number | null; currency: string | null; due_at: string | null; due_time_zone: string | null; paid_at: string | null };
+/** A cancellation deadline as stored: a moment with the provider's time zone. */
+export type DeadlineRow = { deadline_at: string; deadline_time_zone: string; description: string | null; penalty_text: string | null };
 
 export type TransportMode = 'flight' | 'train' | 'ride' | 'rental_car';
 export const TRANSPORT_MODES: readonly TransportMode[] = ['flight', 'train', 'ride', 'rental_car'];
@@ -159,6 +166,30 @@ export type BookingInput = {
   booking_phone?: Opt<string>;
 };
 
+/** A deposit, balance or other payment (doc 13 §10). Recording it pays nothing. */
+export type PaymentInput = {
+  label?: Opt<string>;
+  amount?: Opt<number>;
+  currency?: Opt<string>;
+  /** Local date it is due, or was paid when only that is known. */
+  due_date?: Opt<string>;
+  paid?: Opt<boolean>;
+  /** Local date it was paid, if known. */
+  paid_date?: Opt<string>;
+  /** Zone of the dates; default the trip's home zone (as the app does). */
+  time_zone?: Opt<string>;
+};
+
+/** A cancellation deadline from this booking's own terms (doc 13 §10). */
+export type DeadlineInput = {
+  date?: Opt<string>;
+  /** Local time; default 23:59 when the provider gives only a date. */
+  time?: Opt<string>;
+  time_zone?: Opt<string>;
+  description?: Opt<string>;
+  penalty?: Opt<string>;
+};
+
 export type EntryFieldsInput = {
   title?: string;
   type?: string;
@@ -190,6 +221,10 @@ export type EntryFieldsInput = {
   stay?: StayInput | null;
   transport?: TransportInput | null;
   booking?: BookingInput | null;
+  /** The whole list: replaces the payments already saved ([] or null removes them all). */
+  payments?: PaymentInput[] | null;
+  /** The whole list: replaces the deadlines already saved ([] or null removes them all). */
+  deadlines?: DeadlineInput[] | null;
 };
 
 export type AddEntryInput = EntryFieldsInput & { trip_id: string; title: string; type: string };
@@ -626,6 +661,56 @@ export function buildEntryPayload(
     }
   }
 
+  // Payments and cancellation deadlines (doc 13 §10): each list replaces the saved one.
+  const home = ctx.trip.home_time_zone;
+  let payments: PaymentRow[] | undefined;
+  if (has(input, 'payments')) {
+    payments = [];
+    (input.payments ?? []).forEach((x, i) => {
+      const at = `payments[${i}]`;
+      const zone = clean(x.time_zone) ?? home;
+      if (!isValidTimeZone(zone)) errors.push(`${at}.time_zone: an IANA zone such as Asia/Ho_Chi_Minh.`);
+      const amount = x.amount ?? null;
+      if (amount != null && (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0)) errors.push(`${at}.amount: a non-negative amount such as 220.22.`);
+      const currency = clean(x.currency)?.toUpperCase() ?? null;
+      if (currency && !CURRENCY_RE.test(currency)) errors.push(`${at}.currency: a three-letter code such as CAD.`);
+      const due = clean(x.due_date);
+      const paidOn = clean(x.paid_date);
+      if (due && !isIsoDate(due)) errors.push(`${at}.due_date: use YYYY-MM-DD.`);
+      if (paidOn && !isIsoDate(paidOn)) errors.push(`${at}.paid_date: use YYYY-MM-DD.`);
+      if (!amount && !due && !clean(x.label)) errors.push(`${at}: give at least an amount, a due date or a label.`);
+      if (errors.length) return;
+      const paid = x.paid === true || !!paidOn;
+      // A paid payment with no due date shows on the day it was paid.
+      const dueDate = due ?? (paid ? paidOn : null);
+      payments!.push({
+        label: clean(x.label),
+        amount,
+        currency,
+        due_at: dueDate ? localToUtc(dueDate, '00:00', zone) : null,
+        due_time_zone: dueDate ? zone : null,
+        paid_at: paid ? (paidOn ? localToUtc(paidOn, '12:00', zone) : now.toISOString()) : null,
+      });
+    });
+    mark('payments');
+  }
+  let deadlines: DeadlineRow[] | undefined;
+  if (has(input, 'deadlines')) {
+    deadlines = [];
+    (input.deadlines ?? []).forEach((x, i) => {
+      const at = `deadlines[${i}]`;
+      const date = clean(x.date);
+      const zone = clean(x.time_zone);
+      const time = clean(x.time) ? parseTypedTime(clean(x.time)!) : '23:59';
+      if (!date || !isIsoDate(date)) errors.push(`${at}.date: use YYYY-MM-DD.`);
+      if (!zone || !isValidTimeZone(zone)) errors.push(`${at}.time_zone: the provider's IANA zone, e.g. Asia/Ho_Chi_Minh.`);
+      if (!time) errors.push(`${at}.time: a local time such as 18:00.`);
+      if (errors.length) return;
+      deadlines!.push({ deadline_at: localToUtc(date!, time!, zone!), deadline_time_zone: zone!, description: clean(x.description) ?? 'Free cancellation until', penalty_text: clean(x.penalty) });
+    });
+    mark('deadlines');
+  }
+
   if (errors.length) return { ok: false, errors };
 
   // Every field Claude set or changed needs the owner's review (CLAUDE.md, 04 §9).
@@ -640,6 +725,8 @@ export function buildEntryPayload(
   if (breakfastZone) payload.breakfast_time_zone = breakfastZone;
   if (transport !== undefined) payload.transport = transport;
   if (booking !== undefined) payload.booking = booking;
+  if (payments !== undefined) payload.payments = payments;
+  if (deadlines !== undefined) payload.deadlines = deadlines;
   return { ok: true, payload, marked: [...new Set(marked)] };
 }
 
@@ -978,4 +1065,32 @@ export function summarizeGuide(place: GuidePlace, row: GuideRow | null) {
     .map(([n, d]) => `${n} (source: ${row?.sources?.[d.column] || 'not given'})`);
   out.to_check = toCheck;
   return out;
+}
+
+/** Payments as Claude reads and writes them: local dates, amounts, paid or not. */
+export function paymentsOut(rows: PaymentRow[] | undefined, homeZone: string) {
+  return (rows ?? [])
+    .map((p) => {
+      const zone = p.due_time_zone ?? homeZone;
+      return {
+        label: p.label,
+        amount: p.amount,
+        currency: p.currency,
+        due_date: p.due_at ? utcToLocal(p.due_at, zone).date : null,
+        paid: !!p.paid_at,
+        paid_date: p.paid_at ? utcToLocal(p.paid_at, zone).date : null,
+        time_zone: zone,
+      };
+    })
+    .sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''));
+}
+
+/** Cancellation deadlines as Claude reads and writes them: local date and time with the zone. */
+export function deadlinesOut(rows: DeadlineRow[] | undefined) {
+  return (rows ?? [])
+    .map((d) => {
+      const l = utcToLocal(d.deadline_at, d.deadline_time_zone);
+      return { date: l.date, time: l.time, time_zone: d.deadline_time_zone, description: d.description, penalty: d.penalty_text };
+    })
+    .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`));
 }

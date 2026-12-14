@@ -976,7 +976,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   <Button label="Remove this payment" variant="link" compact onPress={() => set('payments', d.payments.filter((_, j) => j !== i))} />
                 </Editor>
               ) : (
-                <FactRow key={`p${i}`} label="Pay" onPress={() => startEdit(`payment:${i}`)}>
+                <FactRow key={`p${i}`} label="Pay" ai={!!ai.payments} onPress={() => startEdit(`payment:${i}`)}>
                   <Text style={styles.value}>
                     <Text style={[styles.pill, p.paid ? styles.pillDone : styles.pillDue]}>
                       {p.paid ? '✓ ' : ''}
@@ -1001,7 +1001,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   <Button label="Remove this deadline" variant="link" compact onPress={() => set('deadlines', d.deadlines.filter((_, j) => j !== i))} />
                 </Editor>
               ) : (
-                <FactRow key={`d${i}`} label="Cancel" onPress={() => startEdit(`deadline:${i}`)}>
+                <FactRow key={`d${i}`} label="Cancel" ai={!!ai.deadlines} onPress={() => startEdit(`deadline:${i}`)}>
                   <Text style={styles.value}>
                     {x.description || 'Free cancellation until'} {isIsoDate(x.date) ? formatDate(x.date, { weekday: true }) : x.date}
                     {x.time ? `, ${fmt(x.time)}` : ''}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry, Place, TripDay } from '../src/data/models';
-import { allDayItems, calEvents, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap, snapDelta, stayTime } from '../src/domain/calendar';
+import { allDayItems, calEvents, calendarSpan, eventTone, layoutColumns, mondayOf, monthCells, nightOf, snap, snapDelta, stayTime } from '../src/domain/calendar';
 import type { Filters } from '../src/domain/filters';
 import { canDrag, canResize, movePayloads } from '../src/features/calendar/moves';
 import { withNewTimes } from '../src/data/optimistic';
@@ -182,5 +182,21 @@ describe('dragging', () => {
     const m = movePayloads(train, { kind: 'time', startMin: 9 * 60 }, ctx);
     if ('error' in m) throw new Error(m.error);
     expect(m.apply.transport).toMatchObject({ departure_at: at('2030-05-02', '09:00'), arrival_at: at('2030-05-02', '11:00') });
+  });
+});
+
+describe('Month covers upcoming payments (owner, Dec 14, 2026)', () => {
+  const tripDays: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03'].map((date, i) => ({ id: `d${i}`, trip_id: 't', date, place_id: null, night_covered: null }));
+  const pay = (due: string, paid = false) =>
+    entry({ title: 'Tour', booking_status: 'booked', payments: [{ label: 'Balance', amount: 220.22, currency: 'CAD', due_at: `${due}T05:00:00Z`, due_time_zone: 'UTC', paid_at: paid ? '2030-01-01T00:00:00Z' : null }] });
+  it('widens to a balance due before the trip', () => {
+    expect(calendarSpan(tripDays, [pay('2030-03-27')], '2030-01-10', 'UTC')).toEqual({ first: '2030-03-27', last: '2030-05-03' });
+  });
+  it('ignores dates already past', () => {
+    expect(calendarSpan(tripDays, [pay('2030-01-02')], '2030-01-10', 'UTC')).toEqual({ first: '2030-05-01', last: '2030-05-03' });
+  });
+  it('is the trip alone without payments, and nothing without days', () => {
+    expect(calendarSpan(tripDays, [], '2030-01-10', 'UTC')).toEqual({ first: '2030-05-01', last: '2030-05-03' });
+    expect(calendarSpan([], [pay('2030-03-27')], '2030-01-10', 'UTC')).toBeNull();
   });
 });

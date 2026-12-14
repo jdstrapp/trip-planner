@@ -33,7 +33,7 @@ import { type MainView } from '@/features/plan/itineraryRules';
 import { SearchDialog } from '@/features/plan/SearchDialog';
 import { Toast } from '@/features/plan/shared';
 import { CalendarView } from '@/features/calendar/CalendarView';
-import { mondayOf } from '@/domain/calendar';
+import { calendarSpan, mondayOf } from '@/domain/calendar';
 import { movePayloads, type Move } from '@/features/calendar/moves';
 import { reorderPayloads, type DropSpot } from '@/features/plan/reorder';
 import { MapHidden } from '@/features/maps/ScopeMap';
@@ -716,7 +716,10 @@ export default function TripScreen() {
     view === 'week'
       ? `Week of ${formatDate(mondayOf(effectiveCalDate))}`
       : view === 'month' && days.length
-        ? monthRange(days[0].date, days[days.length - 1].date)
+        ? (() => {
+            const span = calendarSpan(days, all, today, t.home_time_zone)!;
+            return monthRange(span.first, span.last);
+          })()
         : null;
 
   const viewBar = (
