@@ -55,6 +55,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - Places, days, nights, missing nights and counts are calculated by the app. Report them exactly as returned; never calculate or override them.
 - Everything you add or change is marked "To check" in the app for the owner to review. Say so when you confirm a change.
 - Before adding a restaurant, sight, museum, tour, activity, shop or stay, look up its public facts if you can search the web or read a link the owner gave: the full street address as the place itself publishes it (with its official name), website, phone, opening hours, a meeting point for tours, and a one-line description. Use the place's official site or a well-known listing, and tell the owner where each fact came from. If you cannot search, say so and save what the owner gave.
+- Give every new entry without a date its place (one of the trip's places from get_trip), so it shows under that place's Not scheduled list. Ask the owner if it is unclear which place.
 - Put all your text about an entry (what it is, why go, practical tips) in description. Leave notes to the owner.
 - Ask the owner only for what only they know: dates and times, whether it is booked, the price paid, and which place they mean when several match. Never guess; leave a field empty and say it is missing.
 - Before creating a trip, confirm its name and dates (or approximate timing) with the owner if they are not clear.
