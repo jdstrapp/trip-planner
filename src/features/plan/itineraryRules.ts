@@ -3,10 +3,11 @@
 // free time between rows, the Not scheduled list and the counts for the overview line.
 import type { Entry, Place, TripDay } from '@/data/models';
 import { deadlines, isLive, isPlanned, localSpan, plannedOnDay, tripIssues, type DeadlineItem } from '@/domain/alerts';
-import { daysBetween } from '@/domain/dates';
+import { addDays, daysBetween } from '@/domain/dates';
 import { groupOf, GROUP_ORDER } from '@/domain/entryTypes';
 import { applyFilters, matchesAlert, type Filters } from '@/domain/filters';
-import { durationText, type Stop } from '@/domain/route';
+import { durationText, metresBetween, type Stop } from '@/domain/route';
+import { stayForNight } from '@/features/entries/facts';
 import { routeTime } from './dayLabel';
 import type { Scope } from '@/features/trip/Sidebar';
 
@@ -235,4 +236,31 @@ export function beforeTrip(entries: Entry[], days: TripDay[], filters: Filters, 
   return deadlines(entries, today, zone).filter(
     (d) => ok.has(d.entry.id) && (!first || d.date < first) && (filters.alert !== 'to_book' || d.kind === 'book_by') && filters.alert !== 'to_check',
   );
+}
+
+const pinned = (e: Entry | null | undefined): e is Entry => !!e && !e.archived_at && e.latitude != null && e.longitude != null;
+
+/**
+ * The hotels Not scheduled measures distances from (owner, Dec 13, 2026): on a day, that
+ * night's hotel (on a check-out day, the night before's); else every Planned hotel at the place.
+ */
+export function distanceHotels(scope: Scope, days: TripDay[], entries: Entry[], placeId: string | null): Entry[] {
+  if (scope.kind === 'day') {
+    const day = days.find((d) => d.id === scope.id);
+    const h = day ? stayForNight(entries, day.date) ?? stayForNight(entries, addDays(day.date, -1)) : null;
+    if (pinned(h)) return [h];
+  }
+  return placeId ? entries.filter((e) => e.stay && isPlanned(e) && pinned(e) && e.place_id === placeId) : [];
+}
+
+/** The nearest of those hotels to an entry with a pin, and how far. */
+export function nearestHotel(e: Entry, hotels: Entry[]): { hotel: Entry; metres: number } | null {
+  if (e.latitude == null || e.longitude == null) return null;
+  let best: { hotel: Entry; metres: number } | null = null;
+  for (const h of hotels) {
+    if (h.id === e.id) continue;
+    const metres = metresBetween({ lat: h.latitude!, lng: h.longitude! }, { lat: e.latitude, lng: e.longitude });
+    if (!best || metres < best.metres) best = { hotel: h, metres };
+  }
+  return best;
 }

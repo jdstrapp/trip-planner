@@ -13,7 +13,7 @@ import { allDayItems, calEvents, nightOf, type AllDayItem, type CalEvent } from 
 import { formatDate } from '@/domain/dates';
 import { applyFilters, type AlertFilter, type Filters } from '@/domain/filters';
 import { dayText, hasHours, HOURS_KEY, visitNote, weekdayOf, type OpeningHours } from '@/domain/hours';
-import { DEFAULT_PLACE_MODE, LEG_MODES, legText, metresBetween, PLACE_MODES, type LegMode, type PlaceMode } from '@/domain/route';
+import { DEFAULT_PLACE_MODE, LEG_MODES, legText, PLACE_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { formatTime, utcToLocal, type TimeFormat } from '@/domain/time';
 import { entryIcon, minutesText } from '@/features/calendar/parts';
 import { money } from '@/features/entries/facts';
@@ -26,10 +26,12 @@ import {
   beforeTrip,
   dayLong,
   dayWord,
+  distanceHotels,
   distanceText,
   freeMinutes,
   freeText,
   groupByType,
+  nearestHotel,
   nightText,
   notScheduled,
   notScheduledSummary,
@@ -577,9 +579,7 @@ function NightBand({ night, date, selectedId, onSelect, onAdd }: { night: Return
  */
 function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
   const { place, list } = p;
-  const hotel = place
-    ? p.entries.find((e) => e.stay && isPlanned(e) && !e.archived_at && e.place_id === place.id && e.latitude != null && e.longitude != null)
-    : undefined;
+  const hotels = distanceHotels(p.scope, p.days, p.entries, place?.id ?? null);
   const groups = groupByType(list);
   const summary = notScheduledSummary(list);
   return (
@@ -609,7 +609,7 @@ function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
               ? null
               : g.entries.map((e) => (
                   <Draggable key={e.id} drag={p.drag} entry={e}>
-                    <NsRow e={e} hotel={hotel} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
+                    <NsRow e={e} hotels={hotels} selected={e.id === p.selectedId} onSelect={p.onSelect} onStar={p.onStar} />
                   </Draggable>
                 ))}
           </View>
@@ -623,13 +623,14 @@ function NotScheduled(p: Inner & { place: Place | null; list: Entry[] }) {
   );
 }
 
-function NsRow({ e, hotel, selected, onSelect, onStar }: { e: Entry; hotel: Entry | undefined; selected: boolean; onSelect: (id: string) => void; onStar: (e: Entry) => void }) {
+function NsRow({ e, hotels, selected, onSelect, onStar }: { e: Entry; hotels: Entry[]; selected: boolean; onSelect: (id: string) => void; onStar: (e: Entry) => void }) {
   const on = e.stage !== 'idea';
   const locked = e.stage === 'done' || !!e.archived_at;
   const facts: string[] = [];
   if (isPlanned(e) && !e.archived_at) facts.push('needs a date');
   if (e.archived_at) facts.push('archived');
-  if (hotel && e.latitude != null && e.longitude != null && e.id !== hotel.id) facts.push(`${distanceText(metresBetween({ lat: hotel.latitude!, lng: hotel.longitude! }, { lat: e.latitude, lng: e.longitude }))} from ${hotel.title}`);
+  const near = nearestHotel(e, hotels);
+  if (near) facts.push(`${distanceText(near.metres)} from ${near.hotel.title}`);
   if (e.booking_status === 'to_book') facts.push('to book');
   const desc = (e.description ?? '').replace(/\s+/g, ' ').trim();
   return (
