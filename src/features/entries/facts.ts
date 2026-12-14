@@ -5,30 +5,21 @@ import { isPlanned, stayCoversNight } from '@/domain/alerts';
 import { stayTime } from '@/domain/calendar';
 import { addDays } from '@/domain/dates';
 
-export type MapApp = 'google' | 'apple';
-
-/** Where a directions link points: the text to search for, and the exact place when known. */
+/** Where a directions link points: the text to search for, and Google's place ID when trusted. */
 export type MapTarget = {
   /** Google's address, the original address, the local address or the name (see placeQuery). */
   query: string;
   /** Google's place ID, only from a lookup that looks right (no Check flag). */
   placeId?: string | null;
-  /** The pin, only when it is exact. */
-  lat?: number | null;
-  lng?: number | null;
 };
 
 /**
- * Directions link in the owner's map app; without an origin the map starts from where you are.
+ * Google Maps directions link; without an origin the map starts from where you are.
  * Google Maps gets the place ID beside the text, so it opens exactly that place (owner decision
- * Dec 13, 2026). Apple Maps cannot read Google's IDs: it gets the exact pin, else the text.
+ * Dec 13, 2026). The app uses Google Maps only (owner decision Dec 14, 2026).
  */
-export function directionsUrl(app: MapApp, destination: MapTarget, origin?: MapTarget | null): string {
+export function directionsUrl(destination: MapTarget, origin?: MapTarget | null): string {
   const q = encodeURIComponent;
-  if (app === 'apple') {
-    const where = (t: MapTarget) => (t.lat != null && t.lng != null ? `${t.lat},${t.lng}` : t.query);
-    return `https://maps.apple.com/?daddr=${q(where(destination))}${origin ? `&saddr=${q(where(origin))}` : ''}`;
-  }
   const id = (name: string, t: MapTarget) => (t.placeId ? `&${name}_place_id=${q(t.placeId)}` : '');
   return (
     `https://www.google.com/maps/dir/?api=1&destination=${q(destination.query)}${id('destination', destination)}` +
@@ -38,20 +29,14 @@ export function directionsUrl(app: MapApp, destination: MapTarget, origin?: MapT
 
 type Targetable = Pick<Entry, 'title' | 'address' | 'local_address'> & {
   address_lookup?: Entry['address_lookup'];
-  latitude?: number | null;
-  longitude?: number | null;
-  pin_status?: Entry['pin_status'];
 };
 
 /** An entry (or the panel's draft) as a map target. A flagged lookup's place ID is not trusted. */
 export function mapTarget(e: Targetable): MapTarget {
   const lookup = e.address_lookup;
-  const exact = e.pin_status === 'verified' && e.latitude != null && e.longitude != null;
   return {
     query: placeQuery(e),
     placeId: lookup && !lookup.flag && lookup.place_id ? lookup.place_id : null,
-    lat: exact ? e.latitude : null,
-    lng: exact ? e.longitude : null,
   };
 }
 

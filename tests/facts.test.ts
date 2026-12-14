@@ -60,10 +60,9 @@ describe('details panel row actions', () => {
   });
 
   it('builds map, phone and money text', () => {
-    expect(directionsUrl('google', { query: '46A Đinh Công Tráng' }, { query: 'Hotel A street' })).toBe(
+    expect(directionsUrl({ query: '46A Đinh Công Tráng' }, { query: 'Hotel A street' })).toBe(
       'https://www.google.com/maps/dir/?api=1&destination=46A%20%C4%90inh%20C%C3%B4ng%20Tr%C3%A1ng&origin=Hotel%20A%20street',
     );
-    expect(directionsUrl('apple', { query: 'Museum' })).toBe('https://maps.apple.com/?daddr=Museum');
     expect(telUrl('+84 28 (3824) 1110')).toBe('tel:+842838241110');
     expect(placeQuery({ title: 'Lunch', address: null, local_address: 'Quận 1' })).toBe('Quận 1');
     expect(money(2400000, 'VND')).toBe('₫2,400,000');
@@ -78,7 +77,7 @@ describe('directions with Google place IDs (owner decision Dec 13, 2026)', () =>
   it('Google gets the place IDs of the destination and the starting hotel beside the text', () => {
     const dest = mapTarget({ title: 'Museum', address: '46A Dinh Cong Trang', local_address: null, address_lookup: lookup('ChIJdest') });
     const from = mapTarget({ title: 'Hotel A', address: 'Hotel A street', local_address: null, address_lookup: lookup('ChIJhotel') });
-    expect(directionsUrl('google', dest, from)).toBe(
+    expect(directionsUrl(dest, from)).toBe(
       'https://www.google.com/maps/dir/?api=1&destination=46A%20%C4%90inh%20C%C3%B4ng%20Tr%C3%A1ng%2C%20Qu%E1%BA%ADn%201&destination_place_id=ChIJdest' +
         '&origin=46A%20%C4%90inh%20C%C3%B4ng%20Tr%C3%A1ng%2C%20Qu%E1%BA%ADn%201&origin_place_id=ChIJhotel',
     );
@@ -87,12 +86,5 @@ describe('directions with Google place IDs (owner decision Dec 13, 2026)', () =>
   it('a lookup with a Check flag, or none, gives no place ID', () => {
     expect(mapTarget({ title: 'X', address: 'Y', local_address: null, address_lookup: lookup('ChIJx', 'far') }).placeId).toBeNull();
     expect(mapTarget({ title: 'X', address: 'Y', local_address: null }).placeId).toBeNull();
-  });
-
-  it('Apple Maps gets the exact pin, else the text', () => {
-    const exact = mapTarget({ title: 'Museum', address: 'Y', local_address: null, latitude: 10.78, longitude: 106.7, pin_status: 'verified' });
-    expect(directionsUrl('apple', exact)).toBe('https://maps.apple.com/?daddr=10.78%2C106.7');
-    const rough = mapTarget({ title: 'Museum', address: 'Y', local_address: null, latitude: 10.78, longitude: 106.7, pin_status: 'approximate' });
-    expect(directionsUrl('apple', rough)).toBe('https://maps.apple.com/?daddr=Y');
   });
 });

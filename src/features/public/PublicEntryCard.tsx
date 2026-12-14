@@ -42,7 +42,7 @@ export function PublicEntryCard({ entry: e, format, onClose }: { entry: Entry; f
         {meeting ? <Fact icon="flag" text={`Meeting point: ${meeting}`} /> : null}
         {address ? <Fact icon="pin" text={address} /> : null}
         {e.local_name || e.local_address ? <Fact icon="translate" text={[e.local_name, e.local_address].filter(Boolean).join('\n')} /> : null}
-        {hasPlace ? <Fact icon="directions" text="Directions" link onPress={() => open(directionsUrl('google', mapTarget(e)))} /> : null}
+        {hasPlace ? <Fact icon="directions" text="Directions" link onPress={() => open(directionsUrl(mapTarget(e)))} /> : null}
         {e.phone ? <Fact icon="phone" text={e.phone} link onPress={() => open(telUrl(e.phone!))} /> : null}
         {e.website ? <Fact icon="globe" text={e.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')} link onPress={() => open(e.website!)} /> : null}
         {hours ? (

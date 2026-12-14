@@ -231,12 +231,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     address: d.address || null,
     address_lookup: d.address_lookup,
     local_address: d.local_address || null,
-    latitude: d.latitude,
-    longitude: d.longitude,
-    pin_status: d.pin_status,
   });
   const directionsLabel = origin ? `Directions from ${origin.title}` : 'Directions';
-  const directions = () => open(directionsUrl('google', destination, origin ? mapTarget(origin) : null));
+  const directions = () => open(directionsUrl(destination, origin ? mapTarget(origin) : null));
 
   // ---- Pins (Phase 5) ------------------------------------------------------------------------
 

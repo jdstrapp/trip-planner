@@ -9,7 +9,6 @@ export type Profile = {
   id: string;
   display_name: string | null;
   time_format: TimeFormat;
-  map_app: 'google' | 'apple';
   /** Free-form owner preferences: the meal times ('07:00', '12:00', '19:00'). */
   ui_preferences: UiPreferences;
 };
