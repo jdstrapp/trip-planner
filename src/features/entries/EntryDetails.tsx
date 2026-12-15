@@ -967,7 +967,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                       {money(b.total, b.currency)}
                       {money_.bracket(b.total, b.currency) ? <Text style={styles.mute}>{money_.bracket(b.total, b.currency)}</Text> : null}
                       {b.unit ? <Text style={styles.mute}> · {b.unit}</Text> : null}
-                      {usedRate(b.currency, money_) ? <Text style={styles.mute}>{`\n${usedRate(b.currency, money_)}`}</Text> : null}
                     </Text>
                   </FactRow>
                 ) : null}
@@ -1197,6 +1196,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               ) : null}
             </View>
           ) : null}
+          {ratesUsed(d, money_) ? <Text style={[styles.mute, styles.ratesLine]}>{ratesUsed(d, money_)}</Text> : null}
         </Section>
 
         {archived ? <Button label="Delete permanently" variant="link" compact onPress={() => setConfirm('delete')} /> : null}
@@ -1261,10 +1261,31 @@ function paymentHome(p: { amount: string; currency: string; paid: boolean; paid_
   return m.bracket(p.amount, cur, p.paid ? p.paid_at?.slice(0, 10) : null);
 }
 
-/** "Rate: 1 EUR = CA$1.55 · Bank of Canada, Dec 11" for a price in another currency, else ''. */
-function usedRate(currency: string | null | undefined, m: ReturnType<typeof useMoney>): string {
-  const r = currency ? rateText(m.book, currency, m.home) : null;
-  return r ? `Rate: ${r.text} · ${SOURCE_LABEL[r.used.source]}, ${formatDate(r.used.date)}` : '';
+/**
+ * The rates behind the home-currency amounts, for the bottom of the panel (owner, Dec 14, 2026:
+ * not beside the prices). "Rates used: 1 EUR = CA$1.55 (Bank of Canada, Dec 11, 2026)".
+ * Prices and due payments use today's rate; a paid payment its paid date's, unless the card's
+ * charge was entered.
+ */
+function ratesUsed(d: { booking: { total: string; currency: string } | null; payments: { amount: string; currency: string; paid: boolean; paid_at: string | null; home_amount: string }[] }, m: ReturnType<typeof useMoney>): string {
+  const asks: { currency: string; date: string | null }[] = [];
+  if (d.booking?.total.trim() && d.booking.currency) asks.push({ currency: d.booking.currency.toUpperCase(), date: null });
+  for (const p of d.payments) {
+    if (!p.amount.trim() || !p.currency.trim() || (p.paid && p.home_amount.trim())) continue;
+    asks.push({ currency: p.currency.trim().toUpperCase(), date: p.paid ? p.paid_at?.slice(0, 10) ?? null : null });
+  }
+  const seen = new Set<string>();
+  const parts: string[] = [];
+  for (const a of asks) {
+    const r = rateText(m.book, a.currency, m.home, a.date);
+    if (!r) continue;
+    const line = `${r.text} (${SOURCE_LABEL[r.used.source]}, ${formatDate(r.used.date)})`;
+    if (!seen.has(line)) {
+      seen.add(line);
+      parts.push(line);
+    }
+  }
+  return parts.length ? `Rates used: ${parts.join('; ')}` : '';
 }
 
 function GoogleLine({ lookup, finding }: { lookup: Entry['address_lookup']; finding: boolean }) {
@@ -1556,6 +1577,7 @@ const ROW = dense ? 30 : control;
 const STAR = colors.accent;
 
 const styles = StyleSheet.create({
+  ratesLine: { marginTop: 6 },
   panel: { flex: 1, backgroundColor: colors.card },
   body: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: space.xl, gap: 6 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
