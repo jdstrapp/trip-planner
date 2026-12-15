@@ -75,6 +75,46 @@ export function weekLines(periods: Period[], fmt?: (t: string) => string): [stri
   return WEEK.map((d) => [DAY_SHORT[d], dayText(periods, d, fmt)]);
 }
 
+/** One part of the compact hours line: "Mon–Fri 10:00–22:00", or "closed Tue". */
+export type HoursGroup = { days: number[]; label: string; text: string; closed: boolean };
+
+/** Monday-first runs of days as "Mon–Fri" or "Mon, Wed–Fri". */
+function dayRuns(days: number[]): string {
+  const idx = days.map((d) => WEEK.indexOf(d)).sort((a, b) => a - b);
+  const runs: number[][] = [];
+  for (const i of idx) {
+    const last = runs[runs.length - 1];
+    if (last && i === last[last.length - 1] + 1) last.push(i);
+    else runs.push([i]);
+  }
+  return runs.map((r) => (r.length > 1 ? `${DAY_SHORT[WEEK[r[0]]]}–${DAY_SHORT[WEEK[r[r.length - 1]]]}` : DAY_SHORT[WEEK[r[0]]])).join(', ');
+}
+
+/**
+ * The week in one line (owner, Dec 13, 2026, option a): days with the same hours together, in
+ * week order, closed days last: "Mon–Fri 10:00–22:00 · Sat–Sun 09:00–23:00 · closed Tue", or
+ * "Daily 10:00–22:00".
+ */
+export function groupedHours(periods: Period[], fmt?: (t: string) => string): HoursGroup[] {
+  const byText = new Map<string, number[]>();
+  for (const d of WEEK) {
+    const t = dayText(periods, d, fmt);
+    byText.set(t, [...(byText.get(t) ?? []), d]);
+  }
+  const open: HoursGroup[] = [];
+  let closed: HoursGroup | null = null;
+  for (const [text, days] of byText) {
+    if (text === 'Closed') closed = { days, label: `closed ${dayRuns(days)}`, text: '', closed: true };
+    else open.push({ days, label: days.length === 7 ? 'Daily' : dayRuns(days), text, closed: false });
+  }
+  open.sort((a, b) => WEEK.indexOf(a.days[0]) - WEEK.indexOf(b.days[0]));
+  if (closed && closed.days.length === 7) closed.label = 'Closed every day';
+  return closed ? [...open, closed] : open;
+}
+
+/** A group as text: "Mon–Fri 10:00–22:00" or "closed Tue". */
+export const groupText = (g: HoursGroup) => (g.closed ? g.label : `${g.label} ${g.text}`);
+
 /** The week as editable text, one day per line: "Mon: 10:00-14:00, 16:00-21:00". */
 export function toText(periods: Period[]): string {
   return weekLines(periods, (t) => t)

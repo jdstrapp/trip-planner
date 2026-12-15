@@ -8,6 +8,7 @@ import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { Floating } from '@/components/Floating';
 import { Icon } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
+import { useMealPicks } from '@/data/hooks';
 import { Button, Dialog } from '@/components/ui';
 import type { Entry } from '@/data/models';
 import { minToHhmm } from '@/domain/alerts';
@@ -203,6 +204,7 @@ export function TimePrompt({
   onMove: (e: Entry, spot: DropSpot, time: string) => void;
 }) {
   const [time, setTime] = useState('');
+  const meals = useMealPicks();
   const [err, setErr] = useState<string | undefined>();
   const key = pending ? `${pending.entry.id}|${pending.spot.date}|${pending.spot.prevEnd}|${pending.spot.nextStart}` : '';
   const [shownFor, setShownFor] = useState('');
@@ -247,7 +249,7 @@ export function TimePrompt({
         {entry.title}
         {between ? ` · ${between}` : ''}
       </Text>
-      <TimeField label="Start time" value={time} onChange={(v) => { setTime(v); setErr(undefined); }} format={format} error={err} />
+      <TimeField label="Start time" quick={meals} value={time} onChange={(v) => { setTime(v); setErr(undefined); }} format={format} error={err} />
       <Text style={styles.hint}>
         {len !== null ? `It keeps its length (${len} min). ` : ''}No time puts it under All day on that date.
       </Text>

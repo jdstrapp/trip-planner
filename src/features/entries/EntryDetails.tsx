@@ -14,7 +14,7 @@ import { Icon, typeIcon, type IconName } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
 import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
 import { ZonePicker } from '@/components/ZonePicker';
-import { useDeleteEntry, useEntryEvents, useSaveEntry, useSetEntryArchived, useTripCalendar } from '@/data/hooks';
+import { useDeleteEntry, useEntryEvents, useMealPicks, useSaveEntry, useSetEntryArchived, useTripCalendar } from '@/data/hooks';
 import { eventUrl, GCAL_NOTE_KEY, gcalNoteOf } from '@/data/gcal';
 import { TRANSPORT_MODES, type Entry, type EntryPayload, type Place, type Trip } from '@/data/models';
 import { stayTimeOf } from '@/domain/calendar';
@@ -42,7 +42,7 @@ import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type S
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
 import { checkOutOf, dateLine, nightsBetween, stageAfterDateChange, starred, toggleStar, unscheduledDraft } from './panel';
-import { dayText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
+import { DAY_SHORT, groupedHours, groupText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
 import { hoursOf, hoursPlace, withGoogleHours } from './hoursFetch';
 import { useMoney } from '@/features/money/money';
 import { homeMoney, rateText, SOURCE_LABEL } from '@/domain/currency';
@@ -339,6 +339,12 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const flag = lookup?.flag ?? null;
   /** Retry shows only when the lookup failed or is flagged, or an address was never looked up. */
   const canRetry = !isNew && !finding && !!d.address.trim() && (!!flag || !lookup);
+  // One address line once checked (owner, Dec 13, 2026): Google's checked address shows; the
+  // address as typed opens with a click. Both stay stored (change G).
+  const checked = !finding && !!lookup && !flag && !!lookup.google;
+  const sameText = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const typedDiffers = checked && !!d.address.trim() && !sameText(d.address, lookup!.google!);
+  const [showTyped, setShowTyped] = useState(false);
 
   // ---- Opening hours (change N) ---------------------------------------------------------------
 
@@ -346,6 +352,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const keepsHours = hasHours(d.type);
   const [hoursText, setHoursText] = useState('');
   const [showWeek, setShowWeek] = useState(false);
+  const meals = useMealPicks();
   const setHours = (base: EntryDraft, h: OpeningHours | null): EntryDraft => {
     const meta = { ...base.custom_metadata };
     if (h) meta[HOURS_KEY] = h;
@@ -368,6 +375,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     const next = await withGoogleHours(setHours(d, null), hoursPlace(d.address_lookup));
     if (hoursOf(next.custom_metadata)) apply(next);
   };
+  const visitDay = entryDate && !isStay ? weekdayOf(entryDate) : null;
   const hoursSource = (h: OpeningHours) => (h.source === 'owner' ? 'Edited by you' : h.source === 'claude' ? 'From Claude' : `Google, ${formatDate(h.at.slice(0, 10))}`);
   const endParsed = d.end_time ? parseTypedTime(d.end_time) : null;
   /** A quiet note when a timed visit falls outside the hours (never an alert). */
@@ -662,8 +670,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               extra={loaded.date ? <Button label="Remove from schedule" variant="secondary" icon="close" compact onPress={() => void unschedule()} /> : undefined}
             >
               <Row>
-                <DateField label="Date" value={d.date} onChange={(v) => setWhen('date', v)} error={err('date')} hint={d.start_time ? undefined : 'Without a time, the entry goes on this trip day.'} style={styles.grow} />
-                <TimeField label="Start" value={d.start_time} onChange={(v) => set('start_time', v)} format={format} error={err('start_time')} style={styles.narrowTime} />
+                <DateField label="Date" today value={d.date} onChange={(v) => setWhen('date', v)} error={err('date')} hint={d.start_time ? undefined : 'Without a time, the entry goes on this trip day.'} style={styles.grow} />
+                <TimeField label="Start" quick={meals} value={d.start_time} onChange={(v) => set('start_time', v)} format={format} error={err('start_time')} style={styles.narrowTime} />
                 <TimeField label="End" value={d.end_time} onChange={(v) => set('end_time', v)} format={format} error={err('end_time')} style={styles.narrowTime} />
               </Row>
               {d.start_time || d.end_time || errors.zone ? (
@@ -729,7 +737,15 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           {textRow('address', 'pin', {
             label: 'Address',
             always: true,
-            display: (
+            display: checked ? (
+              <View style={{ gap: 2 }}>
+                <View style={styles.googleLine} accessibilityLabel={`Checked with Google: ${lookup!.google}`}>
+                  <Icon name="check" size={12} color={colors.green} />
+                  <Text style={[styles.value, { flex: 1 }]}>{lookup!.google}</Text>
+                </View>
+                {typedDiffers && showTyped ? <Text style={styles.mute}>As typed: {d.address}</Text> : null}
+              </View>
+            ) : (
               <View style={{ gap: 2 }}>
                 <Text style={styles.value}>{d.address}</Text>
                 <GoogleLine lookup={lookup} finding={finding} />
@@ -737,8 +753,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             ),
             action: <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />,
           })}
-          {editing !== 'address' && (canRetry || (flag && CAN_CONFIRM.includes(flag))) ? (
+          {editing !== 'address' && (canRetry || (flag && CAN_CONFIRM.includes(flag)) || typedDiffers) ? (
             <View style={styles.lookupActions}>
+              {typedDiffers ? <Button label={showTyped ? 'Hide as typed' : 'As typed'} variant="link" compact onPress={() => setShowTyped(!showTyped)} /> : null}
               {canRetry ? <Button label="Look up again" icon="search" variant="link" compact onPress={() => void runLookup(d)} /> : null}
               {canRetry && (flag === 'several' || flag === 'imprecise' || flag === 'not_found') ? (
                 <Button label="Choose the place" icon="pin" variant="link" compact onPress={findPin} />
@@ -838,7 +855,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 label="Opening hours"
                 ai={!!ai[HOURS_AI_PATH]}
                 onPress={editHours}
-                action={hours?.periods && entryDate && !isStay ? <IconButton label={showWeek ? 'Hide the week' : 'Show the whole week'} icon="calendar" onPress={() => setShowWeek(!showWeek)} /> : undefined}
+                action={hours?.periods ? <IconButton label={showWeek ? 'Hide the week' : 'Show the whole week'} icon="calendar" onPress={() => setShowWeek(!showWeek)} /> : undefined}
               >
                 {!hours ? (
                   <AddText label="opening hours" />
@@ -846,16 +863,18 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   <Text style={styles.mute}>No opening hours known · {hoursSource(hours)}</Text>
                 ) : (
                   <View style={{ gap: 2 }}>
-                    {entryDate && !isStay ? (
-                      <Text style={styles.value}>
-                        {dayText(hours.periods, weekdayOf(entryDate), fmt) === 'Closed'
-                          ? `Closed ${formatDate(entryDate, { weekday: true })}`
-                          : `Open ${formatDate(entryDate, { weekday: true })}: ${dayText(hours.periods, weekdayOf(entryDate), fmt)}`}
-                      </Text>
-                    ) : null}
-                    {showWeek || !entryDate || isStay
+                    {/* One grouped line; the scheduled day's hours in bold (owner, Dec 13, 2026). */}
+                    <Text style={styles.value}>
+                      {groupedHours(hours.periods, fmt).map((g, i) => (
+                        <Text key={i}>
+                          {i ? <Text style={styles.mute}> · </Text> : null}
+                          <Text style={visitDay !== null && g.days.includes(visitDay) ? styles.strong : undefined}>{groupText(g)}</Text>
+                        </Text>
+                      ))}
+                    </Text>
+                    {showWeek
                       ? weekLines(hours.periods, fmt).map(([day, t]) => (
-                          <Text key={day} style={styles.value}>
+                          <Text key={day} style={[styles.value, visitDay !== null && DAY_SHORT[visitDay] === day ? styles.strong : null]}>
                             <Text style={styles.mute}>{day} </Text>
                             {t}
                           </Text>
@@ -937,7 +956,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   <Field label="Price basis" value={b?.unit ?? ''} onChangeText={(v) => setBooking({ unit: v })} placeholder="per night" style={styles.grow} />
                 </Row>
                 <Row>
-                  <DateField label="Booked on" value={b?.booked_on ?? ''} onChange={(v) => setBooking({ booked_on: v })} error={err('booking.booked_on')} style={styles.grow} />
+                  <DateField label="Booked on" today value={b?.booked_on ?? ''} onChange={(v) => setBooking({ booked_on: v })} error={err('booking.booked_on')} style={styles.grow} />
                   <DateField label="Book by" value={b?.book_by ?? ''} onChange={(v) => setBooking({ book_by: v })} error={err('booking.book_by')} style={styles.grow} />
                 </Row>
                 <Field label="Booking phone" value={b?.booking_phone ?? ''} onChangeText={(v) => setBooking({ booking_phone: v })} inputMode="tel" />
@@ -1609,6 +1628,7 @@ const styles = StyleSheet.create({
   when: { fontFamily: font.family, fontSize: 14.5, fontWeight: '700', color: colors.ink },
   amberStrong: { color: colors.amber, fontWeight: '600' },
   mute: { fontFamily: font.family, fontSize: 12.5, color: colors.mute },
+  strong: { fontWeight: '700' },
   choices: { borderWidth: 1, borderColor: colors.line, borderRadius: 8, padding: space.sm, gap: 2 },
   googleLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
   lookupActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingLeft: 28 },

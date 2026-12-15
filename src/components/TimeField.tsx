@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 
 import { formatTime, parseTypedTime, type TimeFormat } from '@/domain/time';
 import { colors, font } from '@/theme/tokens';
+import { QuickPicks } from './QuickPicks';
 import { TimePicker } from './TimePicker';
 import { Field } from './ui';
 
@@ -21,6 +22,7 @@ export function TimeField({
   error,
   aiFilled,
   style,
+  quick,
 }: {
   label: string;
   value: string;
@@ -29,6 +31,8 @@ export function TimeField({
   error?: string;
   aiFilled?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** One-click times under the box, e.g. Lunch and Dinner (HH:MM). */
+  quick?: { label: string; value: string }[];
 }) {
   const display = (v: string) => {
     const p = parseTypedTime(v);
@@ -66,8 +70,16 @@ export function TimeField({
     send(shown);
   }
 
+  const pick = (hhmm: string) => {
+    const shown = hhmm ? formatTime(hhmm, format) : '';
+    setText(shown);
+    setLocal(undefined);
+    send(shown);
+  };
+
   return (
-    <View style={[styles.row, style]}>
+    <View style={[{ minWidth: 0 }, style]}>
+    <View style={styles.row}>
     <Field
       label={label}
       value={text}
@@ -99,13 +111,10 @@ export function TimeField({
       format={format}
       open={picking}
       onClose={() => setPicking(false)}
-      onPick={(hhmm) => {
-        const shown = hhmm ? formatTime(hhmm, format) : '';
-        setText(shown);
-        setLocal(undefined);
-        send(shown);
-      }}
+      onPick={pick}
     />
+    </View>
+    {quick ? <QuickPicks picks={quick} onPick={pick} /> : null}
     </View>
   );
 }

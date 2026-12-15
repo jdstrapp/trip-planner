@@ -23,6 +23,15 @@ export const DEFAULT_BREAKFAST_TIME = '07:00';
 export const DEFAULT_LUNCH_TIME = '12:00';
 export const DEFAULT_DINNER_TIME = '19:00';
 
+/** The owner's lunch and dinner times as one-click picks (HH:MM). */
+export function mealPicks(prefs: UiPreferences | undefined): { label: string; value: string }[] {
+  const ok = (v: unknown, d: string) => (typeof v === 'string' && /^\d{2}:\d{2}$/.test(v) ? v : d);
+  return [
+    { label: 'Lunch', value: ok(prefs?.lunch_time, DEFAULT_LUNCH_TIME) },
+    { label: 'Dinner', value: ok(prefs?.dinner_time, DEFAULT_DINNER_TIME) },
+  ];
+}
+
 export type Place = {
   id: string;
   trip_id: string;

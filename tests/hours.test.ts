@@ -6,7 +6,7 @@ vi.mock('@/data/maps', () => ({ hoursForPlace: vi.fn() }));
 
 import { buildEntryPayload, summarizeEntry, type EntryRow, type TripContext } from '../supabase/functions/trip-mcp/logic';
 import { hoursFrom, parseRequest } from '../supabase/functions/maps/logic';
-import { dayText, fromGoogle, hoursStale, mergeGoogle, parseHours, toText, visitNote, weekLines, type OpeningHours, type Period } from '@/domain/hours';
+import { dayText, fromGoogle, groupedHours, groupText, hoursStale, mergeGoogle, parseHours, toText, visitNote, weekLines, type OpeningHours, type Period } from '@/domain/hours';
 import { hoursPlace, needsHours } from '@/features/entries/hoursFetch';
 import type { Entry } from '@/data/models';
 
@@ -76,6 +76,27 @@ describe('parseHours and toText', () => {
     const again = parseHours(toText(r.periods));
     expect(again.ok && again.periods).toEqual(r.periods);
     expect(weekLines(r.periods)[0]).toEqual(['Mon', 'Closed']);
+  });
+});
+
+describe('groupedHours (compact line)', () => {
+  const every = (days: number[], open: string, close: string) => days.map((day) => ({ day, open, close }));
+  const line = (ps: Period[]) => groupedHours(ps).map(groupText).join(' · ');
+  it('groups days with the same hours, closed days last', () => {
+    const ps = [...every([1, 3, 4, 5], '10:00', '22:00'), ...every([6, 0], '09:00', '23:00')];
+    expect(line(ps)).toBe('Mon, Wed–Fri 10:00–22:00 · Sat–Sun 09:00–23:00 · closed Tue');
+  });
+  it('says Daily when every day is the same', () => {
+    expect(line(every([0, 1, 2, 3, 4, 5, 6], '10:00', '22:00'))).toBe('Daily 10:00–22:00');
+  });
+  it('keeps split hours together and knows each group\'s days', () => {
+    const ps = [...every([1, 2, 3, 4, 5], '10:00', '14:00'), ...every([1, 2, 3, 4, 5], '16:00', '21:00')];
+    const gs = groupedHours(ps);
+    expect(gs.map(groupText)).toEqual(['Mon–Fri 10:00–14:00, 16:00–21:00', 'closed Sat–Sun']);
+    expect(gs[1].days).toEqual([6, 0]);
+  });
+  it('says closed every day when no day opens', () => {
+    expect(line([])).toBe('Closed every day');
   });
 });
 

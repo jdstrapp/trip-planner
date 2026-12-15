@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import type { Entry, EntryPayload, PlaceGuidePatch, Profile, TripPayload } from './models';
+import { mealPicks, type Entry, type EntryPayload, type PlaceGuidePatch, type Profile, type TripPayload } from './models';
 import { fetchEntryEvents, fetchGoogleStatus, fetchTripCalendar, soonSync, type TripCalendar } from './gcal';
 import { withNewTimes } from './optimistic';
 import * as repo from './repository';
@@ -19,6 +19,11 @@ export const keys = {
 
 export function useProfile() {
   return useQuery({ queryKey: keys.profile, queryFn: repo.fetchProfile });
+}
+
+/** Lunch and Dinner as one-click times, from the owner's meal-time preferences. */
+export function useMealPicks() {
+  return mealPicks(useProfile().data?.ui_preferences);
 }
 
 export function useTimeFormat(): Profile['time_format'] {

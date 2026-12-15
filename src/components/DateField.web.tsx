@@ -1,6 +1,8 @@
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { colors, font, space, touchTarget } from '@/theme/tokens';
+import { todayIn } from '@/domain/dates';
+import { QuickPicks } from './QuickPicks';
 import { AiDot } from './ui';
 
 /** Web date input: the browser's date picker, value as YYYY-MM-DD. (Times are typed, never picked.) */
@@ -12,6 +14,7 @@ export function DateField({
   hint,
   aiFilled,
   style,
+  today,
 }: {
   label: string;
   value: string;
@@ -20,6 +23,8 @@ export function DateField({
   hint?: string;
   aiFilled?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** Show a one-click Today (the device's date). */
+  today?: boolean;
 }) {
   return (
     <View style={[styles.field, style]}>
@@ -53,9 +58,12 @@ export function DateField({
       ) : hint ? (
         <Text style={styles.hint}>{hint}</Text>
       ) : null}
+      {today ? <QuickPicks picks={[{ label: 'Today', value: localToday() }]} onPick={onChange} /> : null}
     </View>
   );
 }
+
+const localToday = () => todayIn(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 const styles = StyleSheet.create({
   field: { gap: space.xs, minWidth: 0 },
