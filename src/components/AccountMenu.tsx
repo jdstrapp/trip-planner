@@ -7,6 +7,7 @@ import { formatTime } from '@/domain/time';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
 import { ConnectedApps } from './ConnectedApps';
+import { GoogleConnect } from './GoogleConnect';
 import { Icon } from './Icon';
 import { Button, Dialog, IconButton, MenuChip, Notice } from './ui';
 
@@ -83,6 +84,9 @@ export function AccountMenu({ light }: { light?: boolean } = {}) {
               </Pref>
               <Pref label="Claude">
                 <ConnectedApps />
+              </Pref>
+              <Pref label="Google Calendar" hint="Turn sync on for a trip in its Share menu.">
+                <GoogleConnect />
               </Pref>
             </View>
           ) : null}

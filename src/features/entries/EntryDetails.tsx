@@ -14,7 +14,8 @@ import { Icon, typeIcon, type IconName } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
 import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
 import { ZonePicker } from '@/components/ZonePicker';
-import { useDeleteEntry, useSaveEntry, useSetEntryArchived } from '@/data/hooks';
+import { useDeleteEntry, useEntryEvents, useSaveEntry, useSetEntryArchived, useTripCalendar } from '@/data/hooks';
+import { eventUrl, GCAL_NOTE_KEY, gcalNoteOf } from '@/data/gcal';
 import { TRANSPORT_MODES, type Entry, type EntryPayload, type Place, type Trip } from '@/data/models';
 import { stayTimeOf } from '@/domain/calendar';
 import { formatDate, isIsoDate } from '@/domain/dates';
@@ -90,6 +91,11 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
 
   const save = useSaveEntry();
   const archive = useSetEntryArchived(trip.id);
+  // V1.2: the entry's event in the trip's Google calendar, while sync is on.
+  const calendar = useTripCalendar(trip.id);
+  const calendarOn = !!calendar.data?.enabled && !!calendar.data.calendar_id;
+  const events = useEntryEvents(trip.id, calendarOn);
+  const googleEvent = entry && calendarOn ? events.data?.[entry.id] : undefined;
   const remove = useDeleteEntry(trip.id);
   const saveNight = useSaveEntry();
 
@@ -109,6 +115,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   }, [loaded.id]);
 
   const archived = !!entry?.archived_at;
+  const gnote = gcalNoteOf(d.custom_metadata);
   const isStay = d.type === 'Stay';
   const isTransport = d.type === 'Getting around';
   const ai = d.ai_fields;
@@ -555,6 +562,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             <ReservationSwitch value={d.booking_status} onChange={(v) => apply(changeBooking(d, v))} />
           )}
           <View style={{ flex: 1 }} />
+          {googleEvent ? (
+            <IconButton label="Open in Google Calendar" icon="calendar" onPress={() => void Linking.openURL(eventUrl(googleEvent, calendar.data!.calendar_id!))} />
+          ) : null}
           {!isNew ? (
             <IconButton
               label={archived ? 'Restore' : 'Archive'}
@@ -1128,17 +1138,24 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               <Text style={[styles.value, { paddingTop: dense ? 6 : 12 }]}>{STAGE_LABEL.done}</Text>
             </View>
           ) : null}
-          {needsCheck(ai) ? (
+          {needsCheck(ai) || gnote ? (
             <View style={styles.aiNote}>
               <Text style={[styles.value, { flex: 1 }]}>
-                <Text style={{ color: colors.amber }}>● </Text>Values with an amber dot were filled in by Claude. Check them, then confirm.
+                <Text style={{ color: colors.amber }}>● </Text>
+                {gnote
+                  ? `Google Calendar, ${formatDate(gnote.at.slice(0, 10))}: ${gnote.text}${needsCheck(ai) ? ' Values with an amber dot came from there or from Claude.' : ''} Check, then confirm.`
+                  : 'Values with an amber dot were filled in by Claude. Check them, then confirm.'}
               </Text>
               <Button
                 label="Confirm"
                 icon="check"
                 variant="secondary"
                 compact
-                onPress={() => apply({ ...d, ai_fields: {}, checked_at: new Date().toISOString() })}
+                onPress={() => {
+                  const meta = { ...d.custom_metadata };
+                  delete meta[GCAL_NOTE_KEY];
+                  apply({ ...d, ai_fields: {}, custom_metadata: meta, checked_at: new Date().toISOString() });
+                }}
                 accessibilityHint="Clears all the amber dots of this entry"
               />
             </View>

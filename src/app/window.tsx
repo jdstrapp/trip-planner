@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Notice } from '@/components/ui';
-import { useEntries, usePlaceGuides, useTimeFormat, useTrip } from '@/data/hooks';
+import { useEntries, usePlaceGuides, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
 import { defaultFilters } from '@/domain/filters';
 import { EntryDetails } from '@/features/entries/EntryDetails';
 import { needsPin } from '@/features/maps/findAll';
@@ -27,6 +27,8 @@ export default function WindowScreen() {
   const trip = useTrip(tripId);
   const entries = useEntries(tripId);
   const guides = usePlaceGuides(tripId);
+  // Keeps the Google Calendar status at hand, so saves reach Google within seconds (V1.2).
+  useTripCalendar(tripId);
   const format = useTimeFormat();
   const [main, setMain] = useState<MainState | null>(null);
 

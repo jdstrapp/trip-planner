@@ -5,7 +5,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDim
 import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
 import { Button, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
-import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip } from '@/data/hooks';
+import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, placeAt, type ZoneContext } from '@/domain/zones';
 import { type QuickFix } from '@/domain/alerts';
@@ -80,6 +80,8 @@ export default function TripScreen() {
   const trip = useTrip(id);
   const entries = useEntries(id);
   const guides = usePlaceGuides(id);
+  // Keeps the Google Calendar status at hand, so saves reach Google within seconds (V1.2).
+  useTripCalendar(id);
   const format = useTimeFormat();
   const save = useSaveEntry();
   const saveGuide = useSavePlaceGuide(id);

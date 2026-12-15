@@ -459,7 +459,11 @@
     "trip-mcp": { "verify_jwt": false },
     // Phase 5 maps: the function verifies the owner's session itself (withSupabase auth: user)
     // and answers the browser's CORS preflight, which carries no token.
-    "maps": { "verify_jwt": false }
+    "maps": { "verify_jwt": false },
+    // V1.2 Google Calendar sync: Google's notifications and the 5-minute schedule carry no user
+    // token. The function checks the channel token, the shared schedule secret, or (withSupabase
+    // auth: user) the owner's session for every call.
+    "gcal": { "verify_jwt": false }
   },
 
   "edge_runtime": {

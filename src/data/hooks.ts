@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { Entry, EntryPayload, PlaceGuidePatch, Profile, TripPayload } from './models';
+import { fetchEntryEvents, fetchGoogleStatus, fetchTripCalendar, soonSync, type TripCalendar } from './gcal';
 import { withNewTimes } from './optimistic';
 import * as repo from './repository';
 
@@ -11,6 +12,9 @@ export const keys = {
   entries: (tripId: string) => ['entries', tripId] as const,
   guides: (tripId: string) => ['guides', tripId] as const,
   publicTrip: (slug: string) => ['public-trip', slug] as const,
+  google: ['google-status'] as const,
+  calendar: (tripId: string) => ['trip-calendar', tripId] as const,
+  calendarEvents: (tripId: string) => ['trip-calendar', tripId, 'events'] as const,
 };
 
 export function useProfile() {
@@ -45,12 +49,36 @@ export function useEntries(tripId: string) {
 /** After any write: places, days, summaries and entries may all have changed. */
 function useInvalidateTrip() {
   const qc = useQueryClient();
-  return (tripId?: string) =>
-    Promise.all([
+  return (tripId?: string) => {
+    // With Google Calendar sync on, the change goes to Google a few seconds later.
+    if (tripId && qc.getQueryData<TripCalendar>(keys.calendar(tripId))?.enabled) {
+      soonSync(tripId, () => void qc.invalidateQueries({ queryKey: keys.calendar(tripId) }));
+    }
+    return Promise.all([
       qc.invalidateQueries({ queryKey: keys.trips }),
       tripId ? qc.invalidateQueries({ queryKey: keys.trip(tripId) }) : null,
       tripId ? qc.invalidateQueries({ queryKey: keys.entries(tripId) }) : null,
     ]);
+  };
+}
+
+/** Which entries have a Google event (only while sync is on). */
+export function useEntryEvents(tripId: string, on: boolean) {
+  return useQuery({ queryKey: keys.calendarEvents(tripId), queryFn: () => fetchEntryEvents(tripId), enabled: on, staleTime: 30_000 });
+}
+
+export function useGoogleStatus() {
+  return useQuery({ queryKey: keys.google, queryFn: fetchGoogleStatus });
+}
+
+/** The trip's Google Calendar sync status; refreshed every minute while sync is on. */
+export function useTripCalendar(tripId: string) {
+  return useQuery({
+    queryKey: keys.calendar(tripId),
+    queryFn: () => fetchTripCalendar(tripId),
+    enabled: !!tripId,
+    refetchInterval: (q) => (q.state.data?.enabled ? 60_000 : false),
+  });
 }
 
 export function useSaveTrip() {
