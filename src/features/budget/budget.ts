@@ -4,7 +4,7 @@
 //  * Spent: paid payments, at the rate on the day paid (or what the card charged, when entered).
 //  * Planned: the booked or quoted total, less what is paid, at today's rate. With no total, the
 //    unpaid payments.
-//  * Estimated, per place: rooms × nights × room rate + tables × 2 meals × nights × meal rate,
+//  * Estimated, per place: rooms × nights (less a tour's nights) × room rate + tables × 2 meals × nights × meal rate,
 //    less what is spent and planned on stays and meals there; never below zero.
 //  * Total = Spent + Planned + Estimated. Nothing is counted twice: each entry is in one place and
 //    one group, Planned leaves out what is paid, Estimated what is spent or planned.
@@ -46,6 +46,8 @@ export type PlaceEstimate = {
   rooms: number;
   tables: number;
   nights: number;
+  /** Nights a tour covers here: no room cost (owner, Dec 14, 2026). */
+  tourNights: number;
   /** rooms × nights × room rate + tables × 2 × nights × meal rate, in the home currency. */
   gross: number;
   /** What is spent and planned on stays and meals at the place. */
@@ -144,7 +146,12 @@ function estimateFor(place: Place, guide: PlaceGuide | undefined, groups: Budget
   const rooms = guide?.rooms ?? 1;
   const tables = guide?.tables ?? 1;
   const nights = place.night_count;
-  const local = (room_rate ?? 0) * rooms * nights + (meal_rate ?? 0) * tables * 2 * nights;
+  // A tour's included nights cost nothing more: they are in the tour's price (owner, Dec 14, 2026).
+  const tourNights = Math.min(
+    nights,
+    groups.find((g) => g.key === 'stay')!.rows.filter((r) => r.entry.parent_entry_id).reduce((s, r) => s + (r.entry.stay?.nights ?? 0), 0),
+  );
+  const local = (room_rate ?? 0) * rooms * (nights - tourNights) + (meal_rate ?? 0) * tables * 2 * nights;
   const c = local ? convert(book, local, currency ?? home, home) : { value: 0 };
   const covered = groups.filter((g) => g.key === 'stay' || g.key === 'meals').reduce((s, g) => s + g.spent + g.planned, 0);
   const ai = guide?.ai_fields ?? {};
@@ -155,6 +162,7 @@ function estimateFor(place: Place, guide: PlaceGuide | undefined, groups: Budget
     rooms,
     tables,
     nights,
+    tourNights,
     gross: round2(c?.value ?? 0),
     covered: round2(covered),
     ai: { room_rate: !!ai.room_rate, meal_rate: !!ai.meal_rate },

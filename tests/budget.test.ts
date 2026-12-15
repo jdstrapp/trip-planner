@@ -131,6 +131,14 @@ describe('the whole Budget', () => {
     expect(r.estimate?.ai).toEqual({ room_rate: false, meal_rate: false });
     expect(b.places[1].estimate?.ai.room_rate).toBe(true);
   });
+  it('gives a tour\'s nights no room cost (meals still count)', () => {
+    const tourEntry = entry({ type: 'Tours and tickets', place_id: 'p1', booking: booking(0, 'CAD') });
+    const night = entry({ type: 'Stay', place_id: 'p1', parent_entry_id: tourEntry.id, stay: { check_in_day: '2031-01-01', check_in_time: null, nights: 2, check_out_time: null, accommodation_name: null, place_name: 'Rome', country: null, breakfast_included: false } });
+    const t = buildBudget([rome], days, [tourEntry, night], [guide('rome', { room_rate: 150, meal_rate: 40 })], book, 'CAD');
+    // Rooms 1 × (3 − 2) × 150 + meals 1 × 2 × 3 × 40 = 390 EUR × 1.60 = 624 CAD.
+    expect(t.places[0].estimate?.tourNights).toBe(2);
+    expect(placeEstimated(t.places[0])).toBe(624);
+  });
   it('never estimates below zero', () => {
     const big = buildBudget([rome], days, [entry({ type: 'Stay', place_id: 'p1', booking: booking(5000, 'CAD') })], [guide('rome', { room_rate: 150 })], book, 'CAD');
     expect(placeEstimated(big.places[0])).toBe(0);

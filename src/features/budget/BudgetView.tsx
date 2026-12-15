@@ -211,7 +211,7 @@ export function BudgetView({
       </Dialog>
 
       {estimatesOf?.place && estimatesOf.estimate ? (
-        <EstimatesDialog tripId={tripId} place={estimatesOf.place} guide={guideOf(estimatesOf)} currency={estimatesOf.estimate.currency ?? money.home} onClose={() => setEstimatesOf(null)} />
+        <EstimatesDialog tripId={tripId} place={estimatesOf.place} guide={guideOf(estimatesOf)} currency={estimatesOf.estimate.currency ?? money.home} tourNights={estimatesOf.estimate.tourNights} onClose={() => setEstimatesOf(null)} />
       ) : null}
     </View>
   );
@@ -278,7 +278,7 @@ function EntryRow({ row, edit, onEdit, onOpen }: { row: BudgetRow; edit: Edit | 
   );
 }
 
-function EstimatesDialog({ tripId, place, guide, currency, onClose }: { tripId: string; place: Place; guide: PlaceGuide | undefined; currency: string; onClose: () => void }) {
+function EstimatesDialog({ tripId, place, guide, currency, tourNights, onClose }: { tripId: string; place: Place; guide: PlaceGuide | undefined; currency: string; tourNights: number; onClose: () => void }) {
   const money = useMoney();
   const save = useSavePlaceGuide(tripId);
   const [f, setF] = useState({
@@ -324,7 +324,7 @@ function EstimatesDialog({ tripId, place, guide, currency, onClose }: { tripId: 
       }
     >
       <Text style={styles.text}>
-        In {currency}, the local currency. Used for the nights not yet covered by bookings: rooms × nights × room rate, plus tables × lunch and dinner × nights × meal rate.
+        In {currency}, the local currency. Used for the nights not yet covered by bookings: rooms × nights (not those a tour covers) × room rate, plus tables × lunch and dinner × nights × meal rate.
       </Text>
       <Field label={`Room per night (${currency})${home(f.room_rate)}`} value={f.room_rate} onChangeText={(v) => setF({ ...f, room_rate: v })} inputMode="decimal" aiFilled={!!ai.room_rate} />
       <Field label={`One meal for one table (${currency})${home(f.meal_rate)}`} value={f.meal_rate} onChangeText={(v) => setF({ ...f, meal_rate: v })} inputMode="decimal" aiFilled={!!ai.meal_rate} />
@@ -335,7 +335,8 @@ function EstimatesDialog({ tripId, place, guide, currency, onClose }: { tripId: 
       {ai.room_rate || ai.meal_rate ? <Text style={[styles.text, { color: colors.amber }]}>Amber values were suggested by Claude. Saving marks them checked.</Text> : null}
       {err ? <Notice tone="error">{err}</Notice> : null}
       <Text style={[styles.text, { color: colors.mute }]}>
-        {place.night_count} night{place.night_count === 1 ? '' : 's'} here.
+        {place.night_count} night{place.night_count === 1 ? '' : 's'} here
+        {tourNights ? `; ${tourNights} with a tour, so no room cost for ${tourNights === 1 ? 'it' : 'them'}` : ''}.
       </Text>
     </Dialog>
   );
