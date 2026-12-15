@@ -91,7 +91,6 @@ export function eventIdFor(kind: Kind, sourceId: string): string {
 }
 
 const hhmm = (t: string | null | undefined) => (t ? t.slice(0, 5) : null);
-const timed = (date: string, time: string, tz: string): When => ({ at: localToUtc(date, time, tz), tz });
 
 /** The entry's own start and end (all types but stays and journeys). Null: no date at all. */
 function entryWhen(e: SyncEntry, ctx: TripContext): { start: When; end: When } | null {
@@ -104,16 +103,33 @@ function entryWhen(e: SyncEntry, ctx: TripContext): { start: When; end: When } |
   return day ? { start: { date: day.date }, end: { date: addDays(day.date, 1) } } : null;
 }
 
-/** A stay from arrival to departure: the planned times, else the hotel's, else 15:00 / 11:00. All day without any planned time. */
+/**
+ * A stay is an all-day bar over its nights: check-in day up to, not including, check-out day
+ * (owner, Dec 14, 2026). Back-to-back hotels then sit end to end, the same in every time zone.
+ * Arrival and departure times go in the event's text (stayTimesText).
+ */
 function stayWhen(e: SyncEntry): { start: When; end: When } | null {
   const s = e.stay;
   if (!s?.check_in_day || !s.nights) return null;
   const checkOut = s.check_out_day ?? addDays(s.check_in_day, s.nights);
-  const tz = e.start_time_zone ?? e.end_time_zone;
-  if (!tz || (!e.start_at && !e.end_at)) return { start: { date: s.check_in_day }, end: { date: addDays(checkOut, 1) } };
-  const start: When = e.start_at ? { at: e.start_at, tz } : timed(s.check_in_day, hhmm(s.check_in_time) ?? DEFAULT_CHECK_IN, tz);
-  const end: When = e.end_at ? { at: e.end_at, tz: e.end_time_zone ?? tz } : timed(checkOut, hhmm(s.check_out_time) ?? DEFAULT_CHECK_OUT, tz);
-  return { start, end };
+  return { start: { date: s.check_in_day }, end: { date: checkOut } };
+}
+
+/** "Arrive 13:30 · Leave 10:00 · Check-in from 15:00 · Check-out by 11:00", local at the stay. */
+export function stayTimesText(e: SyncEntry): string {
+  const s = e.stay;
+  if (!s) return '';
+  const zone = e.start_time_zone ?? e.end_time_zone;
+  const arrive = e.start_at && zone ? utcToLocal(e.start_at, e.start_time_zone ?? zone).time : null;
+  const leave = e.end_at && zone ? utcToLocal(e.end_at, e.end_time_zone ?? zone).time : null;
+  return [
+    arrive ? `Arrive ${arrive}` : '',
+    leave ? `Leave ${leave}` : '',
+    `Check-in from ${hhmm(s.check_in_time) ?? DEFAULT_CHECK_IN}`,
+    `Check-out by ${hhmm(s.check_out_time) ?? DEFAULT_CHECK_OUT}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /** A journey from departure to arrival, each in its own zone. */
@@ -133,7 +149,7 @@ const BOOKING_TEXT: Record<string, string> = { booked: 'Booked', to_book: 'To bo
 export function descriptionFor(e: SyncEntry, tripId: string, appUrl = APP_URL): string {
   const facts = [e.type, BOOKING_TEXT[e.booking_status] ?? ''].filter(Boolean).join(' · ');
   const link = e.reserve_url || e.website || e.source_url;
-  const footer = [facts, link ?? '', `Open in Trip Planner: ${appUrl}trip/${tripId}?e=${e.id}`].filter(Boolean).join('\n');
+  const footer = [facts, stayTimesText(e), link ?? '', `Open in Trip Planner: ${appUrl}trip/${tripId}?e=${e.id}`].filter(Boolean).join('\n');
   const notes = (e.notes ?? '').trim();
   return `${notes ? `${notes}\n\n` : ''}${SEPARATOR}\n${footer}`;
 }

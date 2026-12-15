@@ -84,14 +84,17 @@ describe('which entries are in the calendar (docs 15 §4, change K)', () => {
     expect(d.location).toBe('');
   });
 
-  it('a stay runs from check-in to check-out: planned times, else the hotel times, else all day', () => {
-    const stay = { check_in_day: '2030-05-01', check_in_time: '14:00:00', nights: 3, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: 'Portugal' };
-    const allDay = desiredEvents(ctx, [entry({ type: 'Stay', day_id: 'd1', stay })])[0];
-    expect(allDay.start).toEqual({ date: '2030-05-01' });
-    expect(allDay.end).toEqual({ date: '2030-05-05' });
-    const planned = desiredEvents(ctx, [entry({ type: 'Stay', day_id: 'd1', stay, start_at: '2030-05-01T12:30:00.000Z', start_time_zone: 'Europe/Lisbon' })])[0];
-    expect(googleTime(planned.start)).toEqual({ dateTime: '2030-05-01T13:30:00', timeZone: 'Europe/Lisbon' });
-    expect(googleTime(planned.end)).toEqual({ dateTime: '2030-05-04T11:00:00', timeZone: 'Europe/Lisbon' });
+  it('a stay is an all-day bar over its nights, so back-to-back hotels do not overlap; its times go in the text', () => {
+    const stay = { check_in_day: '2030-05-01', check_in_time: '14:00:00', nights: 2, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: 'Portugal' };
+    const next = { ...stay, check_in_day: '2030-05-03', nights: 1 };
+    const [a, b] = desiredEvents(ctx, [
+      entry({ type: 'Stay', day_id: 'd1', stay, start_at: '2030-05-01T12:30:00.000Z', start_time_zone: 'Europe/Lisbon' }),
+      entry({ type: 'Stay', day_id: 'd3', stay: next }),
+    ]);
+    expect([a.start, a.end]).toEqual([{ date: '2030-05-01' }, { date: '2030-05-03' }]);
+    expect([b.start, b.end]).toEqual([{ date: '2030-05-03' }, { date: '2030-05-04' }]);
+    expect(a.description).toContain('Arrive 13:30 · Check-in from 14:00 · Check-out by 11:00');
+    expect(b.description).toContain('Check-in from 14:00 · Check-out by 11:00');
   });
 
   it('booked entries add payment and cancellation dates, without amounts', () => {
