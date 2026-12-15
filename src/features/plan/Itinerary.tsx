@@ -351,7 +351,7 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
     if (showLegs && leg && !used.has(leg)) {
       // The first leg comes from the hotel you woke up in: its travel time, no free time.
       used.add(leg);
-      rows.push(target(`g${k}`, gap, 'fill', <LegLine leg={leg} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null ? leg.from.title : undefined} />));
+      rows.push(target(`g${k}`, gap, 'fill', <LegLine leg={leg} placeMode={p.placeMode} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null ? leg.from.title : undefined} />));
     } else if (prevEnd !== null && !showLegs) {
       const f = freeMinutes(prevEnd, ev.s, null);
       if (f !== null && f >= 60) rows.push(target(`g${k}`, gap, 'fill', <Text style={styles.leg}>{freeText(f)}</Text>));
@@ -371,7 +371,7 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
     prevEnd = end;
   });
   const home = route.legs.find((l) => !l.booked && !used.has(l) && l.to.role === 'end');
-  if (showLegs && home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} free={null} onLegMode={p.onLegMode} back />));
+  if (showLegs && home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} placeMode={p.placeMode} free={null} onLegMode={p.onLegMode} back />));
 
   return (
     <View style={styles.day}>
@@ -409,7 +409,9 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
   );
 }
 
-function LegLine({ leg, free, onLegMode, back, from }: { leg: RouteLeg; free: number | null; onLegMode: (e: Entry, m: LegMode | null) => void; back?: boolean; from?: string }) {
+const modeWord = (m: PlaceMode | null) => (PLACE_MODES.find((x) => x.value === (m ?? DEFAULT_PLACE_MODE))?.label ?? '').toLowerCase();
+
+function LegLine({ leg, placeMode, free, onLegMode, back, from }: { leg: RouteLeg; placeMode: PlaceMode | null; free: number | null; onLegMode: (e: Entry, m: LegMode | null) => void; back?: boolean; from?: string }) {
   const travel = leg.skip
     ? leg.skip
     : leg.loading
@@ -428,11 +430,17 @@ function LegLine({ leg, free, onLegMode, back, from }: { leg: RouteLeg; free: nu
         {text}
       </Text>
       {!leg.skip ? (
+        // Shows the mode in use (Walk, Transit…). Picking one fixes it for this leg; "Automatic"
+        // (offered once a mode is fixed) goes back to the rule: walk up to an hour, else the place's mode.
         <MenuChip
           plain
-          label={`How to get to ${leg.to.title}`}
-          value={leg.override ?? AUTO}
-          options={[{ value: AUTO, label: 'Auto' }, ...LEG_MODES]}
+          label={leg.override ? `How to get to ${leg.to.title}` : `How to get to ${leg.to.title} (chosen automatically)`}
+          value={leg.override ?? leg.mode ?? AUTO}
+          options={[
+            ...LEG_MODES,
+            ...(leg.override ? [{ value: AUTO, label: `Automatic: walk up to 1 h, else ${modeWord(placeMode)}` }] : []),
+            ...(!leg.override && !leg.mode ? [{ value: AUTO, label: 'Automatic' }] : []),
+          ]}
           onChange={(v) => onLegMode(leg.to.entry, v === AUTO ? null : (v as LegMode))}
         />
       ) : null}
