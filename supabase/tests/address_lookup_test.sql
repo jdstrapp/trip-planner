@@ -12,7 +12,7 @@ set local role authenticated;
 
 select set_config('test.trip', public.save_trip(jsonb_build_object(
   'name', 'Address test', 'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-03',
-  'home_time_zone', 'America/Toronto', 'home_currency', 'CAD'))::text, true);
+  'home_time_zone', 'America/Toronto'))::text, true);
 
 -- The app saves an entry with its lookup and pin.
 select set_config('test.entry', public.save_entry(jsonb_build_object(

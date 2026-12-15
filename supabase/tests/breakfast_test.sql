@@ -23,7 +23,7 @@ set local role authenticated;
 
 select set_config('test.trip', public.save_trip(jsonb_build_object(
   'name', 'Breakfast test', 'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-06',
-  'home_time_zone', 'America/Toronto', 'home_currency', 'CAD'))::text, true);
+  'home_time_zone', 'America/Toronto'))::text, true);
 
 -- Saves the test hotel: check-in May 1, `nights` nights, breakfast on or off.
 create function pg_temp.hotel(nights int, breakfast boolean, stage text default 'planned', entry_id uuid default null)

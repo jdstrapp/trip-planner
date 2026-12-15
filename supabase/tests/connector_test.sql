@@ -33,7 +33,7 @@ select pg_temp.as_app();
 
 select set_config('test.trip', public.save_trip(jsonb_build_object(
   'name', 'Connector test', 'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-05',
-  'home_time_zone', 'Europe/Lisbon', 'home_currency', 'EUR'))::text, true);
+  'home_time_zone', 'Europe/Lisbon'))::text, true);
 
 create function pg_temp.entry(title text, entry_id uuid default null)
 returns uuid language sql as $$

@@ -67,12 +67,12 @@ select set_config('request.jwt.claims',
   '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}', true);
 set local role authenticated;
 
-insert into public.trips (id, name, exact_start_date, exact_end_date, home_time_zone, home_currency,
+insert into public.trips (id, name, exact_start_date, exact_end_date, home_time_zone,
                           public_slug, published_at)
 values ('a0000000-0000-4000-8000-0000000000a1', 'A private trip', '2030-05-01', '2030-05-12',
-        'Europe/Lisbon', 'CAD', null, null),
+        'Europe/Lisbon', null, null),
        ('a0000000-0000-4000-8000-0000000000a2', 'A published trip', null, null,
-        'America/Toronto', 'CAD', 'a-published-trip', now());
+        'America/Toronto', 'a-published-trip', now());
 
 insert into public.entries (id, trip_id, title, type, booking_status, notes,
                             start_at, start_time_zone)
@@ -100,11 +100,11 @@ select pg_temp.expect_count(
 
 -- Schema rules.
 select pg_temp.expect_error(
-  $q$insert into public.trips (name, home_time_zone, home_currency) values ('Bad tz', 'Mars/Olympus', 'CAD')$q$,
+  $q$insert into public.trips (name, home_time_zone) values ('Bad tz', 'Mars/Olympus')$q$,
   'invalid IANA time zone rejected');
 select pg_temp.expect_error(
-  $q$insert into public.trips (name, exact_start_date, exact_end_date, home_time_zone, home_currency)
-     values ('Backwards', '2030-05-09', '2030-05-01', 'UTC', 'CAD')$q$,
+  $q$insert into public.trips (name, exact_start_date, exact_end_date, home_time_zone)
+     values ('Backwards', '2030-05-09', '2030-05-01', 'UTC')$q$,
   'end date before start date rejected');
 select pg_temp.expect_error(
   $q$insert into public.entries (trip_id, title, type, booking_status, start_at)
@@ -116,8 +116,8 @@ select pg_temp.expect_error(
              'e0000000-0000-4000-8000-0000000000e1')$q$,
   'tour night cannot carry its own booking');
 select pg_temp.expect_error(
-  $q$insert into public.trips (owner_id, name, home_time_zone, home_currency)
-     values ('bbbbbbbb-0000-4000-8000-000000000002', 'Planted in B', 'UTC', 'CAD')$q$,
+  $q$insert into public.trips (owner_id, name, home_time_zone)
+     values ('bbbbbbbb-0000-4000-8000-000000000002', 'Planted in B', 'UTC')$q$,
   'A cannot create a row owned by B');
 select pg_temp.expect_error(
   $q$update public.profiles set display_name = 'x' where id = 'aaaaaaaa-0000-4000-8000-000000000001'
@@ -188,7 +188,7 @@ select pg_temp.expect_error($q$select count(*) from public.entries$q$, 'anon can
 select pg_temp.expect_error($q$select count(*) from public.payments$q$, 'anon cannot read payments');
 select pg_temp.expect_error($q$select count(*) from public.profiles$q$, 'anon cannot read profiles');
 select pg_temp.expect_error(
-  $q$insert into public.trips (name, home_time_zone, home_currency) values ('anon', 'UTC', 'CAD')$q$,
+  $q$insert into public.trips (name, home_time_zone) values ('anon', 'UTC')$q$,
   'anon cannot insert trips');
 select pg_temp.expect_error(
   $q$update public.trips set name = 'x'$q$, 'anon cannot update trips');

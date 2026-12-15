@@ -31,7 +31,7 @@ set local role authenticated;
 
 select set_config('test.trip', public.save_trip(jsonb_build_object(
   'name', 'Calendar test', 'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-03',
-  'home_time_zone', 'Europe/Lisbon', 'home_currency', 'EUR'))::text, true);
+  'home_time_zone', 'Europe/Lisbon'))::text, true);
 select set_config('test.entry', public.save_entry(jsonb_build_object(
   'trip_id', current_setting('test.trip'), 'title', 'Tram ride', 'type', 'Activities',
   'stage', 'planned', 'booking_status', 'not_needed',

@@ -45,7 +45,7 @@ select pg_temp.fail_unless((select count(*) from public.exchange_rates where rat
 select pg_temp.denied($q$insert into public.exchange_rates (rate_date, currency, cad_per_unit, source) values ('2030-05-02', 'EUR', 1, 'boc')$q$, 'owner writes a rate');
 select pg_temp.denied($q$update public.exchange_rates set cad_per_unit = 2$q$, 'owner changes a rate');
 
--- A trip made without a home currency still saves (part A: the trip column is optional now).
+-- A trip saves without any currency (the home currency is the profile's).
 select set_config('test.trip', public.save_trip(jsonb_build_object(
   'name', 'Budget test', 'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-03',
   'home_time_zone', 'Europe/Lisbon'))::text, true);

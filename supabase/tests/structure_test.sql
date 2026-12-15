@@ -47,7 +47,7 @@ select set_config('test.trip', public.save_trip(jsonb_build_object(
   'name', 'Test trip: Portugal and Spain',
   'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-12',
   'interests', jsonb_build_array('Food', 'Culture'),
-  'home_time_zone', 'America/Toronto', 'home_currency', 'CAD'))::text, true);
+  'home_time_zone', 'America/Toronto'))::text, true);
 
 select pg_temp.eq((select count(*)::text from public.trip_days where trip_id = current_setting('test.trip')::uuid),
   '12', 'one day per trip date');
@@ -174,7 +174,7 @@ select pg_temp.eq(
 select public.save_trip(jsonb_build_object(
   'id', current_setting('test.trip'), 'name', 'Test trip: Portugal and Spain',
   'exact_start_date', '2030-05-01', 'exact_end_date', '2030-05-07',
-  'home_time_zone', 'America/Toronto', 'home_currency', 'CAD'));
+  'home_time_zone', 'America/Toronto'));
 select pg_temp.eq((select count(*)::text from public.trip_days where trip_id = current_setting('test.trip')::uuid),
   '7', 'days follow new dates');
 select pg_temp.eq(
@@ -184,7 +184,7 @@ select pg_temp.eq(
 -- Approximate-timing trip: no days, no places.
 select set_config('test.trip2', public.save_trip(jsonb_build_object(
   'name', 'Someday Japan', 'approximate_timing', jsonb_build_object('mode', 'season', 'season', 'Spring', 'year', 2031),
-  'home_time_zone', 'America/Toronto', 'home_currency', 'CAD'))::text, true);
+  'home_time_zone', 'America/Toronto'))::text, true);
 select pg_temp.eq((select count(*)::text from public.trip_days where trip_id = current_setting('test.trip2')::uuid),
   '0', 'approximate trip has no days');
 
@@ -213,7 +213,7 @@ reset role;
 select set_config('request.jwt.claims', '{"role":"anon"}', true);
 set local role anon;
 select pg_temp.expect_error(
-  $q$select public.save_trip('{"name":"x","home_time_zone":"UTC","home_currency":"CAD"}')$q$,
+  $q$select public.save_trip('{"name":"x","home_time_zone":"UTC"}')$q$,
   'anon cannot save trips');
 select pg_temp.expect_error($q$select count(*) from public.trip_summaries$q$, 'anon cannot read summaries');
 reset role;
