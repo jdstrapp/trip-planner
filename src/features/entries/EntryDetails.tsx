@@ -310,22 +310,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
       setFinding(false);
     }
   };
-  // Item 15 (owner, Dec 15, 2026): an entry whose address matched several places, or that has
-  // no Google place ID, looks itself up again when it opens, so "Which one is it?" shows
-  // straight away, with no retyping. Once per opening.
-  const autoLooked = useRef<string | null>(null);
-  useEffect(() => {
-    if (isNew || !entry || autoLooked.current === entry.id) return;
-    const lk = d.address_lookup;
-    if (!d.address.trim() || (lk && lk.flag !== 'several' && lk.place_id)) return;
-    const id = entry.id;
-    const t = setTimeout(() => {
-      autoLooked.current = id;
-      void runLookup(d);
-    }, 0);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry?.id]);
   /** Enter or clicking away: a changed original is looked up straight away. */
   const commitAddress = async () => {
     const typed = d.address.trim();
@@ -351,6 +335,23 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     startEdit('address');
     setFinder([d.title, d.address || d.local_address].filter((x) => x.trim()).join(', '));
   };
+  // Item 15 (owner, Dec 15, 2026): an entry whose address matched several places, or that has
+  // no Google place ID, opens with the place search already showing Google's suggestions for
+  // its name and address (as "Choose the place" does), so the owner only picks one: no retyping.
+  // Once per opening; Esc closes it and keeps everything as it was.
+  const autoFound = useRef<string | null>(null);
+  useEffect(() => {
+    if (isNew || !entry || archived || autoFound.current === entry.id) return;
+    const lk = d.address_lookup;
+    if (!d.address.trim() || (lk && lk.flag !== 'several' && lk.place_id)) return;
+    const id = entry.id;
+    const t = setTimeout(() => {
+      autoFound.current = id;
+      findPin();
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.id]);
   const lookup = d.address_lookup;
   const flag = lookup?.flag ?? null;
   /** Retry shows only when the lookup failed or is flagged, or an address was never looked up. */

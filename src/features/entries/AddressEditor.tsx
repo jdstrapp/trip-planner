@@ -1,7 +1,7 @@
 // Address box with place suggestions (Phase 5). Typing shows up to five suggestions from Google,
 // asked only after a pause so the daily limit lasts. Choosing one gives an exact pin; Enter or
 // clicking away saves what was typed, and the app then looks it up (exact or approximate pin).
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
@@ -47,12 +47,14 @@ export function AddressEditor({
   const ended = useRef(false);
   const picking = useRef(false);
   // Password managers (1Password, LastPass, the browser) treat a box called "Address" as a form
-  // to fill in and pop up over the suggestions. This box is a place search, not a form.
-  const box = useRef<ComponentRef<typeof TextInput>>(null);
-  useEffect(() => {
-    const el = box.current as unknown as HTMLElement | null;
+  // to fill in and pop up over the suggestions. This box is a place search, not a form. The
+  // "ignore me" marks go on as the box is created, and only then does it take the focus: a
+  // manager looks at the box the moment it is focused.
+  const box = useCallback((node: ComponentRef<typeof TextInput> | null) => {
+    const el = node as unknown as HTMLInputElement | null;
     if (Platform.OS !== 'web' || !el?.setAttribute) return;
-    for (const [k, v] of [['autocomplete', 'off'], ['data-1p-ignore', 'true'], ['data-lpignore', 'true'], ['data-form-type', 'other'], ['name', 'place-search']]) el.setAttribute(k, v);
+    for (const [k, v] of [['autocomplete', 'off'], ['data-1p-ignore', 'true'], ['data-lpignore', 'true'], ['data-bwignore', 'true'], ['data-form-type', 'other'], ['name', 'place-search'], ['type', 'search']]) el.setAttribute(k, v);
+    el.focus();
   }, []);
   const end = (fn: () => void) => {
     if (ended.current) return;
@@ -90,9 +92,9 @@ export function AddressEditor({
     <View style={styles.wrap}>
       <TextInput
         ref={box}
-        autoFocus
+        autoFocus={Platform.OS !== 'web'}
         autoComplete="off"
-        accessibilityLabel={label}
+        accessibilityLabel={`${label}: search for a place`}
         value={value}
         onChangeText={(v) => {
           setUserTyped(true);
