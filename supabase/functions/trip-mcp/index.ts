@@ -67,6 +67,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - Archive directly when the owner asks; do not ask for confirmation first. Archive is reversible with restore_entry. Relay the result as it is returned.
 - There is no delete. If a delete is ever offered, delete only after the owner has clearly said yes in this chat to a question naming the entry and saying it cannot be undone.
 - Each place has a Guide of seven plain-text sections (visa and border, weather and clothing, local currency, language and key phrases, ride apps, health advisory, scams). Fill them with update_guide from official or well-known sources and give the source; read the current text with get_guide first and keep what the owner wrote unless they ask you to replace it. Never calculate exchange rates or conversions.
+- Budget estimates: with update_guide you can suggest a place's nightly room rate and per-table meal rate, in the local currency, with a source; they show amber until the owner checks them. The app works out the Budget (nights, conversions, totals) itself: never total or convert amounts.
 - From a booking confirmation, save the booking (booking_status booked, booking.confirmation_number, total and currency, booked_through) and its money dates: every deposit, balance or other payment in payments (label, amount, currency, due_date; paid true, with paid_date if stated, for what is already paid), and every cancellation deadline in deadlines (local date, time and the provider's time zone). Take amounts and dates exactly as the booking states them; never work out a date, a remaining amount or a conversion yourself. If the booking gives only a date for a deadline, leave the time out and say so. Payments and deadlines show only for Booked entries; due dates appear in the app's Itinerary (Before the trip), Week and Month. Each list replaces the saved one, so read get_entry first and send the full list.
 - To take an entry off the schedule (back to its place's Not scheduled list), use update_entry with unschedule true: the date and times go, everything else stays, and a Planned entry that is not booked becomes Shortlisted. Do it directly when the owner asks. Stays, transport and entries in a tour cannot be unscheduled this way.
 - Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
@@ -599,7 +600,7 @@ function buildServer(db: Db) {
       }),
   );
 
-  const GUIDE_COLUMNS = 'place_key,visa_border_rules,weather_clothing,currency_exchange,language,ride_apps,health_advisories,scams,currency_code,ai_fields,sources';
+  const GUIDE_COLUMNS = 'place_key,visa_border_rules,weather_clothing,currency_exchange,language,ride_apps,health_advisories,scams,currency_code,ai_fields,sources,room_rate,meal_rate,rooms,tables';
   const guidePlace = async (trip_id: string, place: string): Promise<GuidePlace> => {
     await loadTrip(db, trip_id);
     const { data, error } = await db.from('places').select('name,place_key,country').eq('trip_id', trip_id).order('sort_order');
@@ -637,7 +638,7 @@ function buildServer(db: Db) {
     {
       title: 'Update place guide',
       description:
-        'Fill or replace sections of a place\'s Guide. Sections not given stay as they are. Each section you fill is marked To check in the app with your source and today\'s date until the owner checks it. A place visited twice shares one guide. Visa and border shows at the first place in each country.',
+        'Fill or replace sections of a place\'s Guide, or its budget estimates (room_rate, meal_rate, rooms, tables). Sections not given stay as they are. Each section you fill is marked To check in the app with your source and today\'s date until the owner checks it. A place visited twice shares one guide. Visa and border shows at the first place in each country.',
       inputSchema: z.object({
         trip_id: z.string().uuid(),
         place: z.string().describe('Name of one of the trip\'s places (from get_trip)'),
@@ -649,7 +650,11 @@ function buildServer(db: Db) {
         health_advisory: section('health_advisory', 'vaccines, water, official travel advisories, with links.'),
         scams: section('scams', 'common scams and how to avoid them.'),
         currency_code: z.string().nullable().optional().describe('Three-letter code of the local currency, e.g. VND'),
-        source: z.string().optional().describe('Where the facts came from, short: e.g. "travel.gc.ca" or "gov.uk and lonelyplanet.com". Required with any text.'),
+        room_rate: z.number().nullable().optional().describe('Budget estimate: a typical nightly room rate at the kind of place the owner books, in the LOCAL currency (not CAD). A suggestion: amber in the app until the owner checks it.'),
+        meal_rate: z.number().nullable().optional().describe('Budget estimate: a typical lunch or dinner for one table (the owner\'s party), in the LOCAL currency. A suggestion: amber until checked.'),
+        rooms: z.number().int().nullable().optional().describe('Rooms per night (default 1). Only from what the owner says.'),
+        tables: z.number().int().nullable().optional().describe('Tables per meal (default 1). Only from what the owner says.'),
+        source: z.string().optional().describe('Where the facts came from, short: e.g. "travel.gc.ca" or "gov.uk and lonelyplanet.com". Required with any text or rate.'),
       }),
       annotations: { ...writes, idempotentHint: true },
     },

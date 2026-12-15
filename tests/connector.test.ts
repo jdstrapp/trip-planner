@@ -339,6 +339,19 @@ describe('update_guide (change L)', () => {
     expect(r).toEqual({ ok: true, patch: { ride_apps: null, ai_fields: { visa_border_rules: 'y' }, sources: { visa_border_rules: 'gc.ca' } }, changed: ['Ride apps'] });
     expect(summarizeGuide(places[0], cur)).toMatchObject({ place: 'Hanoi', visa_border: 'e-visa', ride_apps: 'Grab', to_check: ['visa_border (source: gc.ca)', 'ride_apps (source: grab.com)'] });
   });
+  it('suggests budget estimates in the local currency, amber until checked (V1.3)', () => {
+    const r = buildGuidePatch(null, { room_rate: 1200000, meal_rate: 350000, rooms: 2, source: 'booking.com' }, now);
+    expect(r).toEqual({
+      ok: true,
+      patch: { room_rate: 1200000, meal_rate: 350000, rooms: 2, ai_fields: { room_rate: now, meal_rate: now }, sources: { room_rate: 'booking.com', meal_rate: 'booking.com' } },
+      changed: ['Room rate', 'Meal rate', 'Rooms'],
+    });
+    expect(buildGuidePatch(null, { room_rate: 100 }, now)).toMatchObject({ ok: false });
+    expect(buildGuidePatch(null, { meal_rate: -5, source: 'x' }, now)).toMatchObject({ ok: false });
+    expect(buildGuidePatch(null, { tables: 1.5 }, now)).toMatchObject({ ok: false });
+    const cur = { place_key: 'hanoi', visa_border_rules: null, weather_clothing: null, currency_exchange: null, language: null, ride_apps: null, health_advisories: null, scams: null, currency_code: 'VND', ai_fields: { room_rate: 'x' }, sources: { room_rate: 'agoda.com' }, room_rate: 900000, meal_rate: 200000, rooms: 1, tables: 1 };
+    expect(summarizeGuide(places[0], cur)).toMatchObject({ budget_estimates: { currency: 'VND', room_rate: 900000, meal_rate: 200000, rooms: 1, tables: 1, to_check: ['room_rate (source: agoda.com)'] } });
+  });
   it('needs a source with text, a real currency code, and something to change', () => {
     expect(buildGuidePatch(null, { scams: 'Text' }, now)).toMatchObject({ ok: false });
     expect(buildGuidePatch(null, { currency_code: 'dong' }, now)).toMatchObject({ ok: false });

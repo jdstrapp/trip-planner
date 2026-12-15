@@ -1029,9 +1029,23 @@ export type GuideRow = {
   currency_code: string | null;
   ai_fields: Record<string, string> | null;
   sources: Record<string, string> | null;
+  /** Budget estimates (V1.3), in the local currency. */
+  room_rate?: number | null;
+  meal_rate?: number | null;
+  rooms?: number | null;
+  tables?: number | null;
 };
 export type GuidePlace = { name: string; place_key: string; country: string | null };
-export type GuideInput = Partial<Record<GuideSectionName, string | null>> & { currency_code?: string | null; source?: string | null };
+export type GuideInput = Partial<Record<GuideSectionName, string | null>> & {
+  currency_code?: string | null;
+  source?: string | null;
+  /** Budget estimates in the local currency: nightly room rate, one meal for one table. */
+  room_rate?: number | null;
+  meal_rate?: number | null;
+  /** Rooms per night and tables per meal (how the owner travels). */
+  rooms?: number | null;
+  tables?: number | null;
+};
 
 /** The trip's place by name (a place visited twice shares one guide). */
 export function findGuidePlace(places: GuidePlace[], name: string): GuidePlace | { error: string } {
@@ -1075,6 +1089,29 @@ export function buildGuidePatch(current: GuideRow | null, input: GuideInput, now
     if (c) ai.currency_code = now;
     else delete ai.currency_code;
   }
+  // Budget estimates (V1.3): Claude's rates are suggestions, amber in the app until checked.
+  for (const [key, title] of [['room_rate', 'Room rate'], ['meal_rate', 'Meal rate']] as const) {
+    if (!has(input, key)) continue;
+    const v = input[key];
+    if (v != null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) errors.push(`${key}: a non-negative amount in the local currency, e.g. 1200000.`);
+    patch[key] = v ?? null;
+    changed.push(title);
+    if (v != null) {
+      if (!source) errors.push(`Give source: where the ${title.toLowerCase()} came from (for example booking.com prices or a travel guide).`);
+      ai[key] = now;
+      sources[key] = source;
+    } else {
+      delete ai[key];
+      delete sources[key];
+    }
+  }
+  for (const [key, title] of [['rooms', 'Rooms'], ['tables', 'Tables']] as const) {
+    if (!has(input, key)) continue;
+    const v = input[key] ?? 1;
+    if (!Number.isInteger(v) || v < 0 || v > 20) errors.push(`${key}: a whole number from 0 to 20.`);
+    patch[key] = v;
+    changed.push(title);
+  }
   if (!changed.length) errors.push('Give at least one section to change.');
   if (errors.length) return { ok: false, errors: [...new Set(errors)] };
   return { ok: true, patch: { ...patch, ai_fields: ai, sources }, changed };
@@ -1089,6 +1126,14 @@ export function summarizeGuide(place: GuidePlace, row: GuideRow | null) {
     out[name] = v;
   }
   out.currency_code = row?.currency_code ?? null;
+  out.budget_estimates = {
+    currency: row?.currency_code ?? `not set: the currency of ${place.country ?? 'the country'} (set currency_code with the rates)`,
+    room_rate: row?.room_rate ?? null,
+    meal_rate: row?.meal_rate ?? null,
+    rooms: row?.rooms ?? 1,
+    tables: row?.tables ?? 1,
+    to_check: (['room_rate', 'meal_rate'] as const).filter((k) => ai[k]).map((k) => `${k} (source: ${row?.sources?.[k] || 'not given'})`),
+  };
   const toCheck = (Object.entries(GUIDE_SECTIONS) as [GuideSectionName, (typeof GUIDE_SECTIONS)[GuideSectionName]][])
     .filter(([, d]) => ai[d.column])
     .map(([n, d]) => `${n} (source: ${row?.sources?.[d.column] || 'not given'})`);
