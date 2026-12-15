@@ -335,12 +335,31 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const findPin = () => {
     setChoices(null);
     startEdit('address');
-    setFinder([d.title, d.address || d.local_address].filter((x) => x.trim()).join(', '));
+    setFinder(findText());
+  };
+  /** What to ask Google for: the name and the address, without the name twice. */
+  const findText = () => {
+    const addr = (d.address || d.local_address).trim();
+    const name = d.title.trim();
+    return !addr ? name : !name || addr.toLowerCase().includes(name.toLowerCase()) ? addr : `${name}, ${addr}`;
+  };
+  /**
+   * "Which one is it?": Google's matching places, kept on screen until the owner picks one or
+   * says none fits. Nothing is saved until then (item 15, owner Dec 15, 2026).
+   */
+  const showChoices = async () => {
+    setFinding(true);
+    try {
+      setChoices(await findPlaces(findText(), near));
+    } catch {
+      setChoices([]);
+    } finally {
+      setFinding(false);
+    }
   };
   // Item 15 (owner, Dec 15, 2026): an entry whose address matched several places, or that has
-  // no Google place ID, opens with the place search already showing Google's suggestions for
-  // its name and address (as "Choose the place" does), so the owner only picks one: no retyping.
-  // Once per opening; Esc closes it and keeps everything as it was.
+  // no Google place ID, opens with Google's matches already listed ("Which one is it?"), so the
+  // owner only picks one: no retyping. Once per opening; nothing is saved until a pick.
   const autoFound = useRef<string | null>(null);
   useEffect(() => {
     if (isNew || !entry || archived || autoFound.current === entry.id) return;
@@ -349,7 +368,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     const id = entry.id;
     const t = setTimeout(() => {
       autoFound.current = id;
-      findPin();
+      void showChoices();
     }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -795,16 +814,21 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           {editing !== 'address' && (canRetry || (flag && CAN_CONFIRM.includes(flag)) || typedDiffers) ? (
             <View style={styles.lookupActions}>
               {typedDiffers ? <Button label={showTyped ? 'Hide as typed' : 'As typed'} variant="link" compact onPress={() => setShowTyped(!showTyped)} /> : null}
-              {canRetry ? <Button label="Look up again" icon="search" variant="link" compact onPress={() => void runLookup(d)} /> : null}
-              {canRetry && (flag === 'several' || flag === 'imprecise' || flag === 'not_found') ? (
-                <Button label="Choose the place" icon="pin" variant="link" compact onPress={findPin} />
+              {/* One way to fix a doubtful address (owner, Dec 15, 2026): list Google's matches
+                  and pick one; "Search by name" when none of them fits. */}
+              {canRetry && !choices && (flag === 'several' || flag === 'imprecise' || flag === 'not_found') ? (
+                <Button label="Show Google's matches" icon="pin" variant="link" compact onPress={() => void showChoices()} />
+              ) : canRetry ? (
+                <Button label="Look up again" icon="search" variant="link" compact onPress={() => void runLookup(d)} />
               ) : null}
               {flag && CAN_CONFIRM.includes(flag) ? <Button label="Looks right" icon="check" variant="link" compact onPress={() => void looksRight()} /> : null}
             </View>
           ) : null}
           {choices && editing !== 'address' ? (
             <View accessibilityRole="list" accessibilityLabel="Which place is it?" style={styles.choices}>
-              <Text style={styles.mute}>Google found more than one place. Which one is it?</Text>
+              <Text style={styles.mute}>
+                {choices.length ? 'Which one is it? Pick it for an exact pin.' : 'Google found no place for this address. Search by name instead.'}
+              </Text>
               {choices.map((f) => (
                 <Pressable
                   key={f.placeId}
@@ -826,7 +850,10 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   </View>
                 </Pressable>
               ))}
-              <Button label="None of these" variant="link" compact onPress={() => setChoices(null)} />
+              <View style={styles.lookupActions}>
+                <Button label="Search by name" icon="search" variant="link" compact onPress={findPin} />
+                <Button label={choices.length ? 'None of these' : 'Close'} variant="link" compact onPress={() => setChoices(null)} />
+              </View>
             </View>
           ) : null}
 
