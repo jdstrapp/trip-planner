@@ -100,6 +100,27 @@ export function openWindow(tripId: string, w: OpenWindow): Window | null {
   return win;
 }
 
+/**
+ * The published page's pop-outs (read only): the map, an entry and a Guide. Their messages use
+ * their own channel key, so they never mix with the owner's windows in the same browser.
+ */
+export const publicKey = (slug: string) => `pub:${slug}`;
+
+export function publicWindowUrl(slug: string, w: OpenWindow): string {
+  const p = window.location.pathname;
+  const at = p.indexOf('/p/');
+  const base = at >= 0 ? p.slice(0, at + 1) : p.replace(/[^/]*$/, '');
+  const q = new URLSearchParams({ kind: w.kind, slug, ...(w.place ? { place: w.place } : {}) });
+  return `${base}pwindow?${q.toString()}`;
+}
+
+export function openPublicWindow(slug: string, w: OpenWindow): Window | null {
+  if (typeof window === 'undefined') return null;
+  const win = window.open(publicWindowUrl(slug, w), `tpp-${w.kind}`, `popup,${SIZES[w.kind]}`);
+  win?.focus();
+  return win;
+}
+
 /** The last set of pop-outs, for Restore windows. Layout only, kept on this device. */
 export function readLastWindows(): OpenWindow[] {
   try {

@@ -3,7 +3,7 @@
 // only the allowlisted fields of a published trip, so the security lives in the database, not
 // here. Layout: Days panel, map on top, the Itinerary, the place Guides and an entry card.
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Button, MenuChip } from '@/components/ui';
@@ -18,6 +18,7 @@ import { Itinerary } from '@/features/plan/Itinerary';
 import { PublicEntryCard } from '@/features/public/PublicEntryCard';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { PublicMode } from '@/lib/publicMode';
+import { canPopOut, openPublicWindow, post, publicKey, useWindowMessages, withoutWindow, withWindow, type OpenWindow, type WindowKind } from '@/lib/windows';
 import { colors, font, space } from '@/theme/tokens';
 
 const WIDE = 1180;
@@ -35,6 +36,30 @@ export default function PublicTripScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [guideOf, setGuideOf] = useState<string | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+
+  // Pop-out windows on a computer, read only (owner, Dec 14, 2026): the map, an entry and the
+  // Guides, as on the owner's own page. They follow this page through lib/windows.
+  const popOut = canPopOut(width);
+  const key = publicKey(slug ?? '');
+  const [wins, setWins] = useState<OpenWindow[]>([]);
+  const isOpen = (k: WindowKind) => wins.some((w) => w.kind === k);
+  useWindowMessages(key, (m) => {
+    if (m.type === 'hello') setWins((w) => withWindow(w, m.win));
+    if (m.type === 'bye') {
+      setWins((w) => withoutWindow(w, m.kind));
+      if (m.kind === 'details') setSelected(null);
+    }
+    if (m.type === 'select') setSelected(m.id);
+  });
+  useEffect(() => {
+    if (slug) post(key, { type: 'who' });
+  }, [key, slug]);
+  const stateKey = JSON.stringify({ chosen, selected });
+  useEffect(() => {
+    if (wins.length) post(key, { type: 'state', state: { scope: chosen, selectedId: selected, filters: ALL, findingPins: null } });
+    // stateKey stands for its parts; wins.length sends the state to a window that just opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, stateKey, wins.length]);
 
   if (q.isPending) {
     return (
@@ -74,7 +99,15 @@ export default function PublicTripScreen() {
     setGuideOf(null);
   };
 
-  const card = entry ? <PublicEntryCard entry={entry} format={format} onClose={() => setSelected(null)} /> : null;
+  const openGuide = (placeId: string) => {
+    if (popOut && slug && openPublicWindow(slug, { kind: 'guide', place: placeId })) return;
+    setGuideOf(placeId);
+  };
+  // While the entry has its own window, it does not also show here.
+  const card =
+    entry && !isOpen('details') ? (
+      <PublicEntryCard entry={entry} format={format} onClose={() => setSelected(null)} onPopOut={popOut && slug ? () => void openPublicWindow(slug, { kind: 'details' }) : undefined} />
+    ) : null;
 
   return (
     <PublicMode.Provider value>
@@ -112,19 +145,23 @@ export default function PublicTripScreen() {
             </View>
           ) : null}
           <View style={styles.mainCol}>
-            <TripMapPanel
-              scope={scope}
-              places={places}
-              days={days}
-              entries={entries}
-              guides={guides}
-              filters={ALL}
-              selectedId={selected}
-              onSelect={setSelected}
-              needPins={0}
-              onFindPins={noop}
-              findingPins={null}
-            />
+            {/* There is only ever one map: while it has its own window, the page takes the space. */}
+            {isOpen('map') ? null : (
+              <TripMapPanel
+                scope={scope}
+                places={places}
+                days={days}
+                entries={entries}
+                guides={guides}
+                filters={ALL}
+                selectedId={selected}
+                onSelect={setSelected}
+                onPopOut={popOut && slug ? () => void openPublicWindow(slug, { kind: 'map' }) : undefined}
+                needPins={0}
+                onFindPins={noop}
+                findingPins={null}
+              />
+            )}
             <ScrollView contentContainerStyle={styles.content}>
               <Itinerary
                 readOnly
@@ -145,7 +182,7 @@ export default function PublicTripScreen() {
                 onToggle={(key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow }))}
                 onFix={noop}
                 onAdd={noop}
-                onGuide={setGuideOf}
+                onGuide={openGuide}
                 onLegMode={noop}
                 onPlaceMode={noop}
                 onStar={noop}

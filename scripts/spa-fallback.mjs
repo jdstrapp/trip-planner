@@ -5,7 +5,7 @@
 // Expo emits folders starting with "_"; .nojekyll stops Pages from dropping them.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 
-const PUBLIC_PAGES = ['privacy', 'health'];
+const PUBLIC_PAGES = ['privacy', 'health', 'pwindow'];
 
 copyFileSync('dist/index.html', 'dist/404.html');
 for (const page of PUBLIC_PAGES) {

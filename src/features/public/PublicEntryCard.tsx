@@ -16,7 +16,7 @@ import { colors, font, space } from '@/theme/tokens';
 
 const STAGE_TEXT: Record<Entry['stage'], string> = { idea: 'Idea', shortlisted: 'Shortlisted', planned: 'Planned', done: 'Done' };
 
-export function PublicEntryCard({ entry: e, format, onClose }: { entry: Entry; format: TimeFormat; onClose: () => void }) {
+export function PublicEntryCard({ entry: e, format, onClose, onPopOut }: { entry: Entry; format: TimeFormat; onClose: () => void; onPopOut?: () => void }) {
   const fmt = (t: string) => formatTime(t, format);
   const when = whenText(e, format);
   const address = e.address_lookup?.google || e.address;
@@ -31,6 +31,7 @@ export function PublicEntryCard({ entry: e, format, onClose }: { entry: Entry; f
         <Text accessibilityRole="header" style={styles.title}>
           {e.title}
         </Text>
+        {onPopOut ? <IconButton label="Open the details in their own window" icon="open" onPress={onPopOut} /> : null}
         <IconButton label="Close" icon="close" onPress={onClose} />
       </View>
       <ScrollView contentContainerStyle={styles.body}>
