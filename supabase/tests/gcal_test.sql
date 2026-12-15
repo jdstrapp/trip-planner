@@ -76,6 +76,15 @@ select pg_temp.fail_unless((public.trip_calendar_status(current_setting('test.tr
 
 update public.entries set title = 'Tram 28' where id = current_setting('test.entry')::uuid;
 select pg_temp.fail_unless((public.trip_calendar_status(current_setting('test.trip')::uuid) ->> 'pending')::boolean, 'an entry edit marks the trip for the next push');
+-- Every table an event is built from can still be changed (and marks the trip).
+update public.trips set name = 'Calendar test 2' where id = current_setting('test.trip')::uuid;
+update public.trip_days set place_id = place_id where trip_id = current_setting('test.trip')::uuid;
+select public.save_entry(jsonb_build_object(
+  'trip_id', current_setting('test.trip'), 'title', 'Hotel', 'type', 'Stay', 'stage', 'planned', 'booking_status', 'booked',
+  'stay', jsonb_build_object('check_in_day', '2030-05-01', 'nights', 2, 'place_name', 'Lisbon'),
+  'payments', jsonb_build_array(jsonb_build_object('label', 'Deposit', 'amount', 10, 'currency', 'EUR', 'due_at', '2030-04-01T00:00:00Z', 'due_time_zone', 'Europe/Lisbon'))));
+update public.entry_stays set nights = 2 where entry_id in (select id from public.entries where title = 'Hotel' and trip_id = current_setting('test.trip')::uuid);
+update public.payments set label = 'Deposit paid' where entry_id in (select id from public.entries where title = 'Hotel' and trip_id = current_setting('test.trip')::uuid);
 
 -- ------------------------------------------------------------------ another user sees nothing
 reset role;
