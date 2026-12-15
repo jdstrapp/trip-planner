@@ -14,7 +14,7 @@ import type { Entry } from '@/data/models';
 import { minToHhmm } from '@/domain/alerts';
 import { parseTypedTime, type TimeFormat } from '@/domain/time';
 import { minutesText } from '@/features/calendar/parts';
-import { colors, font } from '@/theme/tokens';
+import { colors, dense, font, touchTarget } from '@/theme/tokens';
 import { dayLong } from './itineraryRules';
 import { canReorder, canUnschedule, lengthOf, suggestStart, type DropSpot } from './reorder';
 
@@ -182,9 +182,10 @@ export function DropTarget({
 export function Draggable({ drag, entry, children }: { drag: DragApi; entry: Entry; children: ReactNode }) {
   if (!drag.enabled || !canReorder(entry)) return <>{children}</>;
   return (
-    <View onPointerDown={(e) => dragAllowed(e) && drag.start(e, entry)} style={[styles.drag, drag.draggingId === entry.id && { opacity: 0.45 }]}>
-      <DragHandle label={`Drag ${entry.title} to another time`} style={styles.handle} />
-      {children}
+    <View onPointerDown={(e) => dragAllowed(e) && drag.start(e, entry)} style={[styles.drag, !dense && styles.dragTouch, drag.draggingId === entry.id && { opacity: 0.45 }]}>
+      {/* With a mouse a thin strip over the row's edge; for a finger its own 44 px column. */}
+      <DragHandle label={`Drag ${entry.title} to another time`} style={dense ? styles.handle : styles.handleTouch} />
+      {dense ? children : <View style={styles.rowTouch}>{children}</View>}
     </View>
   );
 }
@@ -278,6 +279,9 @@ const styles = StyleSheet.create({
   // @ts-expect-error web-only cursor and selection
   drag: { position: 'relative', cursor: 'grab', userSelect: 'none' },
   handle: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 11, zIndex: 1 },
+  dragTouch: { flexDirection: 'row', alignItems: 'stretch' },
+  handleTouch: { width: touchTarget, minHeight: touchTarget },
+  rowTouch: { flex: 1, minWidth: 0 },
   ghostTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
   ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
   body: { fontFamily: font.family, fontSize: 14, color: colors.ink },

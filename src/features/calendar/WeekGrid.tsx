@@ -11,7 +11,7 @@ import { DragHandle, dragAllowed } from '@/components/DragHandle';
 import { Floating } from '@/components/Floating';
 import { canDrag } from '@/features/calendar/moves';
 import { NS_DROP } from '@/features/plan/ItineraryDrag';
-import { calColors, colors, font } from '@/theme/tokens';
+import { calColors, colors, dense, font } from '@/theme/tokens';
 import { AllDayChip, EventChip, NightChip, type CalendarProps } from './parts';
 
 const MIN_WEEK = 840;
@@ -200,6 +200,7 @@ const styles = StyleSheet.create({
   // With a mouse the whole chip drags; a finger drags only the handle, so the week still scrolls.
   // @ts-expect-error web-only cursor and selection
   grab: { flexDirection: 'row', alignItems: 'stretch', cursor: 'grab', userSelect: 'none' },
-  handle: { width: 14 },
+  // A week day is narrow, so the finger-size handle is 30 px wide and at least 44 px tall.
+  handle: dense ? { width: 14 } : { width: 30, minHeight: 44 },
   chipBox: { flex: 1, minWidth: 0 },
 });
