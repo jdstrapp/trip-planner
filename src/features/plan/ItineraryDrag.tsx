@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import { Floating } from '@/components/Floating';
-import { Icon } from '@/components/Icon';
+import { DragHandle, dragAllowed } from '@/components/DragHandle';
 import { TimeField } from '@/components/TimeField';
 import { useMealPicks } from '@/data/hooks';
 import { Button, Dialog } from '@/components/ui';
@@ -182,10 +182,8 @@ export function DropTarget({
 export function Draggable({ drag, entry, children }: { drag: DragApi; entry: Entry; children: ReactNode }) {
   if (!drag.enabled || !canReorder(entry)) return <>{children}</>;
   return (
-    <View onPointerDown={(e) => drag.start(e, entry)} style={[styles.drag, drag.draggingId === entry.id && { opacity: 0.45 }]}>
-      <View style={styles.handle} accessibilityLabel={`Drag ${entry.title} to another time`}>
-        <Icon name="grip" size={12} color={colors.faint} strokeWidth={3.2} />
-      </View>
+    <View onPointerDown={(e) => dragAllowed(e) && drag.start(e, entry)} style={[styles.drag, drag.draggingId === entry.id && { opacity: 0.45 }]}>
+      <DragHandle label={`Drag ${entry.title} to another time`} style={styles.handle} />
       {children}
     </View>
   );
@@ -279,8 +277,7 @@ const styles = StyleSheet.create({
   line: { position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2, backgroundColor: colors.accent, zIndex: 2 },
   // @ts-expect-error web-only cursor and selection
   drag: { position: 'relative', cursor: 'grab', userSelect: 'none' },
-  // @ts-expect-error web-only touch handling: the handle drags, the rest of the row scrolls
-  handle: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 11, alignItems: 'center', justifyContent: 'center', touchAction: 'none', zIndex: 1 },
+  handle: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 11, zIndex: 1 },
   ghostTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
   ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
   body: { fontFamily: font.family, fontSize: 14, color: colors.ink },

@@ -1,12 +1,13 @@
 // Week view: seven days in All day, Daytime and Night rows (05-feature-specification §8).
 // Drag a timed entry to another day, onto All day (its times go) or onto Not scheduled (V1.2);
-// stays and multi-day entries do not drag.
+// stays and multi-day entries do not drag. On a touch screen only the ⠿ handle picks a chip up.
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { allDayItems, calEvents, mondayOf, nightOf } from '@/domain/calendar';
 import { addDays, formatDate } from '@/domain/dates';
+import { DragHandle, dragAllowed } from '@/components/DragHandle';
 import { Floating } from '@/components/Floating';
 import { canDrag } from '@/features/calendar/moves';
 import { NS_DROP } from '@/features/plan/ItineraryDrag';
@@ -135,10 +136,13 @@ export function WeekGrid(p: CalendarProps) {
                   return (
                     <View
                       key={`${ev.entry.id}-${ev.label}`}
-                      onPointerDown={movable ? (e) => startDrag(e, ev.entry, d) : undefined}
+                      onPointerDown={movable ? (e) => dragAllowed(e) && startDrag(e, ev.entry, d) : undefined}
                       style={[movable ? styles.grab : null, dragging?.id === ev.entry.id && { opacity: 0.5 }]}
                     >
-                      <EventChip ev={ev} format={p.format} selectedId={p.selectedId} onSelect={p.onSelect} dense />
+                      {movable ? <DragHandle label={`Drag ${ev.entry.title} to another day`} style={styles.handle} /> : null}
+                      <View style={movable ? styles.chipBox : null}>
+                        <EventChip ev={ev} format={p.format} selectedId={p.selectedId} onSelect={p.onSelect} dense />
+                      </View>
                     </View>
                   );
                 })}
@@ -193,6 +197,9 @@ const styles = StyleSheet.create({
   free: { fontFamily: font.family, fontSize: 11, color: colors.mute, padding: 2 },
   ghostTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
   ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
-  // @ts-expect-error web-only cursor and touch handling
-  grab: { cursor: 'grab', touchAction: 'none', userSelect: 'none' },
+  // With a mouse the whole chip drags; a finger drags only the handle, so the week still scrolls.
+  // @ts-expect-error web-only cursor and selection
+  grab: { flexDirection: 'row', alignItems: 'stretch', cursor: 'grab', userSelect: 'none' },
+  handle: { width: 14 },
+  chipBox: { flex: 1, minWidth: 0 },
 });
