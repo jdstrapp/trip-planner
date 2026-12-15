@@ -27,6 +27,19 @@ export const ARCHIVED_NOTE = 'Archived because its Google Calendar event was del
 /** custom_metadata key for the latest To check note from Google Calendar. */
 export const GCAL_NOTE_KEY = 'gcal_change';
 
+/**
+ * Event colours by type (owner, Dec 14, 2026), from Google's fixed event palette:
+ * 3 Grape, 6 Tangerine, 7 Peacock, 10 Basil, 11 Tomato. Other types use the calendar's colour.
+ */
+export const TYPE_COLORS: Record<string, string> = {
+  Stay: '3',
+  'Getting around': '7',
+  'Tours and tickets': '10',
+  Restaurants: '6',
+  'Cafés and treats': '6',
+};
+export const MONEY_COLOR = '11';
+
 const DEFAULT_CHECK_IN = '15:00';
 const DEFAULT_CHECK_OUT = '11:00';
 
@@ -40,7 +53,7 @@ export type Kind = 'entry' | 'payment' | 'deadline';
 export type When = { at: string; tz: string } | { date: string };
 
 /** What an event says. `pushed` in calendar_events holds this as last written. */
-export type Snapshot = { title: string; start: When; end: When; location: string; description: string };
+export type Snapshot = { title: string; start: When; end: When; location: string; description: string; color?: string | null };
 
 export type Desired = Snapshot & {
   kind: Kind;
@@ -154,6 +167,7 @@ export function desiredEvents(ctx: TripContext, entries: SyncEntry[], appUrl = A
           ...when,
           location: e.transport ? '' : locationFor(e),
           description: descriptionFor(e, ctx.trip.id, appUrl),
+          color: TYPE_COLORS[e.type] ?? null,
         });
       }
     }
@@ -168,6 +182,7 @@ export function desiredEvents(ctx: TripContext, entries: SyncEntry[], appUrl = A
         eventId: eventIdFor('payment', p.id),
         twoWay: false,
         title: `${p.paid_at ? '✓ Paid' : 'Payment due'}: ${e.title}${label ? ` (${label})` : ''}`,
+        color: MONEY_COLOR,
         start: { date },
         end: { date: addDays(date, 1) },
         location: '',
@@ -185,6 +200,7 @@ export function desiredEvents(ctx: TripContext, entries: SyncEntry[], appUrl = A
         eventId: eventIdFor('deadline', d.id),
         twoWay: false,
         title: `Free cancellation ends: ${e.title}`,
+        color: MONEY_COLOR,
         start: allDay ? { date: local.date } : when,
         end: allDay ? { date: addDays(local.date, 1) } : when,
         location: '',
@@ -218,6 +234,8 @@ export function toGoogle(d: Desired): Record<string, unknown> {
     description: d.description,
     start: googleTime(d.start),
     end: googleTime(d.end),
+    // Left out, a full update puts the calendar's own colour back.
+    ...(d.color ? { colorId: d.color } : {}),
     // Money dates do not block time; entries keep Google's default.
     ...(d.twoWay ? {} : { transparency: 'transparent' }),
     reminders: { useDefault: true },
@@ -226,7 +244,7 @@ export function toGoogle(d: Desired): Record<string, unknown> {
 }
 
 export function snapshotOf(d: Desired): Snapshot {
-  return { title: d.title, start: d.start, end: d.end, location: d.location, description: d.description };
+  return { title: d.title, start: d.start, end: d.end, location: d.location, description: d.description, color: d.color ?? null };
 }
 
 /** Google edits descriptions as HTML in its web page: back to plain text. */
@@ -276,6 +294,11 @@ export function changedFields(a: Snapshot, b: Snapshot): Field[] {
   if (norm(a.location) !== norm(b.location)) out.push('location');
   if (norm(a.description) !== norm(b.description)) out.push('description');
   return out;
+}
+
+/** Whether the app needs to write the event again: a change it shows, or a new colour (colours are never read back). */
+export function needsWrite(pushed: Snapshot, want: Snapshot): boolean {
+  return changedFields(pushed, want).length > 0 || (pushed.color ?? null) !== (want.color ?? null);
 }
 
 /** The owner's notes from an event description: the text above the separator. */

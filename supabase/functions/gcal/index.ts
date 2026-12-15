@@ -36,6 +36,7 @@ import {
   GOOGLE_REVOKE,
   GOOGLE_TOKEN,
   inputFromGoogle,
+  needsWrite,
   plainGoogleError,
   REDIRECT_URI,
   sameSecret,
@@ -225,7 +226,7 @@ async function pushTrip(tripId: string): Promise<void> {
   await each(desired, 4, async (d) => {
     const row = byKey.get(`${d.kind}:${d.sourceId}`);
     const snap = snapshotOf(d);
-    if (row && isSnap(row.pushed) && !changedFields(row.pushed, snap).length) return;
+    if (row && isSnap(row.pushed) && !needsWrite(row.pushed, snap)) return;
     const saved = await writeEvent(owner, calendarId, d, row?.google_event_id ?? null);
     const rec = { trip_id: tripId, owner_id: owner, kind: d.kind, source_id: d.sourceId, google_event_id: saved.id, etag: saved.etag, pushed: snap, last_synced_at: new Date().toISOString() };
     const { error } = await admin.from('calendar_events').upsert(rec, { onConflict: 'trip_id,kind,source_id' });

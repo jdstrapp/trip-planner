@@ -9,6 +9,7 @@ import {
   googleTime,
   htmlToText,
   inputFromGoogle,
+  needsWrite,
   notesFrom,
   sameSecret,
   SEPARATOR,
@@ -114,6 +115,23 @@ describe('which entries are in the calendar (docs 15 §4, change K)', () => {
     expect(out.slice(1).every((d) => !d.twoWay)).toBe(true);
     // Not booked: no money dates.
     expect(desiredEvents(ctx, [{ ...hotel, booking_status: 'to_book' }]).length).toBe(1);
+  });
+});
+
+describe('colours by type (owner, Dec 14, 2026)', () => {
+  it('stays, journeys, tours, restaurants and money dates get their colour; other types the calendar colour', () => {
+    const types = ['Stay', 'Getting around', 'Tours and tickets', 'Restaurants', 'Cafés and treats', 'Sites'];
+    const out = desiredEvents(ctx, types.map((type) => entry({ type, day_id: 'd1', stay: type === 'Stay' ? ({ check_in_day: '2030-05-01', nights: 1 } as never) : null })));
+    expect(out.map((d) => toGoogle(d).colorId ?? null)).toEqual(['3', '7', '10', '6', '6', null]);
+    const hotel = entry({ booking_status: 'booked', day_id: 'd1', payments: [{ id: 'aaaaaaaa-0000-4000-8000-000000000009', label: null, amount: 1, currency: 'EUR', due_at: '2030-04-10T00:00:00.000Z', due_time_zone: 'UTC', paid_at: null }] });
+    expect(desiredEvents(ctx, [hotel])[1].color).toBe('11');
+  });
+
+  it('a new colour alone makes the app write the event again', () => {
+    const [d] = desiredEvents(ctx, [entry({ type: 'Stay', day_id: 'd1', stay: { check_in_day: '2030-05-01', nights: 1 } as never })]);
+    const snap = snapshotOf(d);
+    expect(needsWrite(snap, snap)).toBe(false);
+    expect(needsWrite({ ...snap, color: undefined }, snap)).toBe(true);
   });
 });
 
