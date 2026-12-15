@@ -6,6 +6,7 @@ import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
 import { Button, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
 import { MoneyProvider, useTripMoney } from '@/features/money/money';
+import { BudgetView } from '@/features/budget/BudgetView';
 import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, placeAt, type ZoneContext } from '@/domain/zones';
@@ -94,6 +95,7 @@ export default function TripScreen() {
   const [filters, setFilters] = useState<Filters>(() => defaultFilters('shared'));
   const [calDate, setCalDate] = useState<string | null>(null);
   const [guideOf, setGuideOf] = useState<string | null>(null);
+  const [budgetOpen, setBudgetOpen] = useState(false);
   const [mapHidden, setMapHidden] = useState(() => readMapHidden());
   const [addAt, setAddAt] = useState<{ date: string; time: string } | null>(null);
   /** Where a new entry goes when added from a place's list or a missing night (else the scope). */
@@ -601,6 +603,36 @@ export default function TripScreen() {
     : Math.min(panes.details, room);
 
   const guidePlace = guideOf ? places.find((x) => x.id === guideOf) : undefined;
+  // The Budget opens in its own window on a computer; elsewhere full-screen over the app (I, H).
+  const openBudget = () => {
+    if (popOut && openWindow(t.id, { kind: 'budget' })) return;
+    if (popOut) setToast({ message: 'The browser blocked the Budget window, so it opens here. Allow pop-ups for this site to open it in its own window.' });
+    setBudgetOpen(true);
+  };
+  const budgetOverlay = budgetOpen ? (
+    <View style={styles.guideOverlay} accessibilityViewIsModal>
+      <View style={styles.guideHead}>
+        <Text accessibilityRole="header" style={styles.title} numberOfLines={1}>
+          Budget
+        </Text>
+        <Button label="Close" variant="secondary" compact onPress={() => setBudgetOpen(false)} />
+      </View>
+      <ScrollView contentContainerStyle={styles.content}>
+        <BudgetView
+          tripId={t.id}
+          places={places}
+          days={days}
+          entries={all}
+          guides={guides.data ?? []}
+          ctx={ctx}
+          onOpenEntry={(id) => {
+            setBudgetOpen(false);
+            select(id);
+          }}
+        />
+      </ScrollView>
+    </View>
+  ) : null;
   // The Guide opens in its own window on a computer; on an iPad or a phone (or when the
   // browser blocks the window) it opens full-screen over the app with a Close button (H, L).
   const openGuide = (placeId: string) => {
@@ -858,6 +890,7 @@ export default function TripScreen() {
           onSearch={() => setSearching(true)}
           onAdd={() => setAdding({})}
           onShare={() => setSharing(true)}
+          onBudget={openBudget}
           published={!!t.published_at}
           compact={!wide}
         />
@@ -898,6 +931,7 @@ export default function TripScreen() {
         <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
         <ShareDialog visible={sharing} trip={t} onClose={() => setSharing(false)} />
         {guideOverlay}
+        {budgetOverlay}
         <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
       </View>
     </MoneyProvider>

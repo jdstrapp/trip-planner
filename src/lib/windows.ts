@@ -30,7 +30,7 @@ export type WindowMsg =
 
 const CHANNEL = 'tp.windows';
 const LAST = 'tp.lastWindows';
-const SIZES: Record<WindowKind, string> = { map: 'width=900,height=700', details: 'width=520,height=860', guide: 'width=640,height=860' };
+const SIZES: Record<WindowKind, string> = { map: 'width=900,height=700', details: 'width=520,height=860', guide: 'width=640,height=860', budget: 'width=820,height=860' };
 
 let shared: BroadcastChannel | null = null;
 function channel(): BroadcastChannel | null {
@@ -104,7 +104,7 @@ export function openWindow(tripId: string, w: OpenWindow): Window | null {
 export function readLastWindows(): OpenWindow[] {
   try {
     const v = JSON.parse(window.localStorage.getItem(LAST) ?? '[]') as OpenWindow[];
-    return Array.isArray(v) ? v.filter((x) => x && (x.kind === 'map' || x.kind === 'details' || x.kind === 'guide')) : [];
+    return Array.isArray(v) ? v.filter((x) => x && (x.kind === 'map' || x.kind === 'details' || x.kind === 'guide' || x.kind === 'budget')) : [];
   } catch {
     return [];
   }

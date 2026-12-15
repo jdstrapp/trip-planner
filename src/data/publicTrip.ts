@@ -142,6 +142,11 @@ export function fromPublicJson(raw: unknown, slug: string): PublicTrip | null {
     ai_fields: {},
     sources: {},
     travel_mode: g.travel_mode === 'transit' || g.travel_mode === 'ride' || g.travel_mode === 'drive' ? g.travel_mode : null,
+    // Budget estimates are private: never on the public page.
+    room_rate: null,
+    meal_rate: null,
+    rooms: 1,
+    tables: 1,
   }));
   return { trip, places, days, entries, guides };
 }

@@ -57,6 +57,12 @@ export type PlaceGuide = {
   sources: Record<string, string>;
   /** Way of getting around when a walk takes over an hour; null = Transit. */
   travel_mode: 'transit' | 'ride' | 'drive' | null;
+  /** Budget estimates (V1.3), in the local currency: nightly room rate and one meal for one table. */
+  room_rate: number | null;
+  meal_rate: number | null;
+  /** Rooms per night and tables per meal; default 1. */
+  rooms: number;
+  tables: number;
 };
 
 export type PlaceGuidePatch = Partial<Omit<PlaceGuide, 'trip_id' | 'place_key'>>;

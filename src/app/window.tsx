@@ -7,6 +7,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDim
 
 import { Notice } from '@/components/ui';
 import { MoneyProvider, useTripMoney } from '@/features/money/money';
+import { BudgetView } from '@/features/budget/BudgetView';
 import { useEntries, usePlaceGuides, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
 import { defaultFilters } from '@/domain/filters';
 import { EntryDetails } from '@/features/entries/EntryDetails';
@@ -21,7 +22,7 @@ const KEY_ROW = 34;
 
 export default function WindowScreen() {
   const params = useLocalSearchParams<{ kind: string; trip: string; place?: string }>();
-  const kind = (['map', 'details', 'guide'].includes(params.kind) ? params.kind : 'details') as WindowKind;
+  const kind = (['map', 'details', 'guide', 'budget'].includes(params.kind) ? params.kind : 'details') as WindowKind;
   const tripId = params.trip;
   const me: OpenWindow = useMemo(() => ({ kind, ...(params.place ? { place: params.place } : {}) }), [kind, params.place]);
   const { height } = useWindowDimensions();
@@ -53,7 +54,7 @@ export default function WindowScreen() {
   const all = useMemo(() => entries.data ?? [], [entries.data]);
   const money = useTripMoney(tripId, entries.data, trip.data?.places, guides.data);
   const place = params.place ? places.find((p) => p.id === params.place) : undefined;
-  const what = kind === 'map' ? 'Map' : kind === 'guide' ? `Guide to ${place?.name ?? 'a place'}` : 'Details';
+  const what = kind === 'map' ? 'Map' : kind === 'budget' ? 'Budget' : kind === 'guide' ? `Guide to ${place?.name ?? 'a place'}` : 'Details';
 
   useEffect(() => {
     if (Platform.OS === 'web' && t) document.title = `${what} · ${t.name}`;
@@ -97,6 +98,16 @@ export default function WindowScreen() {
         />
         {main ? null : <Text style={styles.wait}>Showing the whole trip. Choose a place or a day in the main window and the map follows.</Text>}
       </View>
+    );
+  } else if (kind === 'budget') {
+    const { ctx } = tripContexts(t, days, places, guides.data ?? []);
+    body = (
+      <ScrollView contentContainerStyle={styles.pad}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Budget
+        </Text>
+        <BudgetView tripId={tripId} places={places} days={days} entries={all} guides={guides.data ?? []} ctx={ctx} onOpenEntry={(id) => select(id)} />
+      </ScrollView>
     );
   } else if (kind === 'details') {
     const entry = main?.selectedId ? all.find((e) => e.id === main.selectedId) ?? null : null;
