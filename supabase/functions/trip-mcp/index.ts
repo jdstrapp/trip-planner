@@ -103,7 +103,7 @@ const stayShape = z
 
 const transportShape = z
   .object({
-    mode: z.enum(['flight', 'train', 'ride', 'rental_car']).optional(),
+    mode: z.enum(['flight', 'train', 'bus', 'ferry', 'ride', 'rental_car']).optional(),
     origin: optText('From'),
     destination: optText('To'),
     departure_date: isoDate('Local departure date'),

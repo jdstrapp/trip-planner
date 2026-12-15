@@ -39,6 +39,8 @@ const PATHS = {
   plane: 'M2 13l20-7-5 14-4-6zM13 14l-3 5',
   train: 'M6 4h12v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2zM6 10h12M9 20l-2 2M15 20l2 2M9 14h.01M15 14h.01',
   car: 'M4 16v-4l2-5h12l2 5v4zM4 16v2M20 16v2M7 13h.01M17 13h.01',
+  bus: 'M6 3h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM5 11h14M5 7h14M8 17v3M16 17v3M8 14h.01M16 14h.01',
+  ferry: 'M3 15l2 4h14l2-4zM6 15v-4h12v4M9 11V7h6v4M12 4v3M2 21c2 0 2-1 4-1s2 1 4 1 2-1 4-1 2 1 4 1 2-1 4-1',
   food: 'M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 3c-2 0-3 3-3 6s1 4 3 4v8',
   ticket: 'M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4zM14 7v10',
   museum: 'M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18',
@@ -83,7 +85,15 @@ export function typeIcon(type: string, transportMode?: string | null): IconName 
     case 'Stay':
       return 'stay';
     case 'Getting around':
-      return transportMode === 'train' ? 'train' : transportMode === 'ride' || transportMode === 'rental_car' ? 'car' : 'plane';
+      return transportMode === 'train'
+        ? 'train'
+        : transportMode === 'bus'
+          ? 'bus'
+          : transportMode === 'ferry'
+            ? 'ferry'
+            : transportMode === 'ride' || transportMode === 'rental_car'
+              ? 'car'
+              : 'plane';
     case 'Restaurants':
       return 'food';
     case 'Cafés and treats':

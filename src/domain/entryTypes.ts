@@ -162,13 +162,16 @@ export function shortName(title: string, max = 22): string {
 
 /**
  * A new journey's mode from its name: "Private transfer" is a ride, "Train to Hue" a train,
- * "Car rental" a rental car; anything else starts as a flight. The owner can change it.
+ * "Bus to Sapa" a bus, "Ferry to Cat Ba" a ferry, "Car rental" a rental car; anything else
+ * starts as a flight. The owner can change it.
  */
-export function guessMode(title: string): 'flight' | 'train' | 'ride' | 'rental_car' {
+export function guessMode(title: string): 'flight' | 'train' | 'bus' | 'ferry' | 'ride' | 'rental_car' {
   const t = title.toLowerCase();
   if (/rental car|car rental|car hire|hire car|rent a car/.test(t)) return 'rental_car';
   if (/\btrain\b|\brail\b|railway|shinkansen/.test(t)) return 'train';
   if (/\bflight\b|\bfly\b|airline/.test(t)) return 'flight';
-  if (/transfer|taxi|\bride\b|grab|uber|driver|\bcar\b|\bbus\b|shuttle|\bvan\b|limousine|pick-?up/.test(t)) return 'ride';
+  if (/\bferry\b|\bboat\b|speedboat|hydrofoil|catamaran/.test(t)) return 'ferry';
+  if (/\bbus\b|\bcoach\b|sleeper bus/.test(t)) return 'bus';
+  if (/transfer|taxi|\bride\b|grab|uber|driver|\bcar\b|shuttle|\bvan\b|limousine|pick-?up/.test(t)) return 'ride';
   return 'flight';
 }

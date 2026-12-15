@@ -95,6 +95,12 @@ describe('day route', () => {
 
   it('looks up airports and stations by their names', () => {
     expect(transportQuery('TPE', 'flight')).toBe('TPE airport');
+    expect(transportQuery('Ga Hà Nội', 'train')).toBe('Ga Hà Nội');
+    expect(transportQuery('Hue', 'train')).toBe('Hue station');
+    expect(transportQuery('Sapa', 'bus')).toBe('Sapa bus station');
+    expect(transportQuery('Bến xe Mỹ Đình', 'bus')).toBe('Bến xe Mỹ Đình');
+    expect(transportQuery('Cat Ba', 'ferry')).toBe('Cat Ba ferry terminal');
+    expect(transportQuery('Tuan Chau Pier', 'ferry')).toBe('Tuan Chau Pier');
     expect(transportQuery('Taipei (TPE)', 'flight')).toBe('TPE Taipei airport');
     expect(transportQuery('Ho Chi Minh City (SGN)', 'flight')).toBe('SGN Ho Chi Minh City airport');
     expect(transportQuery('Tan Son Nhat Airport', 'flight')).toBe('Tan Son Nhat Airport');

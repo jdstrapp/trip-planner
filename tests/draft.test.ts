@@ -158,6 +158,11 @@ describe('a new journey guesses its mode from its name', () => {
     expect(guessMode('Train to Hue')).toBe('train');
     expect(guessMode('Car rental in Da Lat')).toBe('rental_car');
     expect(guessMode('Flight VN 571')).toBe('flight');
+    expect(guessMode('Sleeper bus to Sapa')).toBe('bus');
+    expect(guessMode('Coach Hanoi to Ninh Binh')).toBe('bus');
+    expect(guessMode('Ferry to Cat Ba')).toBe('ferry');
+    expect(guessMode('Speedboat to Phu Quoc')).toBe('ferry');
+    expect(guessMode('Airport shuttle')).toBe('ride');
     expect(guessMode('Hanoi to Singapore')).toBe('flight');
   });
 });

@@ -119,8 +119,8 @@ export type PaymentRow = {
 /** A cancellation deadline as stored: a moment with the provider's time zone. */
 export type DeadlineRow = { deadline_at: string; deadline_time_zone: string; description: string | null; penalty_text: string | null };
 
-export type TransportMode = 'flight' | 'train' | 'ride' | 'rental_car';
-export const TRANSPORT_MODES: readonly TransportMode[] = ['flight', 'train', 'ride', 'rental_car'];
+export type TransportMode = 'flight' | 'train' | 'bus' | 'ferry' | 'ride' | 'rental_car';
+export const TRANSPORT_MODES: readonly TransportMode[] = ['flight', 'train', 'bus', 'ferry', 'ride', 'rental_car'];
 export const STAGES: readonly Stage[] = ['idea', 'shortlisted', 'planned', 'done'];
 export const BOOKING_STATUSES: readonly BookingStatus[] = ['not_needed', 'to_book', 'booked'];
 

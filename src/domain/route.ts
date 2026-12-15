@@ -55,7 +55,9 @@ export function transportQuery(text: string | null | undefined, mode: string): s
     const text = code ? `${code} ${rest}`.trim() : q;
     return /airport/i.test(text) ? text : `${text} airport`;
   }
-  if (mode === 'train') return /station|ga/i.test(q) ? q : `${q} station`;
+  if (mode === 'train') return /station|\bga\b/i.test(q) ? q : `${q} station`;
+  if (mode === 'bus') return /station|terminal|stop|bến xe/i.test(q) ? q : `${q} bus station`;
+  if (mode === 'ferry') return /terminal|pier|port|harbou?r|jetty|wharf|bến/i.test(q) ? q : `${q} ferry terminal`;
   return q;
 }
 

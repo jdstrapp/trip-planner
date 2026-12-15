@@ -33,7 +33,7 @@ export type LocationRow = {
   ideas: number;
 };
 
-const MODE_PRIORITY: Record<string, number> = { flight: 0, train: 1, rental_car: 2, ride: 3 };
+const MODE_PRIORITY: Record<string, number> = { flight: 0, train: 1, ferry: 2, bus: 3, rental_car: 4, ride: 5 };
 
 function arrivalDate(e: Entry): string | null {
   const t = e.transport;

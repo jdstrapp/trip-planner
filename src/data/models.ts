@@ -110,10 +110,12 @@ export type Stay = {
   breakfast_included: boolean;
 };
 
-export type TransportMode = 'flight' | 'train' | 'ride' | 'rental_car';
+export type TransportMode = 'flight' | 'train' | 'bus' | 'ferry' | 'ride' | 'rental_car';
 export const TRANSPORT_MODES: { value: TransportMode; label: string }[] = [
   { value: 'flight', label: 'Flight' },
   { value: 'train', label: 'Train' },
+  { value: 'bus', label: 'Bus' },
+  { value: 'ferry', label: 'Ferry' },
   { value: 'ride', label: 'Ride' },
   { value: 'rental_car', label: 'Rental car' },
 ];
