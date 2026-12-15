@@ -1089,21 +1089,18 @@ export function buildGuidePatch(current: GuideRow | null, input: GuideInput, now
     if (c) ai.currency_code = now;
     else delete ai.currency_code;
   }
-  // Budget estimates (V1.3): Claude's rates are suggestions, amber in the app until checked.
+  // Budget estimates (V1.3): Claude's rates need no checking (owner, Dec 14, 2026); the source is kept.
   for (const [key, title] of [['room_rate', 'Room rate'], ['meal_rate', 'Meal rate']] as const) {
     if (!has(input, key)) continue;
     const v = input[key];
     if (v != null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)) errors.push(`${key}: a non-negative amount in the local currency, e.g. 1200000.`);
     patch[key] = v ?? null;
     changed.push(title);
+    delete ai[key];
     if (v != null) {
       if (!source) errors.push(`Give source: where the ${title.toLowerCase()} came from (for example booking.com prices or a travel guide).`);
-      ai[key] = now;
       sources[key] = source;
-    } else {
-      delete ai[key];
-      delete sources[key];
-    }
+    } else delete sources[key];
   }
   for (const [key, title] of [['rooms', 'Rooms'], ['tables', 'Tables']] as const) {
     if (!has(input, key)) continue;
@@ -1132,7 +1129,7 @@ export function summarizeGuide(place: GuidePlace, row: GuideRow | null) {
     meal_rate: row?.meal_rate ?? null,
     rooms: row?.rooms ?? 1,
     tables: row?.tables ?? 1,
-    to_check: (['room_rate', 'meal_rate'] as const).filter((k) => ai[k]).map((k) => `${k} (source: ${row?.sources?.[k] || 'not given'})`),
+    sources: Object.fromEntries((['room_rate', 'meal_rate'] as const).filter((k) => row?.sources?.[k]).map((k) => [k, row!.sources![k]])),
   };
   const toCheck = (Object.entries(GUIDE_SECTIONS) as [GuideSectionName, (typeof GUIDE_SECTIONS)[GuideSectionName]][])
     .filter(([, d]) => ai[d.column])

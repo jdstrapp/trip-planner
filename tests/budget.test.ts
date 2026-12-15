@@ -128,8 +128,6 @@ describe('the whole Budget', () => {
     // Hotel: spent 200 × 1.50 = 300, planned 400 × 1.60 = 640; dinner planned 80.
     expect(r.estimate?.covered).toBe(1020);
     expect(placeEstimated(r)).toBe(84);
-    expect(r.estimate?.ai).toEqual({ room_rate: false, meal_rate: false });
-    expect(b.places[1].estimate?.ai.room_rate).toBe(true);
   });
   it('gives a tour\'s nights no room cost (meals still count)', () => {
     const tourEntry = entry({ type: 'Tours and tickets', place_id: 'p1', booking: booking(0, 'CAD') });

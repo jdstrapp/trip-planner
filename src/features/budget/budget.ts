@@ -52,8 +52,6 @@ export type PlaceEstimate = {
   gross: number;
   /** What is spent and planned on stays and meals at the place. */
   covered: number;
-  /** Claude's suggestions not yet checked (amber). */
-  ai: { room_rate: boolean; meal_rate: boolean };
   missingRate: boolean;
 };
 
@@ -154,7 +152,6 @@ function estimateFor(place: Place, guide: PlaceGuide | undefined, groups: Budget
   const local = (room_rate ?? 0) * rooms * (nights - tourNights) + (meal_rate ?? 0) * tables * 2 * nights;
   const c = local ? convert(book, local, currency ?? home, home) : { value: 0 };
   const covered = groups.filter((g) => g.key === 'stay' || g.key === 'meals').reduce((s, g) => s + g.spent + g.planned, 0);
-  const ai = guide?.ai_fields ?? {};
   return {
     currency,
     room_rate,
@@ -165,7 +162,6 @@ function estimateFor(place: Place, guide: PlaceGuide | undefined, groups: Budget
     tourNights,
     gross: round2(c?.value ?? 0),
     covered: round2(covered),
-    ai: { room_rate: !!ai.room_rate, meal_rate: !!ai.meal_rate },
     missingRate: !c,
   };
 }

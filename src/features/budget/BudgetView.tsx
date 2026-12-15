@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
-import { AiDot, Button, Checkbox, Dialog, Field, Notice } from '@/components/ui';
+import { Button, Checkbox, Dialog, Field, Notice } from '@/components/ui';
 import { useProfile, useSavePlaceGuide, useSaveEntry, useUpdateProfile } from '@/data/hooks';
 import type { Entry, Place, PlaceGuide, TripDay } from '@/data/models';
 import { draftToPayload, entryToDraft, type DraftContext } from '@/features/entries/draft';
@@ -153,20 +153,19 @@ export function BudgetView({
                     {p.estimate ? (
                       <Pressable
                         accessibilityRole="button"
-                        accessibilityLabel={`Rooms and meals estimate for ${p.place?.name}. Click to set the estimates`}
+                        accessibilityLabel={`Estimated other rooms and meals at ${p.place?.name}. Click to change the estimates`}
                         onPress={() => setEstimatesOf(p)}
                         style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.row, styles.entryRow, hovered && { backgroundColor: colors.hover }]}
                       >
                         <View style={[styles.name, styles.nameCell, { paddingLeft: 36 }]}>
-                          {p.estimate.ai.room_rate || p.estimate.ai.meal_rate ? <AiDot /> : null}
-                          <Text style={[styles.text, styles.link]} numberOfLines={1}>
-                            {p.estimate.room_rate == null && p.estimate.meal_rate == null ? 'Rooms and meals: set estimates' : 'Rooms and meals still to come (estimate)'}
+                          <Text style={[styles.text, styles.estimate]} numberOfLines={1}>
+                            {p.estimate.room_rate == null && p.estimate.meal_rate == null ? 'Estimated other rooms and meals: not set yet' : 'Estimated other rooms and meals'}
                           </Text>
                         </View>
                         <Text style={styles.num} />
                         <Text style={styles.num} />
-                        <Text style={[styles.num, styles.text]}>{cell(placeEstimated(p), true)}</Text>
-                        <Text style={[styles.num, styles.text]}>{cell(placeEstimated(p), true)}</Text>
+                        <Text style={[styles.num, styles.text, styles.estimate]}>{cell(placeEstimated(p), true)}</Text>
+                        <Text style={[styles.num, styles.text, styles.estimate]}>{cell(placeEstimated(p), true)}</Text>
                       </Pressable>
                     ) : null}
                   </>
@@ -288,7 +287,7 @@ function EstimatesDialog({ tripId, place, guide, currency, tourNights, onClose }
     tables: String(guide?.tables ?? 1),
   });
   const [err, setErr] = useState<string | null>(null);
-  const ai = guide?.ai_fields ?? {};
+  const claudeSources = [...new Set([guide?.sources?.room_rate, guide?.sources?.meal_rate].filter((x): x is string => !!x))];
   const home = (v: string) => (v.trim() && Number.isFinite(Number(v)) ? money.bracket(Number(v), currency) : '');
 
   async function submit() {
@@ -298,12 +297,16 @@ function EstimatesDialog({ tripId, place, guide, currency, tourNights, onClose }
     const m = rate(f.meal_rate);
     if ((r != null && !(r >= 0)) || (m != null && !(m >= 0))) return setErr('Enter rates such as 120 or 120.50.');
     if (![f.rooms, f.tables].every((v) => Number.isInteger(count(v)) && count(v) >= 0 && count(v) <= 20)) return setErr('Rooms and tables: a whole number from 0 to 20.');
+    // Claude's estimates need no checking (owner, Dec 14, 2026); a rate the owner changes is
+    // theirs, so its source goes.
     const ai_fields = { ...(guide?.ai_fields ?? {}) };
-    // A rate the owner sets or keeps on Save counts as checked.
+    const sources = { ...(guide?.sources ?? {}) };
     delete ai_fields.room_rate;
     delete ai_fields.meal_rate;
+    if (r !== (guide?.room_rate ?? null)) delete sources.room_rate;
+    if (m !== (guide?.meal_rate ?? null)) delete sources.meal_rate;
     try {
-      await save.mutateAsync({ placeKey: place.place_key, patch: { room_rate: r, meal_rate: m, rooms: count(f.rooms), tables: count(f.tables), ai_fields } });
+      await save.mutateAsync({ placeKey: place.place_key, patch: { room_rate: r, meal_rate: m, rooms: count(f.rooms), tables: count(f.tables), ai_fields, sources } });
       onClose();
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Not saved. Try again.');
@@ -326,21 +329,13 @@ function EstimatesDialog({ tripId, place, guide, currency, tourNights, onClose }
       <Text style={styles.text}>
         In {currency}, the local currency. Used for the nights not yet covered by bookings: rooms × nights (not those a tour covers) × room rate, plus tables × lunch and dinner × nights × meal rate.
       </Text>
-      <Field label={`Room per night (${currency})${home(f.room_rate)}`} value={f.room_rate} onChangeText={(v) => setF({ ...f, room_rate: v })} inputMode="decimal" aiFilled={!!ai.room_rate} />
-      <Field label={`One meal for one table (${currency})${home(f.meal_rate)}`} value={f.meal_rate} onChangeText={(v) => setF({ ...f, meal_rate: v })} inputMode="decimal" aiFilled={!!ai.meal_rate} />
+      <Field label={`Room per night (${currency})${home(f.room_rate)}`} value={f.room_rate} onChangeText={(v) => setF({ ...f, room_rate: v })} inputMode="decimal" />
+      <Field label={`One meal for one table (${currency})${home(f.meal_rate)}`} value={f.meal_rate} onChangeText={(v) => setF({ ...f, meal_rate: v })} inputMode="decimal" />
       <View style={{ flexDirection: 'row', gap: space.md }}>
         <Field label="Rooms" value={f.rooms} onChangeText={(v) => setF({ ...f, rooms: v })} inputMode="numeric" style={{ flex: 1 }} />
         <Field label="Tables" value={f.tables} onChangeText={(v) => setF({ ...f, tables: v })} inputMode="numeric" style={{ flex: 1 }} />
       </View>
-      {ai.room_rate || ai.meal_rate ? (
-        <Text style={[styles.text, { color: colors.amber }]}>
-          Amber values were suggested by Claude
-          {[...new Set([guide?.sources?.room_rate, guide?.sources?.meal_rate].filter(Boolean))].length
-            ? ` (source: ${[...new Set([guide?.sources?.room_rate, guide?.sources?.meal_rate].filter(Boolean))].join(', ')})`
-            : ''}
-          . Saving marks them checked.
-        </Text>
-      ) : null}
+      {claudeSources.length ? <Text style={[styles.text, { color: colors.mute }]}>Suggested by Claude (source: {claudeSources.join(', ')}).</Text> : null}
       {err ? <Notice tone="error">{err}</Notice> : null}
       <Text style={[styles.text, { color: colors.mute }]}>
         {place.night_count} night{place.night_count === 1 ? '' : 's'} here
@@ -367,5 +362,7 @@ const styles = StyleSheet.create({
   link: { color: colors.ink },
   input: { borderWidth: 1, borderColor: 'transparent', borderRadius: 4, paddingVertical: 2, fontVariant: ['tabular-nums'] },
   inputChanged: { borderColor: colors.accent, backgroundColor: colors.accentTint },
+  /** The estimate row: an estimate, not a booking, so it reads differently. */
+  estimate: { fontStyle: 'italic', color: colors.accent },
   saveBar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.sm, borderTopWidth: 1, borderTopColor: colors.lineStrong, marginTop: space.sm },
 });
