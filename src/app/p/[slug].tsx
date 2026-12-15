@@ -34,6 +34,12 @@ export default function PublicTripScreen() {
   const data = useMemo(() => (q.data ? fromPublicJson(q.data, slug ?? '') : null), [q.data, slug]);
   const [chosen, setScope] = useState<Scope>({ kind: 'trip' });
   const [selected, setSelected] = useState<string | null>(null);
+  /** Counts entry taps: each one re-centres the map, even on the same entry (owner, Dec 15, 2026). */
+  const [taps, setTaps] = useState(0);
+  const tap = (id: string) => {
+    setSelected(id);
+    setTaps((n) => n + 1);
+  };
   const [guideOf, setGuideOf] = useState<string | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
 
@@ -49,14 +55,17 @@ export default function PublicTripScreen() {
       setWins((w) => withoutWindow(w, m.kind));
       if (m.kind === 'details') setSelected(null);
     }
-    if (m.type === 'select') setSelected(m.id);
+    if (m.type === 'select') {
+      setSelected(m.id);
+      setTaps((n) => n + 1);
+    }
   });
   useEffect(() => {
     if (slug) post(key, { type: 'who' });
   }, [key, slug]);
-  const stateKey = JSON.stringify({ chosen, selected });
+  const stateKey = JSON.stringify({ chosen, selected, taps });
   useEffect(() => {
-    if (wins.length) post(key, { type: 'state', state: { scope: chosen, selectedId: selected, filters: ALL, findingPins: null } });
+    if (wins.length) post(key, { type: 'state', state: { scope: chosen, selectedId: selected, filters: ALL, findingPins: null, taps } });
     // stateKey stands for its parts; wins.length sends the state to a window that just opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, stateKey, wins.length]);
@@ -155,7 +164,8 @@ export default function PublicTripScreen() {
                 guides={guides}
                 filters={ALL}
                 selectedId={selected}
-                onSelect={setSelected}
+                onSelect={tap}
+                focus={`${selected}#${taps}`}
                 onPopOut={popOut && slug ? () => void openPublicWindow(slug, { kind: 'map' }) : undefined}
                 needPins={0}
                 onFindPins={noop}
@@ -176,7 +186,7 @@ export default function PublicTripScreen() {
                 format={format}
                 today={today}
                 selectedId={selected}
-                onSelect={setSelected}
+                onSelect={tap}
                 onScope={changeScope}
                 closed={closed}
                 onToggle={(key, closedNow) => setClosed((c) => ({ ...c, [key]: closedNow }))}

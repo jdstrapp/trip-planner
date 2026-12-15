@@ -77,6 +77,7 @@ export default function PublicWindowScreen() {
           filters={ALL}
           selectedId={main?.selectedId ?? null}
           onSelect={select}
+          focus={main ? `${main.selectedId}#${main.taps ?? 0}` : undefined}
           height={Math.max(240, height - KEY_ROW - (main ? 0 : 28))}
           needPins={0}
           onFindPins={noop}
