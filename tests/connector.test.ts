@@ -410,3 +410,39 @@ describe('payments and cancellation deadlines (doc 13 §10)', () => {
     expect(cleared.payload.deadlines).toEqual([]);
   });
 });
+
+describe('Missing list and field sources (doc 13 §10)', () => {
+  const meta = (r: ReturnType<typeof ok>) => r.payload.custom_metadata as Record<string, unknown>;
+
+  it('saves the Missing list, and [] clears it', () => {
+    const r = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Sites', missing: [' cancellation deadline ', 'phone', 'phone'] }, ctx, undefined, NOW));
+    expect(meta(r).missing).toEqual(['cancellation deadline', 'phone']);
+    const cleared = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Hotel', type: 'Sites', missing: [] }, ctx, undefined, NOW));
+    expect(meta(cleared).missing).toBeUndefined();
+    expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', missing: ['x'.repeat(81)] }, ctx))).toMatch(/missing:/);
+  });
+
+  it('gives every field set in the call its source; field_sources wins per field', () => {
+    const r = ok(buildEntryPayload(
+      { trip_id: 'trip-1', title: 'Museum', type: 'Sites', phone: '+351 1', website: 'https://x.example', opening_hours: 'Mon-Sun: 10:00-18:00', found_in: 'From the booking email', field_sources: { phone: "From the museum's website, checked Apr 1, 2030" } },
+      ctx, undefined, NOW,
+    ));
+    const s = meta(r).field_sources as Record<string, string>;
+    expect(s.phone).toBe("From the museum's website, checked Apr 1, 2030");
+    expect(s.website).toBe('From the booking email');
+    expect(s['custom_metadata.opening_hours']).toBe('From the booking email');
+  });
+
+  it('shows sources and missing items in the entry summary', () => {
+    const row = {
+      id: 'e1', trip_id: 'trip-1', title: 'Museum', type: 'Sites', stage: 'idea', booking_status: 'not_needed', archived_at: null, parent_entry_id: null,
+      day_id: null, place_id: null, start_at: null, end_at: null, start_time_zone: null, end_time_zone: null, address: null, address_lookup: null,
+      website: null, source_url: null, notes: null, created_via: 'claude', stay: null, transport: null, booking: null, payments: [], deadlines: [],
+      ai_fields: { phone: NOW.toISOString(), website: NOW.toISOString() },
+      custom_metadata: { missing: ['ticket type'], field_sources: { phone: 'From the booking email', website: 'From the booking email', title: 'old, already checked' } },
+    } as unknown as EntryRow;
+    const sum = summarizeEntry(row, ctx, 'https://app.example/');
+    expect(sum.missing).toEqual(['ticket type']);
+    expect(sum.sources).toEqual(['phone, website: From the booking email']);
+  });
+});

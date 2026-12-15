@@ -20,7 +20,7 @@ import { TRANSPORT_MODES, type Entry, type EntryPayload, type Place, type Trip }
 import { stayTimeOf } from '@/domain/calendar';
 import { formatDate, isIsoDate } from '@/domain/dates';
 import { addBookingLabel, MEETING_AI_PATH, MEETING_KEY, RESERVATION_LABEL, STAGE_LABEL, STANDARD_TYPES, standardFields, type BookingStatus } from '@/domain/entryTypes';
-import { needsCheck } from '@/domain/review';
+import { fieldWords, missingOf, needsCheck, sourceGroups, withoutMissing, withoutSources } from '@/domain/review';
 import { deviceTimeZone, formatTime, parseTypedTime, zoneLabel, type TimeFormat } from '@/domain/time';
 import { autoZone, offsetText, placeAt, tripZoneOptions, zoneOfPlaceAt, type ZoneContext } from '@/domain/zones';
 import { colors, control, dense, font, space } from '@/theme/tokens';
@@ -121,6 +121,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const isStay = d.type === 'Stay';
   const isTransport = d.type === 'Getting around';
   const ai = d.ai_fields;
+  const missing = missingOf(d.custom_metadata);
+  const sources = sourceGroups(d.custom_metadata, ai);
   const money_ = useMoney();
   const fmt = (t: string) => formatTime(t, format);
 
@@ -749,6 +751,26 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               <Text style={[styles.mute, { flex: 1 }]}>{hoursNote}</Text>
             </View>
           ) : null}
+          {/* What the booking still needs (doc 13 §10): quiet, each item cleared by the owner. */}
+          {missing.length && editing !== 'when' ? (
+            <View style={[styles.missingLine, styles.indent]} accessibilityLabel={`Missing: ${missing.join(', ')}`}>
+              <Text style={styles.mute}>Missing:</Text>
+              {missing.map((m) => (
+                <View key={m} style={styles.missingItem}>
+                  <Text style={styles.mute}>{m}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Clear "${m}" from Missing`}
+                    {...({ title: 'Not needed, or found: clear it' } as object)}
+                    onPress={() => apply({ ...d, custom_metadata: withoutMissing(d.custom_metadata, m) })}
+                    style={({ hovered }: PressState) => [styles.missingX, hovered && { backgroundColor: colors.hover }]}
+                  >
+                    <Icon name="close" size={11} color={colors.mute} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
           {/* 4. Address */}
           {textRow('address', 'pin', {
@@ -1199,6 +1221,12 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 {gnote
                   ? `Google Calendar, ${formatDate(gnote.at.slice(0, 10))}: ${gnote.text}${needsCheck(ai) ? ' Values with an amber dot came from there or from Claude.' : ''} Check, then confirm.`
                   : 'Values with an amber dot were filled in by Claude. Check them, then confirm.'}
+                {sources.map((g) => (
+                  <Text key={g.source} style={styles.mute}>
+                    {'\n'}
+                    {g.paths.map(fieldWords).join(', ')}: {g.source}
+                  </Text>
+                ))}
               </Text>
               <Button
                 label="Confirm"
@@ -1206,7 +1234,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 variant="secondary"
                 compact
                 onPress={() => {
-                  const meta = { ...d.custom_metadata };
+                  const meta = withoutSources(d.custom_metadata);
                   delete meta[GCAL_NOTE_KEY];
                   apply({ ...d, ai_fields: {}, custom_metadata: meta, checked_at: new Date().toISOString() });
                 }}
@@ -1627,6 +1655,9 @@ const styles = StyleSheet.create({
   reservationLabel: { fontFamily: font.family, fontSize: 11, lineHeight: 13 },
   addText: { fontFamily: font.family, fontSize: 14, lineHeight: 19, color: colors.mute },
   indent: { paddingLeft: 28 },
+  missingLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
+  missingItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  missingX: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   aiNote: {
     flexDirection: 'row',
     alignItems: 'center',

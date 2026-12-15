@@ -7,6 +7,7 @@ import { addDays, daysBetween, isIsoDate } from '../../../src/domain/dates.ts';
 import { defaultBookingStatus, guessMode, MEETING_AI_PATH, MEETING_KEY, type BookingStatus, type Stage } from '../../../src/domain/entryTypes.ts';
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
 import { hasHours, HOURS_AI_PATH, HOURS_KEY, mergeGoogle, parseHours, toText, type OpeningHours, type Period } from '../../../src/domain/hours.ts';
+import { MISSING_KEY, missingOf, sourceGroups, SOURCES_KEY } from '../../../src/domain/review.ts';
 import { FLAG_TEXT, normalize, type LookupOutcome } from '../../../src/domain/addressCheck.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -235,6 +236,12 @@ export type EntryFieldsInput = {
   payments?: PaymentInput[] | null;
   /** The whole list: replaces the deadlines already saved ([] or null removes them all). */
   deadlines?: DeadlineInput[] | null;
+  /** What this booking still needs (doc 13 §10). The whole list: replaces the saved one; [] or null clears it. */
+  missing?: string[] | null;
+  /** Where the facts in this call came from, e.g. "From the booking email". Given to every field set in this call. */
+  found_in?: Opt<string>;
+  /** Where single fields came from, by input name (e.g. "phone", "stay", "deadlines"); wins over found_in. */
+  field_sources?: Record<string, string> | null;
 };
 
 export type AddEntryInput = EntryFieldsInput & { trip_id: string; title: string; type: string };
@@ -745,6 +752,42 @@ export function buildEntryPayload(
     mark('deadlines');
   }
 
+  // What the booking still needs, and where each fact came from (doc 13 §10, owner Dec 15, 2026).
+  if (has(input, 'missing')) {
+    const list = input.missing ?? [];
+    if (!Array.isArray(list) || list.some((x) => typeof x !== 'string' || x.trim().length > 80) || list.length > 20) {
+      errors.push('missing: a list of up to 20 short items, e.g. ["cancellation deadline", "pick-up desk hours"].');
+    } else {
+      const meta = { ...(p.custom_metadata as Record<string, unknown>) };
+      const items = [...new Set(list.map((x) => x.trim()).filter(Boolean))];
+      if (items.length) meta[MISSING_KEY] = items;
+      else delete meta[MISSING_KEY];
+      p.custom_metadata = meta;
+    }
+  }
+  const foundIn = clean(input.found_in);
+  const perField = input.field_sources ?? {};
+  if (foundIn && foundIn.length > 120) errors.push('found_in: keep it short, e.g. "From the hotel\'s website, checked Dec 10, 2026".');
+  if (typeof perField !== 'object' || Object.values(perField).some((v) => typeof v !== 'string' || v.length > 120)) {
+    errors.push('field_sources: field name -> short text, e.g. {"phone": "From the hotel\'s website, checked Dec 10, 2026"}.');
+  }
+  if (marked.length && !errors.length) {
+    const meta = { ...(p.custom_metadata as Record<string, unknown>) };
+    const sources = { ...((meta[SOURCES_KEY] as Record<string, string> | undefined) ?? {}) };
+    // The input name a marked path came from: "stay.check_in_time" -> "stay", "zone" -> "time_zone".
+    const inputName = (path: string) =>
+      path === HOURS_AI_PATH ? 'opening_hours' : path === MEETING_AI_PATH ? 'meeting_point' : path === 'zone' ? 'time_zone' : path.split('.')[0];
+    for (const path of new Set(marked)) {
+      const s = clean(perField[path]) ?? clean(perField[inputName(path)]) ?? foundIn;
+      // A value set again without a source loses the old one: it may come from elsewhere now.
+      if (s) sources[path] = s;
+      else delete sources[path];
+    }
+    if (Object.keys(sources).length) meta[SOURCES_KEY] = sources;
+    else delete meta[SOURCES_KEY];
+    p.custom_metadata = meta;
+  }
+
   if (errors.length) return { ok: false, errors };
 
   // Every field Claude set or changed needs the owner's review (CLAUDE.md, 04 §9).
@@ -978,6 +1021,8 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
     notes: e.notes,
     added_from_claude: e.created_via === 'claude',
     to_check: toCheck.length ? toCheck : undefined,
+    sources: sourceGroups(e.custom_metadata, e.ai_fields).map((g) => `${g.paths.join(', ')}: ${g.source}`),
+    missing: missingOf(e.custom_metadata),
     link: `${appUrl}trip/${e.trip_id}`,
   };
 }

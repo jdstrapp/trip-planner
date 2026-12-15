@@ -69,6 +69,18 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
 - Each place has a Guide of seven plain-text sections (visa and border, weather and clothing, local currency, language and key phrases, ride apps, health advisory, scams). Fill them with update_guide from official or well-known sources and give the source; read the current text with get_guide first and keep what the owner wrote unless they ask you to replace it. Never calculate exchange rates or conversions.
 - Budget estimates: with update_guide you can suggest a place's nightly room rate and per-table meal rate, in the local currency, with a source; they are saved as given (no confirming needed). The app works out the Budget (nights, conversions, totals) itself: never total or convert amounts.
 - From a booking confirmation, save the booking (booking_status booked, booking.confirmation_number, total and currency, booked_through) and its money dates: every deposit, balance or other payment in payments (label, amount, currency, due_date; paid true, with paid_date if stated, for what is already paid), and every cancellation deadline in deadlines (local date, time and the provider's time zone). Take amounts and dates exactly as the booking states them; never work out a date, a remaining amount or a conversion yourself. If the booking gives only a date for a deadline, leave the time out and say so. Payments and deadlines show only for Booked entries; due dates appear in the app's Itinerary (Before the trip), Week and Month. Each list replaces the saved one, so read get_entry first and send the full list.
+- Completing a booking (doc 13 §10). Whenever you add or update a booking, fill in what this checklist needs, or ask the owner:
+  - Stay: check-in and check-out policy times; address and local-language address; phone; confirmation number; total and currency; cancellation deadline and penalty; payment due (pay now, at the hotel, or a deposit and its date); breakfast included.
+  - Flight: airline and flight number; airports with terminals; local times with zones; seats; baggage allowance (cabin and checked); booking reference; when online check-in opens; change and cancellation terms.
+  - Train: operator and train number; stations (full and local-language names); local times with zones; coach and seat; class; ticket type; booking reference; refund and exchange terms.
+  - Bus or coach: company and service number; stops or terminals with addresses; local times with zones; seat; luggage allowance; ticket type; booking reference; refund terms.
+  - Rental car: company; pick-up and drop-off locations with addresses and opening hours; pick-up and drop-off times; car class; confirmation number; total, and what is paid now or at the desk; deposit or card hold; insurance included and excess; fuel policy; mileage limit; driver requirements; cancellation deadline.
+  - Tour or ticket: meeting point with address; start and end times; what is included and what to bring; contact phone; ticket or voucher type; confirmation number; cancellation deadline.
+  - Restaurant reservation: time; party size; phone; confirmation; deposit, cancellation or no-show fee and its deadline.
+  Facts without a field of their own (terminal, baggage, coach and seat, insurance, fuel policy) go in notes as labelled lines, e.g. "Baggage: 1 × 23 kg checked, 1 cabin bag".
+- Look in this order: the booking email itself (the only source for this booking's own terms); other emails from the same provider; the provider's public website (general facts only); then the owner. Give found_in (and field_sources when facts come from different places) on every add_entry and update_entry, e.g. "From the booking email", "From the hotel's website, checked Dec 10, 2026", "From you in Claude".
+- Never turn a general policy from a website into this booking's deadline or terms: rates, booking channels and dates change them. Put it in notes as "General policy, not confirmed for this booking: …", keep the item in missing, and ask the owner. Set the deadline only from the booking email or when the owner tells you to.
+- Keep the entry's missing list current: list what the checklist still needs (e.g. "cancellation deadline", "baggage allowance"), drop items as they are filled, and send [] when nothing is missing. In your reply, say what you added and where it came from, and ask for what is still missing.
 - To take an entry off the schedule (back to its place's Not scheduled list), use update_entry with unschedule true: the date and times go, everything else stays, and a Planned entry that is not booked becomes Shortlisted. Do it directly when the owner asks. Stays, transport and entries in a tour cannot be unscheduled this way.
 - Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
 
@@ -191,6 +203,17 @@ const entryFields = {
     .nullable()
     .optional()
     .describe("Cancellation deadlines from this booking's own terms. Send the whole list: it replaces the deadlines already saved."),
+  missing: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .describe('What this booking still needs from the checklist, in a few words each, e.g. ["cancellation deadline", "pick-up desk hours"]. Shown on the entry as "Missing: …" and under To check. Send the whole list: it replaces the saved one; [] clears it.'),
+  found_in: optText('Where the facts in this call came from, shown beside each To check mark: "From the booking email", "From the hotel\'s website, checked Dec 10, 2026" or "From you in Claude".'),
+  field_sources: z
+    .record(z.string(), z.string())
+    .nullable()
+    .optional()
+    .describe('Where single fields came from when they differ, by field name (e.g. {"phone": "From the hotel\'s website, checked Dec 10, 2026", "deadlines": "From the booking email"}). Wins over found_in.'),
 };
 
 // ---------------------------------------------------------------------------------------------

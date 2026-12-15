@@ -3,7 +3,7 @@
 import type { Entry } from '@/data/models';
 import { hasDeadlines } from './alerts';
 import { STANDARD_TYPES, type DisplayStage } from './entryTypes';
-import { needsCheck } from './review';
+import { needsReview } from './review';
 
 export type AlertFilter = 'all' | 'deadlines' | 'to_book' | 'to_check';
 export const ALERT_OPTIONS: { value: AlertFilter; label: string }[] = [
@@ -57,7 +57,7 @@ export function matchesAlert(e: Entry, alert: AlertFilter): boolean {
     case 'to_book':
       return e.booking_status === 'to_book' && !e.parent_entry_id;
     case 'to_check':
-      return needsCheck(e.ai_fields);
+      return needsReview(e);
   }
 }
 
