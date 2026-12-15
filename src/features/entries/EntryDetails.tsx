@@ -20,7 +20,7 @@ import { TRANSPORT_MODES, type Entry, type EntryPayload, type Place, type Trip }
 import { stayTimeOf } from '@/domain/calendar';
 import { formatDate, isIsoDate } from '@/domain/dates';
 import { addBookingLabel, MEETING_AI_PATH, MEETING_KEY, RESERVATION_LABEL, STAGE_LABEL, STANDARD_TYPES, standardFields, type BookingStatus } from '@/domain/entryTypes';
-import { fieldWords, missingOf, needsCheck, sourceGroups, withoutMissing, withoutSources } from '@/domain/review';
+import { clearAiField, fieldWords, missingOf, needsCheck, sourceGroups, withoutMissing, withoutSources } from '@/domain/review';
 import { deviceTimeZone, formatTime, parseTypedTime, zoneLabel, type TimeFormat } from '@/domain/time';
 import { autoZone, offsetText, placeAt, tripZoneOptions, zoneOfPlaceAt, type ZoneContext } from '@/domain/zones';
 import { colors, control, dense, font, space } from '@/theme/tokens';
@@ -279,6 +279,8 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const [finder, setFinder] = useState<string | null>(null);
   /** The draft with a lookup's outcome: Google's address, the flag and the pin. */
   const withOutcome = (base: EntryDraft, o: LookupOutcome): EntryDraft => ({ ...base, address_lookup: o.lookup, latitude: o.latitude, longitude: o.longitude, pin_status: o.pin_status });
+  /** The owner picked or confirmed the place: the address no longer needs checking (owner, Dec 15, 2026). */
+  const addressChecked = (next: EntryDraft): EntryDraft => ({ ...next, ai_fields: clearAiField(next.ai_fields, 'address') });
   /** A chosen suggestion: the owner picked the place, so it is right; its text is the original. */
   const pickAddress = async (s: Suggestion, token: string) => {
     setChoices(null);
@@ -287,7 +289,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     const base = { ...d, address: finder != null && loaded.address.trim() ? loaded.address : s.text };
     try {
       const pin = await pinForPlace(s.placeId, token);
-      const next = pin ? withOutcome(base, chosen(pin)) : withOutcome(base, noPin('not_found'));
+      const next = pin ? addressChecked(withOutcome(base, chosen(pin))) : withOutcome(base, noPin('not_found'));
       await commit(await withGoogleHours(next, hoursPlace(next.address_lookup)), 'address');
     } catch {
       await commit(withOutcome(base, noPin('failed')), 'address');
@@ -323,13 +325,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   /** The owner chose one of several matching places: Google's address is that place's. */
   const chooseFound = async (f: Found) => {
     setChoices(null);
-    const next = withOutcome(d, chosen(f));
+    const next = addressChecked(withOutcome(d, chosen(f)));
     await commit(await withGoogleHours(next, hoursPlace(next.address_lookup)));
   };
   /** "Looks right": the owner vouches for Google's address; the flag clears and the pin is exact. */
   const looksRight = async () => {
     if (!d.address_lookup) return;
-    const next = { ...d, address_lookup: confirmed(d.address_lookup), pin_status: d.latitude != null ? ('verified' as const) : d.pin_status };
+    const next = addressChecked({ ...d, address_lookup: confirmed(d.address_lookup), pin_status: d.latitude != null ? ('verified' as const) : d.pin_status });
     apply(await withGoogleHours(next, hoursPlace(next.address_lookup)));
   };
   const findPin = () => {
@@ -375,14 +377,23 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   }, [entry?.id]);
   const lookup = d.address_lookup;
   const flag = lookup?.flag ?? null;
-  /** Retry shows only when the lookup failed or is flagged, or an address was never looked up. */
-  const canRetry = !isNew && !finding && !!d.address.trim() && (!!flag || !lookup);
   // One address line once checked (owner, Dec 13, 2026): Google's checked address shows; the
-  // address as typed opens with a click. Both stay stored (change G).
+  // address as typed opens with a click on the line (its editor). Both stay stored (change G).
   const checked = !finding && !!lookup && !flag && !!lookup.google;
-  const sameText = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const typedDiffers = checked && !!d.address.trim() && !sameText(d.address, lookup!.google!);
-  const [showTyped, setShowTyped] = useState(false);
+  // The dot beside the address is the way to fix it (owner, Dec 15, 2026): red when Google is in
+  // doubt, amber when Claude filled it in; clicking it lists Google's matches to pick from.
+  const addressMark =
+    isNew || finding || !d.address.trim() || !(flag || ai.address || !lookup)
+      ? undefined
+      : {
+          color: flag ? colors.red : colors.amber,
+          label: flag
+            ? `Check: ${FLAG_TEXT[flag]}. Click to see Google's matches`
+            : !lookup
+              ? 'Not looked up with Google yet. Click to see its matches'
+              : "Filled in by Claude. Click to pick it from Google's matches, which also confirms it",
+          onPress: () => void (flag === 'failed' ? runLookup(d) : showChoices()),
+        };
 
   // ---- Opening hours (change N) ---------------------------------------------------------------
 
@@ -430,7 +441,16 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const textRow = (
     k: TextKey,
     icon: IconName,
-    opts: { label: string; placeholder?: string; multiline?: boolean; input?: TextInputProps; action?: ReactNode; display?: ReactNode; always?: boolean },
+    opts: {
+      label: string;
+      placeholder?: string;
+      multiline?: boolean;
+      input?: TextInputProps;
+      action?: ReactNode;
+      display?: ReactNode;
+      always?: boolean;
+      mark?: { color: string; label: string; onPress: () => void };
+    },
   ) => {
     const v = d[k];
     const empty = !v.trim();
@@ -442,6 +462,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
         ai={!!ai[k]}
         editing={editing === k}
         onPress={() => startEdit(k)}
+        mark={opts.mark}
         action={empty ? undefined : opts.action}
         editor={
           k === 'address' ? (
@@ -801,7 +822,6 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   <Icon name="check" size={12} color={colors.green} />
                   <Text style={[styles.value, { flex: 1 }]}>{lookup!.google}</Text>
                 </View>
-                {typedDiffers && showTyped ? <Text style={styles.mute}>As typed: {d.address}</Text> : null}
               </View>
             ) : (
               <View style={{ gap: 2 }}>
@@ -810,20 +830,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
               </View>
             ),
             action: <IconButton label={directionsLabel} icon="directions" tone="accent" onPress={directions} />,
+            // The dot beside the address opens Google's matches (owner, Dec 15, 2026); no buttons below.
+            mark: editing === 'address' ? undefined : addressMark,
           })}
-          {editing !== 'address' && (canRetry || (flag && CAN_CONFIRM.includes(flag)) || typedDiffers) ? (
-            <View style={styles.lookupActions}>
-              {typedDiffers ? <Button label={showTyped ? 'Hide as typed' : 'As typed'} variant="link" compact onPress={() => setShowTyped(!showTyped)} /> : null}
-              {/* One way to fix a doubtful address (owner, Dec 15, 2026): list Google's matches
-                  and pick one; "Search by name" when none of them fits. */}
-              {canRetry && !choices && (flag === 'several' || flag === 'imprecise' || flag === 'not_found') ? (
-                <Button label="Show Google's matches" icon="pin" variant="link" compact onPress={() => void showChoices()} />
-              ) : canRetry ? (
-                <Button label="Look up again" icon="search" variant="link" compact onPress={() => void runLookup(d)} />
-              ) : null}
-              {flag && CAN_CONFIRM.includes(flag) ? <Button label="Looks right" icon="check" variant="link" compact onPress={() => void looksRight()} /> : null}
-            </View>
-          ) : null}
           {choices && editing !== 'address' ? (
             <View accessibilityRole="list" accessibilityLabel="Which place is it?" style={styles.choices}>
               <Text style={styles.mute}>
@@ -851,6 +860,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                 </Pressable>
               ))}
               <View style={styles.lookupActions}>
+                {flag && CAN_CONFIRM.includes(flag) ? <Button label="Google's address is right" icon="check" variant="link" compact onPress={() => void looksRight()} /> : null}
                 <Button label="Search by name" icon="search" variant="link" compact onPress={findPin} />
                 <Button label={choices.length ? 'None of these' : 'Close'} variant="link" compact onPress={() => setChoices(null)} />
               </View>
@@ -1473,6 +1483,7 @@ function FactRow({
   ai,
   editing,
   editor,
+  mark,
 }: {
   icon?: IconName;
   label?: string;
@@ -1482,6 +1493,8 @@ function FactRow({
   ai?: boolean;
   editing?: boolean;
   editor?: ReactNode;
+  /** A dot that does something when clicked (the address: open Google's matches). Replaces the AI dot. */
+  mark?: { color: string; label: string; onPress: () => void };
 }) {
   const lead = icon ? (
     <View style={styles.lead}>
@@ -1508,8 +1521,19 @@ function FactRow({
       >
         {lead}
         <View style={styles.factValue}>{children}</View>
-        {ai ? <View style={styles.aiSlot}><AiDot /></View> : null}
+        {ai && !mark ? <View style={styles.aiSlot}><AiDot /></View> : null}
       </Pressable>
+      {mark ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={mark.label}
+          {...({ title: mark.label } as object)}
+          onPress={mark.onPress}
+          style={({ hovered }: PressState) => [styles.markBtn, hovered && { backgroundColor: colors.hover }]}
+        >
+          <View style={[styles.markDot, { backgroundColor: mark.color }]} />
+        </Pressable>
+      ) : null}
       {action}
     </View>
   );
@@ -1685,6 +1709,8 @@ const styles = StyleSheet.create({
   missingLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
   missingItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   missingX: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  markBtn: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
+  markDot: { width: 10, height: 10, borderRadius: 5 },
   aiNote: {
     flexDirection: 'row',
     alignItems: 'center',
