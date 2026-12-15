@@ -111,5 +111,13 @@ select pg_temp.fail_unless(not exists (select 1 from vault.secrets where name = 
 select pg_temp.fail_unless((select not enabled and channel_token is null and sync_token is null from public.trip_calendar_sync where trip_id = current_setting('test.trip')::uuid), 'sync off, channel secret and sync token cleared');
 select pg_temp.fail_unless(exists (select 1 from cron.job where jobname = 'gcal-sync'), 'the 5-minute schedule exists');
 
+-- The service role (the gcal function) can read everything a calendar is built from.
+set local role service_role;
+select pg_temp.fail_unless((select count(*) from public.trips t join public.places p on p.trip_id = t.id join public.trip_days d on d.trip_id = t.id
+  join public.entries e on e.trip_id = t.id left join public.entry_stays s on s.entry_id = e.id left join public.entry_transports x on x.entry_id = e.id
+  left join public.payments pay on pay.entry_id = e.id left join public.cancellation_deadlines c on c.entry_id = e.id where t.id = current_setting('test.trip')::uuid) > 0,
+  'service role reads trips, places, days, entries, stays, journeys, payments and deadlines');
+reset role;
+
 select 'gcal tests passed' as result;
 rollback;
