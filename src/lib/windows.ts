@@ -13,7 +13,8 @@ import type { OpenWindow, WindowKind } from './windowList';
 export { withoutWindow, withWindow, type OpenWindow, type WindowKind } from './windowList';
 
 /** What the main window tells its pop-outs: the scope, the open entry and the filter. */
-export type MainState = { scope: Scope; selectedId: string | null; filters: Filters; findingPins: string | null };
+/** `taps` counts entry taps, so the map re-centres even on the same entry again. */
+export type MainState = { scope: Scope; selectedId: string | null; filters: Filters; findingPins: string | null; taps?: number };
 
 export type WindowMsg =
   | { type: 'state'; state: MainState }

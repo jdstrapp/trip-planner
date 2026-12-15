@@ -26,7 +26,10 @@ export function TripMapPanel({
   needPins,
   onFindPins,
   findingPins,
+  focus,
 }: {
+  /** Changes on every tap of an entry (see TripMap). */
+  focus?: string;
   scope: Scope;
   places: Place[];
   days: TripDay[];
@@ -76,6 +79,7 @@ export function TripMapPanel({
       needPins={needPins}
       onFindPins={onFindPins}
       findingPins={findingPins}
+      focus={focus}
     />
   );
 }

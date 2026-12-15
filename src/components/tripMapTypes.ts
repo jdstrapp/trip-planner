@@ -33,4 +33,10 @@ export type TripMapProps = {
    * filters and choosing an entry keep the owner's zoom. Without it, any change of pins refits.
    */
   fitKey?: string;
+  /**
+   * Changes on every tap of an entry (even the same one again): the map then centres the chosen
+   * pin, and zooms in to street level if it is zoomed out further (owner, Dec 15, 2026).
+   * Without it, a change of the selected entry does the same.
+   */
+  focus?: string;
 };

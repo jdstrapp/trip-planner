@@ -93,14 +93,16 @@ function pinElement(p: MapPoint): HTMLElement {
   return wrap;
 }
 
-export function TripMap({ points, lines = [], onSelect, height = 280, label, region, fitKey }: TripMapProps) {
+/** Street level: a tap on an entry zooms in at least this far (owner, Dec 15, 2026). */
+const STREET_ZOOM = 16;
+
+export function TripMap({ points, lines = [], onSelect, height = 280, label, region, fitKey, focus }: TripMapProps) {
   const box = useRef<ComponentRef<typeof View>>(null);
   const map = useRef<google.maps.Map | null>(null);
   const drawn = useRef<{ markers: google.maps.marker.AdvancedMarkerElement[]; lines: google.maps.Polyline[] }>({ markers: [], lines: [] });
   const [ready, setReady] = useState(false);
-  /** What the view was last fitted to, and the pin last panned to. */
+  /** What the view was last fitted to. */
   const fitted = useRef<string | null>(null);
-  const centred = useRef<string | null>(null);
   const [problem, setProblem] = useState<string | null>(publicConfig.mapsBrowserKey ? null : 'Maps are not set up on this site yet.');
   const select = useRef(onSelect);
   useEffect(() => {
@@ -162,19 +164,12 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
       drawn.current.markers.push(mk);
     }
     for (const l of lines) drawn.current.lines.push(drawLine(m, l));
-    // Only a change in what is on the map refits it. Choosing an entry keeps the owner's zoom
-    // and pans its pin to the middle (owner, Dec 13, 2026).
+    // Only a change in what is on the map refits it; choosing an entry is the focus step below.
     const view = points.length ? points : region ?? [];
     // A fit with no pins (still loading, or all filtered out) is redone once pins appear.
     const sig = fitKey !== undefined ? `${fitKey}#${points.length ? 'pins' : 'none'}` : `${view.map((v) => `${v.lat.toFixed(5)},${v.lng.toFixed(5)}`).join('|')}#${points.length}`;
-    if (sig === fitted.current || (fitKey !== undefined && fitted.current === `${fitKey}#pins`)) {
-      const sel = points.find((p) => p.selected);
-      if (sel && sel.id !== centred.current) m.panTo({ lat: sel.lat, lng: sel.lng });
-      centred.current = sel?.id ?? null;
-      return;
-    }
+    if (sig === fitted.current || (fitKey !== undefined && fitted.current === `${fitKey}#pins`)) return;
     fitted.current = sig;
-    centred.current = points.find((p) => p.selected)?.id ?? null;
     if (view.length === 1) {
       m.setCenter({ lat: view[0].lat, lng: view[0].lng });
       m.setZoom(points.length ? 15 : 11);
@@ -184,6 +179,20 @@ export function TripMap({ points, lines = [], onSelect, height = 280, label, reg
       m.fitBounds(b, 40);
     }
   }, [ready, points, lines, region, fitKey]);
+
+  // A tap on an entry centres its pin, even after the owner has panned away, and zooms in to
+  // street level only when the map is zoomed out further; a closer zoom is kept (owner, Dec 15, 2026).
+  const sel = points.find((p) => p.selected);
+  const token = sel ? `${focus ?? sel.id}@${sel.lat},${sel.lng}` : null;
+  const focused = useRef<string | null>(null);
+  useEffect(() => {
+    const m = map.current;
+    if (!ready || !m || !sel || !token || token === focused.current) return;
+    focused.current = token;
+    m.panTo({ lat: sel.lat, lng: sel.lng });
+    if ((m.getZoom() ?? 0) < STREET_ZOOM) m.setZoom(STREET_ZOOM);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, token]);
 
   return (
     <View style={[styles.wrap, { height }]} accessibilityLabel={label}>

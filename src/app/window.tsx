@@ -95,6 +95,7 @@ export default function WindowScreen() {
           needPins={all.filter((e) => needsPin(e) && (!scopePlaceId || e.place_id === scopePlaceId)).length}
           onFindPins={() => post(tripId, { type: 'findPins' })}
           findingPins={main?.findingPins ?? null}
+          focus={main ? `${main.selectedId}#${main.taps ?? 0}` : undefined}
         />
         {main ? null : <Text style={styles.wait}>Showing the whole trip. Choose a place or a day in the main window and the map follows.</Text>}
       </View>

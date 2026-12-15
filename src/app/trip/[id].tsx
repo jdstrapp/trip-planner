@@ -102,6 +102,8 @@ export default function TripScreen() {
   const [addFor, setAddFor] = useState<{ placeId: string | null; date?: string } | null>(null);
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [selected, setSelected] = useState<string | null>(() => readEntry(params.e));
+  /** Counts entry taps: each one re-centres the map, even on the same entry (owner, Dec 15, 2026). */
+  const [taps, setTaps] = useState(0);
   const [newEntry, setNewEntry] = useState<EntryDraft | null>(null);
   const [adding, setAdding] = useState<{ tab?: 'link' | 'manual'; url?: string; title?: string; type?: string } | null>(null);
   const [editingTrip, setEditingTrip] = useState(false);
@@ -205,6 +207,7 @@ export default function TripScreen() {
     if (m.type === 'select') {
       setNewEntry(null);
       setSelected(m.id);
+      setTaps((n) => n + 1);
     }
     if (m.type === 'findPins') setFindAsked((n) => n + 1);
   });
@@ -214,9 +217,9 @@ export default function TripScreen() {
   useEffect(() => {
     writeLastWindows(lastWins);
   }, [lastWins]);
-  const stateKey = JSON.stringify({ scope, selected, filters, findingPins });
+  const stateKey = JSON.stringify({ scope, selected, filters, findingPins, taps });
   useEffect(() => {
-    if (id && wins.length) post(id, { type: 'state', state: { scope, selectedId: selected, filters, findingPins } });
+    if (id && wins.length) post(id, { type: 'state', state: { scope, selectedId: selected, filters, findingPins, taps } });
     // stateKey stands for its parts; wins.length sends the state to a window that just opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, stateKey, wins.length]);
@@ -285,6 +288,7 @@ export default function TripScreen() {
   const select = (eid: string) => {
     setNewEntry(null);
     setSelected(eid);
+    setTaps((n) => n + 1);
   };
 
   // The Days panel sets the scope of every view and the map; Week and Month move to its dates.
@@ -848,6 +852,7 @@ export default function TripScreen() {
           needPins={needPins}
           onFindPins={() => void findPins(scopePlaceId ?? undefined)}
           findingPins={findingPins}
+          focus={`${selected}#${taps}`}
         />
       )}
       {viewBar}

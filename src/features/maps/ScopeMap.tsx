@@ -53,7 +53,9 @@ export function ScopeMap({
   needPins,
   onFindPins,
   findingPins,
+  focus,
 }: {
+  focus?: string;
   scope: Scope;
   places: Place[];
   days: TripDay[];
@@ -117,7 +119,7 @@ export function ScopeMap({
 
   return (
     <View style={styles.wrap}>
-      <TripMap points={points} lines={lines} onSelect={onSelect} height={height} label={label} region={region} fitKey={fitKey} />
+      <TripMap points={points} lines={lines} onSelect={onSelect} height={height} label={label} region={region} fitKey={fitKey} focus={focus} />
       <View style={styles.corner}>
         {onPopOut ? (
           <Pressable
