@@ -310,6 +310,22 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
       setFinding(false);
     }
   };
+  // Item 15 (owner, Dec 15, 2026): an entry whose address matched several places, or that has
+  // no Google place ID, looks itself up again when it opens, so "Which one is it?" shows
+  // straight away, with no retyping. Once per opening.
+  const autoLooked = useRef<string | null>(null);
+  useEffect(() => {
+    if (isNew || !entry || autoLooked.current === entry.id) return;
+    const lk = d.address_lookup;
+    if (!d.address.trim() || (lk && lk.flag !== 'several' && lk.place_id)) return;
+    const id = entry.id;
+    const t = setTimeout(() => {
+      autoLooked.current = id;
+      void runLookup(d);
+    }, 0);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry?.id]);
   /** Enter or clicking away: a changed original is looked up straight away. */
   const commitAddress = async () => {
     const typed = d.address.trim();

@@ -1,8 +1,8 @@
 // Address box with place suggestions (Phase 5). Typing shows up to five suggestions from Google,
 // asked only after a pause so the daily limit lasts. Choosing one gives an exact pin; Enter or
 // clicking away saves what was typed, and the app then looks it up (exact or approximate pin).
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Icon } from '@/components/Icon';
 import { newSessionToken, suggestPlaces, type LatLng, type Suggestion } from '@/data/maps';
@@ -46,6 +46,14 @@ export function AddressEditor({
   const [userTyped, setUserTyped] = useState(false);
   const ended = useRef(false);
   const picking = useRef(false);
+  // Password managers (1Password, LastPass, the browser) treat a box called "Address" as a form
+  // to fill in and pop up over the suggestions. This box is a place search, not a form.
+  const box = useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(() => {
+    const el = box.current as unknown as HTMLElement | null;
+    if (Platform.OS !== 'web' || !el?.setAttribute) return;
+    for (const [k, v] of [['autocomplete', 'off'], ['data-1p-ignore', 'true'], ['data-lpignore', 'true'], ['data-form-type', 'other'], ['name', 'place-search']]) el.setAttribute(k, v);
+  }, []);
   const end = (fn: () => void) => {
     if (ended.current) return;
     ended.current = true;
@@ -81,7 +89,9 @@ export function AddressEditor({
   return (
     <View style={styles.wrap}>
       <TextInput
+        ref={box}
         autoFocus
+        autoComplete="off"
         accessibilityLabel={label}
         value={value}
         onChangeText={(v) => {
