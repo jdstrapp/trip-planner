@@ -144,7 +144,7 @@ const cal = (id: string) => `/calendars/${encodeURIComponent(id)}`;
 
 async function loadTrip(tripId: string): Promise<{ ctx: TripContext; entries: SyncEntry[]; owner: string }> {
   const [trip, places, days, entries] = await Promise.all([
-    admin.from('trips').select('id,owner_id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,archived_at').eq('id', tripId).single(),
+    admin.from('trips').select('id,owner_id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,default_time_format,archived_at').eq('id', tripId).single(),
     admin.from('places').select('id,name,country,first_day,last_day,night_count,sort_order').eq('trip_id', tripId).order('sort_order'),
     admin.from('trip_days').select('id,date,place_id,night_covered').eq('trip_id', tripId).order('date'),
     admin.from('entries').select(ENTRY_SELECT).eq('trip_id', tripId),

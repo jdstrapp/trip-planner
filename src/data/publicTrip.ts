@@ -28,7 +28,6 @@ export function fromPublicJson(raw: unknown, slug: string): PublicTrip | null {
     approximate_timing: null,
     interests: [],
     home_time_zone: str(t.home_time_zone) ?? 'UTC',
-    home_currency: '',
     default_time_format: t.default_time_format === '12h' ? '12h' : '24h',
     published_at: str(t.published_at),
     archived_at: null,

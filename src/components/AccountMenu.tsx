@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useProfile, useUpdateProfile } from '@/data/hooks';
 import { DEFAULT_BREAKFAST_TIME, DEFAULT_DINNER_TIME, DEFAULT_LUNCH_TIME, type UiPreferences } from '@/data/models';
 import { formatTime } from '@/domain/time';
+import { BOC_CURRENCIES } from '@/domain/bocCurrencies';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
 import { ConnectedApps } from './ConnectedApps';
@@ -20,6 +21,9 @@ const MEALS: { key: 'breakfast_time' | 'lunch_time' | 'dinner_time'; label: stri
   { key: 'lunch_time', label: 'Lunch', fallback: DEFAULT_LUNCH_TIME, times: halfHours(11, 15) },
   { key: 'dinner_time', label: 'Dinner', fallback: DEFAULT_DINNER_TIME, times: halfHours(17, 22) },
 ];
+
+/** Home currency choices: Canadian dollars and the currencies Bank of Canada publishes. */
+const HOME_CURRENCIES = ['CAD', ...BOC_CURRENCIES];
 
 /**
  * The account icon at the top right (owner change, Dec 10, 2026). Opens the preferences,
@@ -81,6 +85,14 @@ export function AccountMenu({ light }: { light?: boolean } = {}) {
                     </View>
                   ))}
                 </View>
+              </Pref>
+              <Pref label="Home currency" hint="For every trip: prices in another currency show this amount in brackets, and the Budget adds up in it.">
+                <MenuChip
+                  label="Home currency"
+                  value={p.home_currency}
+                  options={HOME_CURRENCIES.map((c) => ({ value: c, label: c }))}
+                  onChange={(v) => save({ home_currency: v })}
+                />
               </Pref>
               <Pref label="Claude">
                 <ConnectedApps />

@@ -48,7 +48,7 @@ import {
 const APP_URL = (Deno.env.get('APP_URL') ?? 'https://jdstrapp.github.io/trip-planner/').replace(/\/?$/, '/');
 
 const TRIP_COLUMNS =
-  'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,home_currency,default_time_format,archived_at,created_at';
+  'id,name,exact_start_date,exact_end_date,approximate_timing,interests,home_time_zone,default_time_format,archived_at,created_at';
 const ENTRY_SELECT =
   '*,stay:entry_stays(*),transport:entry_transports(*),booking:entry_bookings(*),payments(*),deadlines:cancellation_deadlines(*)';
 
@@ -171,6 +171,7 @@ const entryFields = {
         paid: z.boolean().nullable().optional().describe('True when already paid'),
         paid_date: isoDate('Local date it was paid, if the booking says'),
         time_zone: optText("Zone of the dates; leave out to use the trip's home zone"),
+        home_amount: z.number().nullable().optional().describe("What the owner's card charged in their home currency (CAD), only from a statement or receipt; keep the value get_entry shows"),
       }),
     )
     .nullable()
@@ -543,7 +544,6 @@ function buildServer(db: Db) {
         year: z.number().int().optional().describe('Year for the season'),
         interests: z.array(z.string()).optional(),
         home_time_zone: z.string().optional().describe('Owner\'s home IANA zone'),
-        home_currency: z.string().optional().describe('Owner\'s home currency, e.g. CAD'),
       }),
       annotations: writes,
     },
@@ -551,7 +551,7 @@ function buildServer(db: Db) {
       run(async () => {
         const { data: latest } = await db
           .from('trips')
-          .select('home_time_zone,home_currency,default_time_format')
+          .select('home_time_zone,default_time_format')
           .order('created_at', { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -569,7 +569,7 @@ function buildServer(db: Db) {
     {
       title: 'Update trip',
       description:
-        'Change a trip: its name, dates (start_date and/or end_date; the other end is kept), approximate month or season, interests, or home time zone and currency. Fields not given stay as they are. Use clear_timing to remove all timing. Places and days follow the new dates; entries on removed days keep their details but lose their day. Times of entries are changed with update_entry.',
+        'Change a trip: its name, dates (start_date and/or end_date; the other end is kept), approximate month or season, interests, or home time zone. (The home currency is one setting for all trips, in the app account menu.) Fields not given stay as they are. Use clear_timing to remove all timing. Places and days follow the new dates; entries on removed days keep their details but lose their day. Times of entries are changed with update_entry.',
       inputSchema: z.object({
         trip_id: z.string().uuid(),
         name: z.string().optional(),
@@ -581,7 +581,6 @@ function buildServer(db: Db) {
         clear_timing: z.boolean().optional().describe('Remove the trip\'s dates or timing'),
         interests: z.array(z.string()).optional(),
         home_time_zone: z.string().optional().describe('Owner\'s home IANA zone'),
-        home_currency: z.string().optional().describe('Owner\'s home currency, e.g. CAD'),
       }),
       annotations: { ...writes, idempotentHint: true },
     },

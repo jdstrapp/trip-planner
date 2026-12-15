@@ -236,7 +236,6 @@ describe('trips screen rules', () => {
       month: '',
       year: '',
       home_time_zone: 'America/Toronto',
-      home_currency: 'CAD',
     };
     expect(validateTripForm(base, isIsoDate, isValidTimeZone)).toEqual({});
     expect(validateTripForm({ ...base, name: ' ', end: '2030-04-01' }, isIsoDate, isValidTimeZone)).toMatchObject({
@@ -244,6 +243,5 @@ describe('trips screen rules', () => {
       end: expect.stringMatching(/on or after/),
     });
     expect(validateTripForm({ ...base, mode: 'month', month: '2030-13' }, isIsoDate, isValidTimeZone)).toHaveProperty('month');
-    expect(validateTripForm({ ...base, home_currency: 'cad' }, isIsoDate, isValidTimeZone)).toHaveProperty('home_currency');
   });
 });

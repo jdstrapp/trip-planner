@@ -13,6 +13,9 @@ import type { Place, PlaceGuide, PlaceGuidePatch, Trip } from '@/data/models';
 import { borderPlace } from '@/domain/places';
 import { zoneLabel } from '@/domain/time';
 import { countryZones, offsetText, placeZone } from '@/domain/zones';
+import { placeCurrency, ruleOfThumb, SOURCE_LABEL } from '@/domain/currency';
+import { formatDate } from '@/domain/dates';
+import { useMoney } from '@/features/money/money';
 import { colors, font, space } from '@/theme/tokens';
 import { checkCurrency, checkedLine, checkZone, GUIDE_SECTIONS, linkParts, sectionPatch, type Section } from './guideFields';
 
@@ -141,6 +144,10 @@ function GuideSection({
   const [codeError, setCodeError] = useState<string | undefined>();
   const value = guide?.[section.key] ?? '';
   const isCurrency = section.key === 'currency_exchange';
+  // The local currency and a rule of thumb worked out from today's rate (V1.3).
+  const money = useMoney();
+  const localCurrency = isCurrency ? placeCurrency(place, guide) : null;
+  const thumb = localCurrency ? ruleOfThumb(money.book, localCurrency, money.home) : null;
   const checked = readOnly ? null : checkedLine(guide?.ai_fields ?? {}, guide?.sources ?? {}, section.key);
 
   const submit = async () => {
@@ -208,7 +215,17 @@ function GuideSection({
       ) : (
         <View style={styles.inside}>
           {elsewhere ? <Text style={styles.note}>{elsewhere}</Text> : null}
-          {isCurrency && guide?.currency_code ? <Text style={styles.code}>Currency: {guide.currency_code}</Text> : null}
+          {isCurrency && localCurrency ? (
+            <Text style={styles.code}>
+              Currency: {localCurrency}
+              {guide?.currency_code ? '' : ' (from the country)'}
+            </Text>
+          ) : null}
+          {isCurrency && thumb ? (
+            <Text style={styles.note}>
+              Rule of thumb: {thumb.line}. {SOURCE_LABEL[thumb.used.source]} rate, {formatDate(thumb.used.date)}.
+            </Text>
+          ) : null}
           {value ? <Linked text={value} /> : !elsewhere ? <Text style={styles.note}>Nothing here yet. {section.hint}</Text> : null}
           {checked ? (
             <View style={styles.checkRow}>

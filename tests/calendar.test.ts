@@ -188,7 +188,7 @@ describe('dragging', () => {
 describe('Month covers upcoming payments (owner, Dec 14, 2026)', () => {
   const tripDays: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03'].map((date, i) => ({ id: `d${i}`, trip_id: 't', date, place_id: null, night_covered: null }));
   const pay = (due: string, paid = false) =>
-    entry({ title: 'Tour', booking_status: 'booked', payments: [{ label: 'Balance', amount: 220.22, currency: 'CAD', due_at: `${due}T05:00:00Z`, due_time_zone: 'UTC', paid_at: paid ? '2030-01-01T00:00:00Z' : null }] });
+    entry({ title: 'Tour', booking_status: 'booked', payments: [{ label: 'Balance', amount: 220.22, currency: 'CAD', due_at: `${due}T05:00:00Z`, due_time_zone: 'UTC', paid_at: paid ? '2030-01-01T00:00:00Z' : null, home_amount: null }] });
   it('widens to a balance due before the trip', () => {
     expect(calendarSpan(tripDays, [pay('2030-03-27')], '2030-01-10', 'UTC')).toEqual({ first: '2030-03-27', last: '2030-05-03' });
   });

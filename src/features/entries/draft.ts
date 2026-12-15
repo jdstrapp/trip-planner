@@ -51,7 +51,16 @@ export type BookingDraft = {
   booking_phone: string;
 };
 
-export type PaymentDraft = { label: string; amount: string; currency: string; due_date: string; paid: boolean; paid_at: string | null };
+export type PaymentDraft = {
+  label: string;
+  amount: string;
+  currency: string;
+  due_date: string;
+  paid: boolean;
+  paid_at: string | null;
+  /** What the card charged in the home currency (optional). */
+  home_amount: string;
+};
 export type DeadlineDraft = { date: string; time: string; description: string; penalty_text: string };
 
 export type EntryDraft = {
@@ -288,6 +297,7 @@ export function entryToDraft(e: Entry, ctx: DraftContext): EntryDraft {
       due_date: p.due_at ? utcToLocal(p.due_at, p.due_time_zone ?? ctx.defaultZone).date : '',
       paid: !!p.paid_at,
       paid_at: p.paid_at,
+      home_amount: s(p.home_amount),
     })),
     deadlines: e.deadlines.map((d) => {
       const l = utcToLocal(d.deadline_at, d.deadline_time_zone);
@@ -469,6 +479,7 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
     if (p.amount.trim() && !MONEY.test(p.amount.trim())) errors[`payments.${i}.amount`] = 'Enter an amount such as 120 or 120.50.';
     if (p.currency.trim() && !CURRENCY.test(p.currency.trim().toUpperCase())) errors[`payments.${i}.currency`] = 'Three letters, e.g. EUR.';
     if (p.due_date && !isIsoDate(p.due_date)) errors[`payments.${i}.due_date`] = 'Enter the date as YYYY-MM-DD.';
+    if (p.home_amount.trim() && !MONEY.test(p.home_amount.trim())) errors[`payments.${i}.home_amount`] = 'Enter an amount such as 120 or 120.50.';
     const due_at = p.due_date && isIsoDate(p.due_date) ? localToUtc(p.due_date, '00:00', ctx.defaultZone) : null;
     return {
       label: nn(p.label),
@@ -477,6 +488,7 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
       due_at,
       due_time_zone: due_at ? ctx.defaultZone : null,
       paid_at: p.paid ? p.paid_at ?? now.toISOString() : null,
+      home_amount: p.home_amount.trim() ? Number(p.home_amount) : null,
     };
   });
 

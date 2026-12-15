@@ -21,7 +21,6 @@ export type TripRow = {
   approximate_timing: unknown;
   interests: string[];
   home_time_zone: string;
-  home_currency: string;
   default_time_format: '12h' | '24h';
   archived_at: string | null;
 };
@@ -107,7 +106,16 @@ export type EntryRow = {
 };
 
 /** A payment as stored: due date at local midnight in its zone; paid_at set once paid. */
-export type PaymentRow = { label: string | null; amount: number | null; currency: string | null; due_at: string | null; due_time_zone: string | null; paid_at: string | null };
+export type PaymentRow = {
+  label: string | null;
+  amount: number | null;
+  currency: string | null;
+  due_at: string | null;
+  due_time_zone: string | null;
+  paid_at: string | null;
+  /** What the card charged in the home currency (V1.3), when known. */
+  home_amount?: number | null;
+};
 /** A cancellation deadline as stored: a moment with the provider's time zone. */
 export type DeadlineRow = { deadline_at: string; deadline_time_zone: string; description: string | null; penalty_text: string | null };
 
@@ -178,6 +186,8 @@ export type PaymentInput = {
   paid_date?: Opt<string>;
   /** Zone of the dates; default the trip's home zone (as the app does). */
   time_zone?: Opt<string>;
+  /** What the card charged in the home currency, from a statement or receipt. */
+  home_amount?: Opt<number>;
 };
 
 /** A cancellation deadline from this booking's own terms (doc 13 §10). */
@@ -693,6 +703,8 @@ export function buildEntryPayload(
       if (!isValidTimeZone(zone)) errors.push(`${at}.time_zone: an IANA zone such as Asia/Ho_Chi_Minh.`);
       const amount = x.amount ?? null;
       if (amount != null && (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0)) errors.push(`${at}.amount: a non-negative amount such as 220.22.`);
+      const homeAmount = x.home_amount ?? null;
+      if (homeAmount != null && (typeof homeAmount !== 'number' || !Number.isFinite(homeAmount) || homeAmount < 0)) errors.push(`${at}.home_amount: a non-negative amount such as 312.40.`);
       const currency = clean(x.currency)?.toUpperCase() ?? null;
       if (currency && !CURRENCY_RE.test(currency)) errors.push(`${at}.currency: a three-letter code such as CAD.`);
       const due = clean(x.due_date);
@@ -711,6 +723,7 @@ export function buildEntryPayload(
         due_at: dueDate ? localToUtc(dueDate, '00:00', zone) : null,
         due_time_zone: dueDate ? zone : null,
         paid_at: paid ? (paidOn ? localToUtc(paidOn, '12:00', zone) : now.toISOString()) : null,
+        home_amount: homeAmount,
       });
     });
     mark('payments');
@@ -764,12 +777,11 @@ export type AddTripInput = {
   year?: number;
   interests?: string[];
   home_time_zone?: string;
-  home_currency?: string;
 };
 
 export function buildTripPayload(
   input: AddTripInput,
-  defaults: { home_time_zone: string; home_currency: string; default_time_format: '12h' | '24h' } | null,
+  defaults: { home_time_zone: string; default_time_format: '12h' | '24h' } | null,
 ): BuildResult {
   const errors: string[] = [];
   const name = input.name?.trim() ?? '';
@@ -795,9 +807,7 @@ export function buildTripPayload(
     else approximate_timing = { mode: 'season', season: input.season, year: input.year };
   }
   const home_time_zone = input.home_time_zone?.trim() || defaults?.home_time_zone || '';
-  const home_currency = (input.home_currency?.trim() || defaults?.home_currency || '').toUpperCase();
   if (!home_time_zone || !isValidTimeZone(home_time_zone)) errors.push('home_time_zone: the owner\'s home time zone, e.g. America/Toronto.');
-  if (!CURRENCY_RE.test(home_currency)) errors.push('home_currency: a three-letter code such as CAD.');
   if (errors.length) return { ok: false, errors };
   return {
     ok: true,
@@ -809,7 +819,6 @@ export function buildTripPayload(
       approximate_timing,
       interests: (input.interests ?? []).map((x) => x.trim()).filter(Boolean),
       home_time_zone,
-      home_currency,
       default_time_format: defaults?.default_time_format ?? '24h',
     },
   };
@@ -829,7 +838,6 @@ export function buildTripUpdate(current: TripRow, input: UpdateTripInput): Build
     name: input.name ?? current.name,
     interests: input.interests ?? current.interests,
     home_time_zone: input.home_time_zone ?? current.home_time_zone,
-    home_currency: input.home_currency ?? current.home_currency,
   };
   const errors: string[] = [];
   if (input.clear_timing && (input.start_date || input.end_date || input.month || input.season)) errors.push('clear_timing: give either new timing or clear_timing, not both.');
@@ -841,7 +849,7 @@ export function buildTripUpdate(current: TripRow, input: UpdateTripInput): Build
     if (input.month || input.season) Object.assign(merged, { month: input.month, season: input.season, year: input.year });
   } else if (input.month) merged.month = input.month;
   else if (input.season) Object.assign(merged, { season: input.season, year: input.year });
-  const built = buildTripPayload(merged, { home_time_zone: current.home_time_zone, home_currency: current.home_currency, default_time_format: current.default_time_format });
+  const built = buildTripPayload(merged, { home_time_zone: current.home_time_zone, default_time_format: current.default_time_format });
   // Approximate timing not mentioned stays as it was.
   if (built.ok && !timingGiven && !(current.exact_start_date && current.exact_end_date)) built.payload.approximate_timing = current.approximate_timing ?? null;
   if (errors.length || !built.ok) return { ok: false, errors: [...errors, ...(built.ok ? [] : built.errors)] };
@@ -1101,6 +1109,7 @@ export function paymentsOut(rows: PaymentRow[] | undefined, homeZone: string) {
         paid: !!p.paid_at,
         paid_date: p.paid_at ? utcToLocal(p.paid_at, zone).date : null,
         time_zone: zone,
+        home_amount: p.home_amount ?? null,
       };
     })
     .sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''));

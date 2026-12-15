@@ -30,7 +30,6 @@ const ctx: TripContext = {
     approximate_timing: null,
     interests: [],
     home_time_zone: 'America/Toronto',
-    home_currency: 'CAD',
     default_time_format: '24h',
     archived_at: null,
   },
@@ -209,12 +208,12 @@ describe('update_entry payloads', () => {
 
 describe('add_trip payloads', () => {
   it('uses exact dates and the defaults from the owner\'s latest trip', () => {
-    const r = buildTripPayload({ name: 'Spring test', start_date: '2031-04-01', end_date: '2031-04-10' }, { home_time_zone: 'America/Toronto', home_currency: 'CAD', default_time_format: '24h' });
-    expect(r.ok && r.payload).toMatchObject({ exact_start_date: '2031-04-01', home_time_zone: 'America/Toronto', home_currency: 'CAD' });
+    const r = buildTripPayload({ name: 'Spring test', start_date: '2031-04-01', end_date: '2031-04-10' }, { home_time_zone: 'America/Toronto', default_time_format: '24h' });
+    expect(r.ok && r.payload).toMatchObject({ exact_start_date: '2031-04-01', home_time_zone: 'America/Toronto' });
   });
   it('accepts an approximate month, and asks for a home zone when there is no earlier trip', () => {
-    const m = buildTripPayload({ name: 'Later', month: '2031-09', home_time_zone: 'Europe/Lisbon', home_currency: 'eur' }, null);
-    expect(m.ok && m.payload).toMatchObject({ approximate_timing: { mode: 'month', month: '2031-09' }, home_currency: 'EUR' });
+    const m = buildTripPayload({ name: 'Later', month: '2031-09', home_time_zone: 'Europe/Lisbon' }, null);
+    expect(m.ok && m.payload).toMatchObject({ approximate_timing: { mode: 'month', month: '2031-09' }, home_time_zone: 'Europe/Lisbon' });
     const z = buildTripPayload({ name: 'Later' }, null);
     expect(!z.ok && z.errors.join(' ')).toMatch(/home_time_zone/);
   });
@@ -241,7 +240,7 @@ describe('results', () => {
 describe('update_trip (owner, Dec 13, 2026)', () => {
   const trip = {
     id: 'trip-1', name: 'Asia', exact_start_date: '2031-02-14', exact_end_date: '2031-03-09', approximate_timing: null,
-    interests: ['Food'], home_time_zone: 'America/Toronto', home_currency: 'CAD', default_time_format: '24h' as const, archived_at: null,
+    interests: ['Food'], home_time_zone: 'America/Toronto', default_time_format: '24h' as const, archived_at: null,
   };
   const payload = (r: ReturnType<typeof buildTripUpdate>) => {
     if (!r.ok) throw new Error(r.errors.join('; '));
@@ -250,7 +249,7 @@ describe('update_trip (owner, Dec 13, 2026)', () => {
 
   it('keeps what is not given and changes one end of the dates', () => {
     const r = buildTripUpdate(trip, { end_date: '2031-03-12' });
-    expect(payload(r)).toMatchObject({ id: 'trip-1', name: 'Asia', exact_start_date: '2031-02-14', exact_end_date: '2031-03-12', interests: ['Food'], home_currency: 'CAD' });
+    expect(payload(r)).toMatchObject({ id: 'trip-1', name: 'Asia', exact_start_date: '2031-02-14', exact_end_date: '2031-03-12', interests: ['Food'] });
     expect(r.ok && r.shrinks).toBe(false);
     expect(payload(buildTripUpdate(trip, { name: 'Asia 2031' }))).toMatchObject({ name: 'Asia 2031', exact_start_date: '2031-02-14', exact_end_date: '2031-03-09' });
   });
@@ -365,7 +364,7 @@ describe('payments and cancellation deadlines (doc 13 §10)', () => {
   it('saves each payment and deadline as the app stores them, marked To check', () => {
     const r = ok(buildEntryPayload(input, ctx, undefined, NOW));
     const pays = r.payload.payments as { label: string; amount: number; currency: string; due_at: string | null; due_time_zone: string | null; paid_at: string | null }[];
-    expect(pays[0]).toEqual({ label: 'Deposit', amount: 81.65, currency: 'CAD', due_at: null, due_time_zone: null, paid_at: NOW.toISOString() });
+    expect(pays[0]).toEqual({ label: 'Deposit', amount: 81.65, currency: 'CAD', due_at: null, due_time_zone: null, paid_at: NOW.toISOString(), home_amount: null });
     // Due at local midnight in the trip's home zone, like the app's own payments.
     expect(pays[1]).toMatchObject({ label: 'Balance', amount: 220.22, due_at: '2030-03-27T04:00:00.000Z', due_time_zone: 'America/Toronto', paid_at: null });
     const dls = r.payload.deadlines as { deadline_at: string; deadline_time_zone: string; description: string; penalty_text: string }[];

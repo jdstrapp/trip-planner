@@ -90,7 +90,7 @@ describe('entry draft -> payload', () => {
     const now = new Date('2030-04-01T12:00:00Z');
     const d = newDraft('t1', 'Europe/Lisbon', {
       title: 'Tour',
-      payments: [{ label: 'Deposit', amount: '100', currency: 'eur', due_date: '2030-03-01', paid: true, paid_at: null }],
+      payments: [{ label: 'Deposit', amount: '100', currency: 'eur', due_date: '2030-03-01', paid: true, paid_at: null, home_amount: '' }],
       deadlines: [{ date: '2030-04-20', time: '', description: 'Free cancellation', penalty_text: '' }],
     });
     const p = ok(draftToPayload(d, ctx, undefined, now));

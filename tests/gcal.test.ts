@@ -22,7 +22,7 @@ import { buildEntryPayload, type TripContext } from '../supabase/functions/trip-
 
 // Made-up test trip (not the owner's real plans): May 1–4, 2030, Lisbon then Porto.
 const ctx: TripContext = {
-  trip: { id: 'trip-1', name: 'Test trip', exact_start_date: '2030-05-01', exact_end_date: '2030-05-04', approximate_timing: null, interests: [], home_time_zone: 'Europe/Lisbon', home_currency: 'EUR', default_time_format: '24h', archived_at: null },
+  trip: { id: 'trip-1', name: 'Test trip', exact_start_date: '2030-05-01', exact_end_date: '2030-05-04', approximate_timing: null, interests: [], home_time_zone: 'Europe/Lisbon', default_time_format: '24h', archived_at: null },
   places: [{ id: 'pl-lis', name: 'Lisbon', country: 'Portugal', first_day: '2030-05-01', last_day: '2030-05-02', night_count: 2, sort_order: 1 }],
   days: [
     { id: 'd1', date: '2030-05-01', place_id: 'pl-lis', night_covered: true },

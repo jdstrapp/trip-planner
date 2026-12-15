@@ -97,7 +97,6 @@ export function validateTripForm(f: {
   month: string;
   year: string;
   home_time_zone: string;
-  home_currency: string;
 }, isDate: (s: string) => boolean, isZone: (s: string) => boolean): Record<string, string> {
   const e: Record<string, string> = {};
   if (!f.name.trim()) e.name = 'Give the trip a name.';
@@ -110,6 +109,5 @@ export function validateTripForm(f: {
   if (f.mode === 'month' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(f.month)) e.month = 'Enter the month as YYYY-MM.';
   if (f.mode === 'season' && !/^\d{4}$/.test(f.year)) e.year = 'Enter a four-digit year.';
   if (!isZone(f.home_time_zone)) e.home_time_zone = 'Enter a time zone such as America/Toronto.';
-  if (!/^[A-Z]{3}$/.test(f.home_currency)) e.home_currency = 'Enter a three-letter currency code such as CAD.';
   return e;
 }

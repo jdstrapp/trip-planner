@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { Notice } from '@/components/ui';
+import { MoneyProvider, useTripMoney } from '@/features/money/money';
 import { useEntries, usePlaceGuides, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
 import { defaultFilters } from '@/domain/filters';
 import { EntryDetails } from '@/features/entries/EntryDetails';
@@ -50,6 +51,7 @@ export default function WindowScreen() {
   const places = useMemo(() => trip.data?.places ?? [], [trip.data]);
   const days = useMemo(() => trip.data?.days ?? [], [trip.data]);
   const all = useMemo(() => entries.data ?? [], [entries.data]);
+  const money = useTripMoney(tripId, entries.data, trip.data?.places, guides.data);
   const place = params.place ? places.find((p) => p.id === params.place) : undefined;
   const what = kind === 'map' ? 'Map' : kind === 'guide' ? `Guide to ${place?.name ?? 'a place'}` : 'Details';
 
@@ -133,7 +135,11 @@ export default function WindowScreen() {
       </View>
     );
   }
-  return <View style={[styles.shell, pinned]}>{body}</View>;
+  return (
+    <MoneyProvider value={money}>
+      <View style={[styles.shell, pinned]}>{body}</View>
+    </MoneyProvider>
+  );
 }
 
 const pinned = (Platform.OS === 'web' ? { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0 } : null) as unknown as ViewStyle | null;

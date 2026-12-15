@@ -46,6 +46,7 @@ import {
 import { DropTarget, Draggable, NS_DROP, nsKey, TimePrompt, useItineraryDrag, type DragApi } from './ItineraryDrag';
 import { canUnschedule, type DropSpot } from './reorder';
 import { IssueLine } from './shared';
+import { useMoney } from '@/features/money/money';
 
 const AUTO = 'auto';
 
@@ -210,6 +211,7 @@ function Overview(p: ItineraryProps) {
 
 /** Deadlines and payments before the trip starts, by date, each opening its entry. */
 function BeforeTrip(p: ItineraryProps) {
+  const money_ = useMoney();
   const list = beforeTrip(p.entries, p.days, p.filters, p.today, p.trip.home_time_zone);
   const key = 'before-trip';
   const isClosed = p.closed[key] ?? false;
@@ -251,7 +253,7 @@ function BeforeTrip(p: ItineraryProps) {
                   <Text style={[styles.title, done && { color: colors.mute, fontWeight: '400' }]} numberOfLines={1}>
                     {`${d.status === 'paid' ? '✓ Paid' : d.what}: `}
                     {d.entry.title}
-                    <Text style={styles.facts}>{[d.amount != null ? money(d.amount, d.currency) : '', d.time ? formatTime(d.time, p.format) : ''].filter(Boolean).map((x) => `  ${x}`).join('')}</Text>
+                    <Text style={styles.facts}>{[d.amount != null ? `${money(d.amount, d.currency)}${money_.bracket(d.amount, d.currency)}` : '', d.time ? formatTime(d.time, p.format) : ''].filter(Boolean).map((x) => `  ${x}`).join('')}</Text>
                   </Text>
                 </View>
                 <Text style={[styles.statusText, { color: tone }]}>{DEADLINE_STATUS_LABEL[d.status]}</Text>

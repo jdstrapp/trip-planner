@@ -155,7 +155,7 @@ describe('maps function: hours', () => {
 
 describe('connector: opening hours', () => {
   const ctx: TripContext = {
-    trip: { id: 'trip-1', name: 'Test trip', exact_start_date: '2030-05-01', exact_end_date: '2030-05-02', approximate_timing: null, interests: [], home_time_zone: 'America/Toronto', home_currency: 'CAD', default_time_format: '24h', archived_at: null },
+    trip: { id: 'trip-1', name: 'Test trip', exact_start_date: '2030-05-01', exact_end_date: '2030-05-02', approximate_timing: null, interests: [], home_time_zone: 'America/Toronto', default_time_format: '24h', archived_at: null },
     places: [],
     days: [],
   };

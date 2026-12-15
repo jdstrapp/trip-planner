@@ -46,7 +46,6 @@ type Form = {
   year: string;
   interests: string[];
   home_time_zone: string;
-  home_currency: string;
 };
 
 function toForm(t: Trip | null): Form {
@@ -61,7 +60,6 @@ function toForm(t: Trip | null): Form {
     year: a?.mode === 'season' ? String(a.year) : '',
     interests: t?.interests ?? [],
     home_time_zone: t?.home_time_zone ?? deviceTimeZone(),
-    home_currency: t?.home_currency ?? 'CAD',
   };
 }
 
@@ -104,7 +102,7 @@ export function TripEditor({
 
   async function submit() {
     const e = validateTripForm(
-      { ...f, home_currency: f.home_currency.trim().toUpperCase(), home_time_zone: f.home_time_zone.trim() },
+      { ...f, home_time_zone: f.home_time_zone.trim() },
       isIsoDate,
       isValidTimeZone,
     );
@@ -123,7 +121,6 @@ export function TripEditor({
             : null,
       interests: f.interests,
       home_time_zone: f.home_time_zone.trim(),
-      home_currency: f.home_currency.trim().toUpperCase(),
       default_time_format: trip?.default_time_format ?? '24h',
     };
     try {
@@ -238,15 +235,6 @@ export function TripEditor({
             onChange={(z) => set('home_time_zone', z)}
             error={errors.home_time_zone}
             hint="Used for deadlines, and for new times when the place's zone isn't known."
-            style={styles.half}
-          />
-          <Field
-            label="Home currency"
-            value={f.home_currency}
-            onChangeText={(v) => set('home_currency', v)}
-            error={errors.home_currency}
-            autoCapitalize="characters"
-            maxLength={3}
             style={styles.half}
           />
         </Row>

@@ -44,6 +44,8 @@ import { whenText } from './present';
 import { checkOutOf, dateLine, nightsBetween, stageAfterDateChange, starred, toggleStar, unscheduledDraft } from './panel';
 import { dayText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
 import { hoursOf, hoursPlace, withGoogleHours } from './hoursFetch';
+import { useMoney } from '@/features/money/money';
+import { homeMoney, rateText, SOURCE_LABEL } from '@/domain/currency';
 
 type Props = {
   trip: Trip;
@@ -119,6 +121,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const isStay = d.type === 'Stay';
   const isTransport = d.type === 'Getting around';
   const ai = d.ai_fields;
+  const money_ = useMoney();
   const fmt = (t: string) => formatTime(t, format);
 
   // ---- Editing ------------------------------------------------------------------------------
@@ -228,7 +231,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     });
   const setStay = (patch: Partial<NonNullable<EntryDraft['stay']>>) => setD((p) => ({ ...p, stay: { ...(p.stay ?? emptyStay()), ...patch } }));
   const setBooking = (patch: Partial<NonNullable<EntryDraft['booking']>>) =>
-    setD((p) => ({ ...p, booking: { ...(p.booking ?? emptyBooking(trip.home_currency)), ...patch } }));
+    setD((p) => ({ ...p, booking: { ...(p.booking ?? emptyBooking(money_.home)), ...patch } }));
   const zoneOptions = (date: string | null | undefined, current: string) => tripZoneOptions(zones, { current, device: deviceTimeZone(), date });
   const zoneSuggestion = (date: string | null | undefined, placeId?: string | null) => {
     const place = placeAt(zones, date, placeId);
@@ -470,13 +473,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const showBooking = !d.parent_entry_id && (d.booking_status !== 'not_needed' || !bookingEmpty || d.payments.length > 0 || d.deadlines.length > 0 || editingBooking);
   const startBooking = () => {
     startEdit('booking', d);
-    set('booking', emptyBooking(trip.home_currency));
+    set('booking', emptyBooking(money_.home));
   };
 
   // "+ Add detail": only fields that are not already showing.
   const addPayment = () => {
     startEdit(`payment:${d.payments.length}`, d);
-    set('payments', [...d.payments, { label: '', amount: '', currency: b?.currency || trip.home_currency, due_date: '', paid: false, paid_at: null }]);
+    set('payments', [...d.payments, { label: '', amount: '', currency: b?.currency || money_.home, due_date: '', paid: false, paid_at: null, home_amount: '' }]);
   };
   const addDeadline = () => {
     startEdit(`deadline:${d.deadlines.length}`, d);
@@ -962,7 +965,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                   <FactRow label="Price" onPress={() => startEdit('booking')}>
                     <Text style={styles.value}>
                       {money(b.total, b.currency)}
+                      {money_.bracket(b.total, b.currency) ? <Text style={styles.mute}>{money_.bracket(b.total, b.currency)}</Text> : null}
                       {b.unit ? <Text style={styles.mute}> · {b.unit}</Text> : null}
+                      {usedRate(b.currency, money_) ? <Text style={styles.mute}>{`\n${usedRate(b.currency, money_)}`}</Text> : null}
                     </Text>
                   </FactRow>
                 ) : null}
@@ -1001,6 +1006,19 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                     <DateField label="Due" value={p.due_date} onChange={(v) => editPayment(i, { due_date: v })} error={err(`payments.${i}.due_date`)} style={styles.grow} />
                     <Checkbox label="Paid" checked={p.paid} onChange={() => editPayment(i, { paid: !p.paid, paid_at: p.paid ? null : p.paid_at })} />
                   </Row>
+                  {p.paid && p.currency.trim().toUpperCase() !== money_.home ? (
+                    <Row>
+                      <Field
+                        label={`Charged in ${money_.home} (optional)`}
+                        value={p.home_amount}
+                        onChangeText={(v) => editPayment(i, { home_amount: v })}
+                        inputMode="decimal"
+                        placeholder="From your card statement"
+                        error={err(`payments.${i}.home_amount`)}
+                        style={styles.grow}
+                      />
+                    </Row>
+                  ) : null}
                   <Button label="Remove this payment" variant="link" compact onPress={() => set('payments', d.payments.filter((_, j) => j !== i))} />
                 </Editor>
               ) : (
@@ -1011,6 +1029,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
                       {money(p.amount, p.currency) || 'Amount not set'}
                       {p.due_date && isIsoDate(p.due_date) ? ` ${p.paid ? 'paid' : 'due'} ${formatDate(p.due_date)}` : p.paid ? ' paid' : ''}
                     </Text>
+                    <Text style={styles.mute}>{paymentHome(p, money_)}</Text>
                     {p.label ? <Text style={styles.mute}> {p.label}</Text> : null}
                   </Text>
                 </FactRow>
@@ -1231,6 +1250,23 @@ const hoverRow = ({ hovered, pressed }: PressState) => [styles.titleRow, hovered
  * Google's address under the original (change G): grey with a tick when it looks right; amber,
  * with the reason, when it needs checking. Not editable: the original is what the owner edits.
  */
+/**
+ * A payment's home-currency amount: what the card charged when known, else converted (paid: at
+ * the payment date's rate, due: today's). " (CA$312, charged)" or " (CA$356)".
+ */
+function paymentHome(p: { amount: string; currency: string; paid: boolean; paid_at: string | null; home_amount: string }, m: ReturnType<typeof useMoney>): string {
+  const cur = p.currency.trim().toUpperCase();
+  if (!cur || cur === m.home) return '';
+  if (p.paid && p.home_amount.trim() && Number.isFinite(Number(p.home_amount))) return ` (${homeMoney(Number(p.home_amount), m.home)}, charged)`;
+  return m.bracket(p.amount, cur, p.paid ? p.paid_at?.slice(0, 10) : null);
+}
+
+/** "Rate: 1 EUR = CA$1.55 · Bank of Canada, Dec 11" for a price in another currency, else ''. */
+function usedRate(currency: string | null | undefined, m: ReturnType<typeof useMoney>): string {
+  const r = currency ? rateText(m.book, currency, m.home) : null;
+  return r ? `Rate: ${r.text} · ${SOURCE_LABEL[r.used.source]}, ${formatDate(r.used.date)}` : '';
+}
+
 function GoogleLine({ lookup, finding }: { lookup: Entry['address_lookup']; finding: boolean }) {
   if (finding) return <Text style={styles.mute}>Looking it up with Google…</Text>;
   if (!lookup) return <Text style={styles.mute}>Not looked up with Google yet</Text>;

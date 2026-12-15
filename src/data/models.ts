@@ -9,6 +9,8 @@ export type Profile = {
   id: string;
   display_name: string | null;
   time_format: TimeFormat;
+  /** Home currency for every trip (change I): prices show their amount in it. */
+  home_currency: string;
   /** Free-form owner preferences: the meal times ('07:00', '12:00', '19:00'). */
   ui_preferences: UiPreferences;
 };
@@ -75,7 +77,6 @@ export type Trip = {
   approximate_timing: ApproximateTiming | null;
   interests: string[];
   home_time_zone: string;
-  home_currency: string;
   default_time_format: TimeFormat;
   /** The public address while published (Phase 6); a new one each time it is published. */
   public_slug?: string | null;
@@ -143,6 +144,8 @@ export type Payment = {
   due_at: string | null;
   due_time_zone: string | null;
   paid_at: string | null;
+  /** What the card charged in the home currency, when known (wins over a converted amount). */
+  home_amount: number | null;
 };
 
 export type Deadline = {
@@ -225,6 +228,5 @@ export type TripPayload = {
   approximate_timing: ApproximateTiming | null;
   interests: string[];
   home_time_zone: string;
-  home_currency: string;
   default_time_format: TimeFormat;
 };

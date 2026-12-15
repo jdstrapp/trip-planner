@@ -167,9 +167,9 @@ describe('deadlines', () => {
       booking_status: 'booked',
       deadlines: [{ deadline_at: at('2030-04-10', '12:00'), deadline_time_zone: 'UTC', description: null, penalty_text: null }],
       payments: [
-        { label: 'Deposit', amount: 100, currency: 'EUR', due_at: at('2030-04-01', '00:00'), due_time_zone: 'UTC', paid_at: null },
-        { label: 'Balance', amount: 200, currency: 'EUR', due_at: at('2030-04-30', '00:00'), due_time_zone: 'UTC', paid_at: null },
-        { label: 'Paid one', amount: 5, currency: 'EUR', due_at: at('2030-03-01', '00:00'), due_time_zone: 'UTC', paid_at: '2030-02-01' },
+        { label: 'Deposit', amount: 100, currency: 'EUR', due_at: at('2030-04-01', '00:00'), due_time_zone: 'UTC', paid_at: null, home_amount: null },
+        { label: 'Balance', amount: 200, currency: 'EUR', due_at: at('2030-04-30', '00:00'), due_time_zone: 'UTC', paid_at: null, home_amount: null },
+        { label: 'Paid one', amount: 5, currency: 'EUR', due_at: at('2030-03-01', '00:00'), due_time_zone: 'UTC', paid_at: '2030-02-01', home_amount: null },
       ],
     });
     const tobook = entry({ booking_status: 'to_book', booking: { confirmation_number: null, total: null, currency: null, unit: null, booked_through: null, booked_on: null, terms: null, book_by: '2030-04-05', booking_phone: null } });

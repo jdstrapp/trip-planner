@@ -5,6 +5,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDim
 import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
 import { Button, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
+import { MoneyProvider, useTripMoney } from '@/features/money/money';
 import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
 import type { Entry, EntryPayload } from '@/data/models';
 import { autoZone, placeAt, type ZoneContext } from '@/domain/zones';
@@ -155,6 +156,8 @@ export default function TripScreen() {
   const places = useMemo(() => trip.data?.places ?? [], [trip.data]);
   const days = useMemo(() => trip.data?.days ?? [], [trip.data]);
   const all = useMemo(() => entries.data ?? [], [entries.data]);
+  // Rates for the CAD amount on every price (V1.3).
+  const money = useTripMoney(id, entries.data, trip.data?.places, guides.data);
   // Fall back to the whole trip if the chosen place or day no longer exists after a save.
   const scope = useMemo<Scope>(
     () =>
@@ -843,59 +846,61 @@ export default function TripScreen() {
   const setPane = (k: keyof Panes) => (v: number) => setPanes((p) => ({ ...p, [k]: clampPane(k, v) }));
 
   return (
-    <View style={[styles.shell, pinned]}>
-      <TopBanner
-        name={t.name}
-        onBack={() => router.replace('/trips')}
-        onEditTrip={() => setEditingTrip(true)}
-        filters={filters}
-        onFilters={setFilters}
-        types={typeOptions(all)}
-        onSearch={() => setSearching(true)}
-        onAdd={() => setAdding({})}
-        onShare={() => setSharing(true)}
-        published={!!t.published_at}
-        compact={!wide}
-      />
-      <View ref={columnsRef} style={styles.columns} onLayout={(e) => setColsWidth(Math.round(e.nativeEvent.layout.width))}>
-        {medium ? (
-          <>
-            <View style={{ width: sideW, flexShrink: 0 }}>
-              <Sidebar places={places} days={days} scope={scope} onScope={changeScope} />
-            </View>
-            {wide ? <Splitter label="Resize sidebar" value={panes.side} dir={1} onChange={setPane('side')} /> : null}
-          </>
-        ) : null}
-        <View style={styles.mainCol}>{main}</View>
-        {details && wide ? (
-          <>
-            <Splitter label="Resize details panel" value={panes.details} dir={-1} onChange={setPane('details')} />
-            <View style={{ width: detailsW, flexShrink: 0, overflow: 'hidden' }}>{details}</View>
-          </>
-        ) : null}
-        {details && !wide ? <View style={[styles.overlay, medium ? { width: detailsW, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
-      </View>
+    <MoneyProvider value={money}>
+      <View style={[styles.shell, pinned]}>
+        <TopBanner
+          name={t.name}
+          onBack={() => router.replace('/trips')}
+          onEditTrip={() => setEditingTrip(true)}
+          filters={filters}
+          onFilters={setFilters}
+          types={typeOptions(all)}
+          onSearch={() => setSearching(true)}
+          onAdd={() => setAdding({})}
+          onShare={() => setSharing(true)}
+          published={!!t.published_at}
+          compact={!wide}
+        />
+        <View ref={columnsRef} style={styles.columns} onLayout={(e) => setColsWidth(Math.round(e.nativeEvent.layout.width))}>
+          {medium ? (
+            <>
+              <View style={{ width: sideW, flexShrink: 0 }}>
+                <Sidebar places={places} days={days} scope={scope} onScope={changeScope} />
+              </View>
+              {wide ? <Splitter label="Resize sidebar" value={panes.side} dir={1} onChange={setPane('side')} /> : null}
+            </>
+          ) : null}
+          <View style={styles.mainCol}>{main}</View>
+          {details && wide ? (
+            <>
+              <Splitter label="Resize details panel" value={panes.details} dir={-1} onChange={setPane('details')} />
+              <View style={{ width: detailsW, flexShrink: 0, overflow: 'hidden' }}>{details}</View>
+            </>
+          ) : null}
+          {details && !wide ? <View style={[styles.overlay, medium ? { width: detailsW, borderLeftWidth: 1, borderLeftColor: colors.line } : styles.overlayFull]}>{details}</View> : null}
+        </View>
 
-      <AutoLookup entries={all} needs={needsAutoLookup} run={lookUpEntry} />
-      <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
-      <AutoLookup entries={all} needs={(e) => !!needsLocal(e, countryOf(e))} run={fillLocal} />
-      <AutoLookup entries={all} needs={(e) => !e.archived_at && placeIdStale(e.address_lookup)} run={refreshId} />
-      <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
-      <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
-      <AddDialog
-        visible={adding !== null}
-        onClose={() => {
-          setAdding(null);
-          setAddFor(null);
-        }}
-        onStart={startAdd}
-        initial={adding ?? undefined}
-      />
-      <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
-      <ShareDialog visible={sharing} trip={t} onClose={() => setSharing(false)} />
-      {guideOverlay}
-      <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
-    </View>
+        <AutoLookup entries={all} needs={needsAutoLookup} run={lookUpEntry} />
+        <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
+        <AutoLookup entries={all} needs={(e) => !!needsLocal(e, countryOf(e))} run={fillLocal} />
+        <AutoLookup entries={all} needs={(e) => !e.archived_at && placeIdStale(e.address_lookup)} run={refreshId} />
+        <Toast message={toast?.message ?? null} onUndo={toast?.undo ? undo : undefined} onDone={dismissToast} />
+        <SearchDialog visible={searching} onClose={() => setSearching(false)} onOpen={openResult} data={{ entries: all, places, days }} />
+        <AddDialog
+          visible={adding !== null}
+          onClose={() => {
+            setAdding(null);
+            setAddFor(null);
+          }}
+          onStart={startAdd}
+          initial={adding ?? undefined}
+        />
+        <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
+        <ShareDialog visible={sharing} trip={t} onClose={() => setSharing(false)} />
+        {guideOverlay}
+        <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
+      </View>
+    </MoneyProvider>
   );
 }
 

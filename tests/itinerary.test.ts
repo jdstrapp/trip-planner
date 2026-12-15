@@ -210,7 +210,7 @@ describe('stop numbers (map and Itinerary match)', () => {
 describe('before the trip', () => {
   it('lists deadlines and payments dated before the first day, by the filter', async () => {
     const { beforeTrip } = await import('../src/features/plan/itineraryRules');
-    const pay = (date: string) => ({ label: 'Deposit', amount: 100, currency: 'EUR', due_at: `${date}T00:00:00.000Z`, due_time_zone: 'UTC', paid_at: null });
+    const pay = (date: string) => ({ label: 'Deposit', amount: 100, currency: 'EUR', due_at: `${date}T00:00:00.000Z`, due_time_zone: 'UTC', paid_at: null, home_amount: null });
     const booked = entry({ title: 'Hotel', booking_status: 'booked', payments: [pay('2030-03-01'), pay('2030-05-02')] });
     const idea = entry({ title: 'Tour', stage: 'idea', booking_status: 'booked', payments: [pay('2030-04-01')] });
     const list = beforeTrip([booked, idea], days, all, '2030-01-01', 'UTC');
