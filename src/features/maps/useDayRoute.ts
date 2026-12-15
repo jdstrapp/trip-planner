@@ -74,6 +74,7 @@ export function useDayRoute(day: TripDay | null, all: Entry[], shown: Entry[], p
   const lines: MapLine[] = useMemo(
     () =>
       legs.flatMap((l): MapLine[] => {
+        if (l.same) return [];
         if (l.leg?.polyline) return [{ encoded: l.leg.polyline }];
         // A flight, or no road path known: a dashed straight line, only when both ends are on the map.
         return l.from.at && l.to.at ? [{ path: [{ lat: l.from.at.lat, lng: l.from.at.lng }, { lat: l.to.at.lat, lng: l.to.at.lng }] }] : [];

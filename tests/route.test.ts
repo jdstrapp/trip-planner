@@ -93,6 +93,33 @@ describe('day route', () => {
     expect(legPlan(stops[2], stops[3], 45)).toEqual({ kind: 'booked', minutes: 45 });
   });
 
+  it('gives no travel line where a ride ends at the next stop (the transfer to the hotel)', () => {
+    const flight = entry({ title: 'BR 391', transport: { transport_mode: 'flight', origin: 'Taipei (TPE)', destination: 'Ho Chi Minh City (SGN)' } as Entry['transport'] });
+    const transfer = entry({ title: 'Airport transfer', transport: { transport_mode: 'ride', origin: 'Tan Son Nhat (SGN)', destination: 'La Siesta Premium Saigon' } as Entry['transport'] });
+    const siesta = { ...hotel('La Siesta Premium Saigon'), latitude: 10.77, longitude: 106.7, custom_metadata: { leg_mode: 'ride' } };
+    // The transfer's end was looked up elsewhere: the name still says it is the hotel.
+    const pins = new Map([[`${flight.id}:to`, { lat: 10.818, lng: 106.659 }], [`${transfer.id}:from`, { lat: 10.8185, lng: 106.6592 }], [`${transfer.id}:to`, { lat: 10.9, lng: 106.9 }]]);
+    const stops = routeStops({
+      entries: [flight, transfer],
+      startHotel: null,
+      endHotel: siesta,
+      timeOf: () => null,
+      transportTimes: (e) => (e.id === flight.id ? { dep: null, arr: 695 } : { dep: 735, arr: 780 }),
+      endpoint: (e, end) => {
+        const p = pins.get(`${e.id}:${end}`);
+        return p ? { ...p, pin: 'exact' as const } : null;
+      },
+    });
+    expect(stops.map((s) => s.title)).toEqual(['Ho Chi Minh City (SGN)', 'Tan Son Nhat (SGN)', 'La Siesta Premium Saigon', 'La Siesta Premium Saigon']);
+    expect(legPlan(stops[0], stops[1])).toEqual({ kind: 'same' }); // off the plane, onto the transfer: same airport
+    expect(legPlan(stops[1], stops[2], 45)).toEqual({ kind: 'booked', minutes: 45 });
+    expect(legPlan(stops[2], stops[3])).toEqual({ kind: 'same' }); // the transfer ends at the hotel
+    // Two ordinary sights side by side keep their short walk.
+    const cafe = entry({ title: 'Cafe' });
+    const two = routeStops({ entries: [museum, cafe], startHotel: null, endHotel: null, timeOf: (e) => (e.id === museum.id ? 600 : 700) });
+    expect(legPlan(two[0], two[1]).kind).toBe('fetch');
+  });
+
   it('looks up airports and stations by their names', () => {
     expect(transportQuery('TPE', 'flight')).toBe('TPE airport');
     expect(transportQuery('Ga Hà Nội', 'train')).toBe('Ga Hà Nội');

@@ -2,6 +2,7 @@
 // you woke up in and tonight's hotel, and how each leg is travelled. Plain deterministic code:
 // travel times come from the maps function, never from AI.
 import type { Entry } from '@/data/models';
+import { metresBetween, SAME_SPOT_M } from './addressCheck';
 
 export type LegMode = 'walk' | 'transit' | 'ride' | 'drive';
 /** A place's way of getting around when a walk is too long (owner can change it per place). */
@@ -135,11 +136,27 @@ export type LegPlan =
   | { kind: 'skip'; reason: string }
   /** The booked ride, train or flight itself: its own times, no lookup. */
   | { kind: 'booked'; minutes: number | null }
+  /** No travel: a ride, train or flight ends (or starts) where the next (or last) stop is. */
+  | { kind: 'same' }
   | { kind: 'fetch'; override: LegMode | null };
+
+const plainName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Whether one end of a ride, train or flight is the same place as the stop beside it: the airport
+ * transfer that ends at the hotel, then the hotel itself. Same name, or pins within SAME_SPOT_M.
+ */
+export function sameSpot(a: Stop, b: Stop): boolean {
+  const end = (s: Stop) => s.kind === 'from' || s.kind === 'to';
+  if (!end(a) && !end(b)) return false;
+  if (plainName(a.title) && plainName(a.title) === plainName(b.title)) return true;
+  return !!a.at && !!b.at && a.at.pin === 'exact' && b.at.pin === 'exact' && metresBetween(a.at, b.at) <= SAME_SPOT_M;
+}
 
 /** What to do for the leg between two stops: approximate or missing pins give no travel time. */
 export function legPlan(from: Stop, to: Stop, bookedMinutes?: number | null): LegPlan {
   if (to.via || (from.kind === 'from' && to.kind === 'to' && from.entry.id === to.entry.id)) return { kind: 'booked', minutes: bookedMinutes ?? null };
+  if (sameSpot(from, to)) return { kind: 'same' };
   if (!from.at || !to.at) return { kind: 'skip', reason: 'No travel time: a stop is not on the map yet.' };
   if (from.at.pin === 'approximate' || to.at.pin === 'approximate') return { kind: 'skip', reason: 'No travel time: a pin is only approximate.' };
   return { kind: 'fetch', override: legOverride(to.entry) };

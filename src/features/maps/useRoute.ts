@@ -15,6 +15,8 @@ export type RouteLeg = {
   skip: string | null;
   /** The booked ride, train or flight between its own two ends. */
   booked: { minutes: number | null } | null;
+  /** No travel: a ride, train or flight ends where the next stop is (no line, no time). */
+  same: boolean;
   leg: Leg | null;
   /** The walking time when a longer leg uses another mode, for context. */
   walkMinutes: number | null;
@@ -59,6 +61,7 @@ export function useRouteLegs(stops: Stop[], placeMode: PlaceMode | null): RouteL
       to,
       skip: plan.kind === 'skip' ? plan.reason : null,
       booked: plan.kind === 'booked' ? { minutes: plan.minutes } : null,
+      same: plan.kind === 'same',
       leg: r.data?.leg ?? null,
       walkMinutes: r.data?.walkMinutes ?? null,
       mode: r.data?.mode ?? (plan.kind === 'fetch' ? plan.override : null),

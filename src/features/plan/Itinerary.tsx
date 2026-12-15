@@ -335,7 +335,7 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
   // The leg that brings you to each row (the first one to that entry), and any leg left over
   // (back to tonight's hotel when you do not arrive there today).
   const legTo = new Map<string, RouteLeg>();
-  for (const l of route.legs) if (!l.booked && !legTo.has(l.to.entry.id)) legTo.set(l.to.entry.id, l);
+  for (const l of route.legs) if (!l.booked && !l.same && !legTo.has(l.to.entry.id)) legTo.set(l.to.entry.id, l);
   const used = new Set<RouteLeg>();
   const rows: ReactNode[] = [];
   let prevEnd: number | null = null;
@@ -370,7 +370,7 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
     );
     prevEnd = end;
   });
-  const home = route.legs.find((l) => !l.booked && !used.has(l) && l.to.role === 'end');
+  const home = route.legs.find((l) => !l.booked && !l.same && !used.has(l) && l.to.role === 'end');
   if (showLegs && home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} placeMode={p.placeMode} free={null} onLegMode={p.onLegMode} back />));
 
   return (
