@@ -332,7 +332,15 @@ function EstimatesDialog({ tripId, place, guide, currency, tourNights, onClose }
         <Field label="Rooms" value={f.rooms} onChangeText={(v) => setF({ ...f, rooms: v })} inputMode="numeric" style={{ flex: 1 }} />
         <Field label="Tables" value={f.tables} onChangeText={(v) => setF({ ...f, tables: v })} inputMode="numeric" style={{ flex: 1 }} />
       </View>
-      {ai.room_rate || ai.meal_rate ? <Text style={[styles.text, { color: colors.amber }]}>Amber values were suggested by Claude. Saving marks them checked.</Text> : null}
+      {ai.room_rate || ai.meal_rate ? (
+        <Text style={[styles.text, { color: colors.amber }]}>
+          Amber values were suggested by Claude
+          {[...new Set([guide?.sources?.room_rate, guide?.sources?.meal_rate].filter(Boolean))].length
+            ? ` (source: ${[...new Set([guide?.sources?.room_rate, guide?.sources?.meal_rate].filter(Boolean))].join(', ')})`
+            : ''}
+          . Saving marks them checked.
+        </Text>
+      ) : null}
       {err ? <Notice tone="error">{err}</Notice> : null}
       <Text style={[styles.text, { color: colors.mute }]}>
         {place.night_count} night{place.night_count === 1 ? '' : 's'} here
