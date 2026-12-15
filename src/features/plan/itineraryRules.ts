@@ -2,7 +2,7 @@
 // Plain, deterministic code: which days and entries a scope shows, the day words, night counts,
 // free time between rows, the Not scheduled list and the counts for the overview line.
 import type { Entry, Place, TripDay } from '@/data/models';
-import { deadlines, isLive, isPlanned, localSpan, plannedOnDay, tripIssues, type DeadlineItem } from '@/domain/alerts';
+import { deadlines, isLive, isPlanned, datedOnDay, localSpan, plannedOnDay, tripIssues, type DeadlineItem } from '@/domain/alerts';
 import { addDays, daysBetween } from '@/domain/dates';
 import { groupOf, GROUP_ORDER } from '@/domain/entryTypes';
 import { applyFilters, matchesAlert, type Filters } from '@/domain/filters';
@@ -141,7 +141,9 @@ export type ScopePin = { entry: Entry; role: 'hotel' | 'planned' | 'idea' };
 export function scopePins(scope: Scope, entries: Entry[], days: TripDay[], filters: Filters): { pins: ScopePin[]; hidden: number } {
   const placeId = scopePlaceId(scope, days);
   const day = scope.kind === 'day' ? days.find((d) => d.id === scope.id) : undefined;
-  const onDay = day ? new Set(plannedOnDay(day, entries).map((e) => e.id)) : null;
+  // Everything dated that day, Planned or not: a starred entry with a date is on the day's map
+  // too, as a small pin without a number (owner, Dec 15, 2026).
+  const onDay = day ? new Set(entries.filter((e) => !e.archived_at && datedOnDay(day, e)).map((e) => e.id)) : null;
   const inScope = (e: Entry) => {
     if (e.transport || e.breakfast_of) return false;
     if (scope.kind === 'trip') return true;

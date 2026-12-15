@@ -170,6 +170,18 @@ describe('map pins (change M)', () => {
     const r = scopePins({ kind: 'day', id: 'd1' }, [...list, later], days, all);
     expect(r.pins.map((p) => p.entry.title)).toEqual(['Hotel', 'Sight', 'Cafe']);
   });
+
+  it('a day shows its starred (not Planned) dated entries as small pins', () => {
+    const starred = entry({ title: 'Lunch spot', type: 'Restaurants', place_id: 'lis', day_id: 'd1', stage: 'shortlisted' });
+    const other = entry({ title: 'Other day', place_id: 'lis', day_id: 'd2', stage: 'shortlisted' });
+    const r = scopePins({ kind: 'day', id: 'd1' }, [...list, starred, other], days, all);
+    expect(r.pins.map((p) => [p.entry.title, p.role])).toEqual([
+      ['Hotel', 'hotel'],
+      ['Sight', 'planned'],
+      ['Cafe', 'idea'],
+      ['Lunch spot', 'idea'],
+    ]);
+  });
 });
 
 describe('distance', () => {

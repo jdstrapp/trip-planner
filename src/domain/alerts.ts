@@ -252,13 +252,15 @@ export function checkOutDay(e: Entry): string | null {
 
 /** Planned/Done entries on a day: stays covering the night or checking out, and anything dated that day. */
 export function plannedOnDay(day: TripDay, entries: Entry[]): Entry[] {
-  return entries.filter((e) => {
-    if (!isPlanned(e)) return false;
-    if (e.stay) return stayCoversNight(e, day.date) || checkOutDay(e) === day.date;
-    if (e.day_id === day.id) return true;
-    const span = localSpan(e);
-    return !!span && (span.startDate === day.date || (span.endDate !== null && span.startDate < day.date && day.date <= span.endDate));
-  });
+  return entries.filter((e) => isPlanned(e) && datedOnDay(day, e));
+}
+
+/** The entry falls on this day by its date, whatever its stage (Planned or not). */
+export function datedOnDay(day: TripDay, e: Entry): boolean {
+  if (e.stay) return stayCoversNight(e, day.date) || checkOutDay(e) === day.date;
+  if (e.day_id === day.id) return true;
+  const span = localSpan(e);
+  return !!span && (span.startDate === day.date || (span.endDate !== null && span.startDate < day.date && day.date <= span.endDate));
 }
 
 /** How a stay reads on a given day. */
