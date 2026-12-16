@@ -17,6 +17,8 @@ export type RouteLeg = {
   booked: { minutes: number | null } | null;
   /** No travel: a ride, train or flight ends where the next stop is (no line, no time). */
   same: boolean;
+  /** A pin is only approximate: the time is an estimate and is shown as one. */
+  approx: boolean;
   leg: Leg | null;
   /** The walking time when a longer leg uses another mode, for context. */
   walkMinutes: number | null;
@@ -62,6 +64,7 @@ export function useRouteLegs(stops: Stop[], placeMode: PlaceMode | null): RouteL
       skip: plan.kind === 'skip' ? plan.reason : null,
       booked: plan.kind === 'booked' ? { minutes: plan.minutes } : null,
       same: plan.kind === 'same',
+      approx: plan.kind === 'fetch' && !!plan.approx,
       leg: r.data?.leg ?? null,
       walkMinutes: r.data?.walkMinutes ?? null,
       mode: r.data?.mode ?? (plan.kind === 'fetch' ? plan.override : null),

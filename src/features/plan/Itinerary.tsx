@@ -13,7 +13,7 @@ import { allDayItems, calEvents, nightOf, type AllDayItem, type CalEvent } from 
 import { formatDate } from '@/domain/dates';
 import { applyFilters, type AlertFilter, type Filters } from '@/domain/filters';
 import { dayText, hasHours, HOURS_KEY, visitNote, weekdayOf, type OpeningHours } from '@/domain/hours';
-import { DEFAULT_PLACE_MODE, LEG_MODES, legText, PLACE_MODES, type LegMode, type PlaceMode } from '@/domain/route';
+import { dayDistanceParts, DEFAULT_PLACE_MODE, distanceTotals, kmText, LEG_MODES, legText, PLACE_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { formatTime, utcToLocal, type TimeFormat } from '@/domain/time';
 import { entryIcon, minutesText } from '@/features/calendar/parts';
 import { money } from '@/features/entries/facts';
@@ -372,6 +372,9 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
   });
   const home = route.legs.find((l) => !l.booked && !l.same && !used.has(l) && l.to.role === 'end');
   if (showLegs && home && timed.length) rows.push(target('home', { prev: prevEnd, next: null }, 'fill', <LegLine leg={home} placeMode={p.placeMode} free={null} onLegMode={p.onLegMode} back />));
+  // The day's distance by mode (approximate: booked trips count as a straight line).
+  const totals = showLegs ? distanceTotals(dayDistanceParts(route.legs)) : [];
+  if (totals.length) rows.push(<Text key="km" style={styles.leg}>{`Travel today, approx.: ${totals.map((t) => `${t.label} ${kmText(t.meters)}`).join(' · ')}`}</Text>);
 
   return (
     <View style={styles.day}>
@@ -419,7 +422,9 @@ function LegLine({ leg, placeMode, free, onLegMode, back, from }: { leg: RouteLe
       : leg.error
         ? leg.error
         : leg.leg && leg.mode
-          ? legText(leg.leg.minutes, leg.mode)
+          ? leg.approx
+            ? `about ${legText(leg.leg.minutes, leg.mode)} (location approximate)`
+            : legText(leg.leg.minutes, leg.mode)
           : leg.mode === 'transit'
             ? 'No transit route found: try Ride'
             : 'No route found';

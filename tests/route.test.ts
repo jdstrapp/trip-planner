@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry } from '../src/data/models';
-import { bookedText, chooseMode, durationText, legPlan, legText, onePlace, pinState, routeStops, transportQuery } from '../src/domain/route';
+import { bookedKind, bookedText, chooseMode, dayDistanceParts, distanceTotals, durationText, kmText, legPlan, legText, onePlace, pinState, routeStops, transportQuery, type Stop } from '../src/domain/route';
 
 // Made-up test data: one day with a hotel, two sights and a ride.
 let n = 0;
@@ -43,14 +43,14 @@ describe('day route', () => {
     expect(only).toHaveLength(1);
   });
 
-  it('gives no travel time for missing or approximate pins', () => {
+  it('gives no travel time for missing pins, and an estimate marked approximate for approximate ones', () => {
     const rough = entry({ pin_status: 'approximate' });
     const none = entry({ pin_status: 'missing', latitude: null, longitude: null });
     expect(pinState(rough)).toBe('approximate');
     expect(pinState(none)).toBe('missing');
     const stops = routeStops({ entries: [museum, rough, none, lunch], startHotel: null, endHotel: null, timeOf: () => 600 });
     const by = (title: string) => stops.find((s) => s.title === title)!;
-    expect(legPlan(by('Museum'), by(rough.title)).kind).toBe('skip');
+    expect(legPlan(by('Museum'), by(rough.title))).toEqual({ kind: 'fetch', override: null, approx: true });
     expect(legPlan(by(none.title), by('Museum')).kind).toBe('skip');
     expect(legPlan(by('Museum'), by('Lunch'))).toEqual({ kind: 'fetch', override: null });
     const ridden = entry({ title: 'Bar', custom_metadata: { leg_mode: 'ride' } });
@@ -118,6 +118,32 @@ describe('day route', () => {
     const cafe = entry({ title: 'Cafe' });
     const two = routeStops({ entries: [museum, cafe], startHotel: null, endHotel: null, timeOf: (e) => (e.id === museum.id ? 600 : 700) });
     expect(legPlan(two[0], two[1]).kind).toBe('fetch');
+  });
+
+  it('totals the day by mode: route distances, booked trips as a straight line', () => {
+    const flight = entry({ title: 'BR 391', transport: { transport_mode: 'flight', origin: 'TPE', destination: 'SGN' } as Entry['transport'] });
+    const stop = (e: Entry, kind: Stop['kind'], at: Stop['at']): Stop => ({ key: `${e.id}:${kind}`, entry: e, mark: '', role: 'stop', kind, title: e.title, at });
+    const tpe = stop(flight, 'from', { lat: 25.08, lng: 121.23, pin: 'exact' });
+    const sgn = stop(flight, 'to', { lat: 10.82, lng: 106.66, pin: 'exact' });
+    const m = stop(museum, 'stop', { lat: 10.77, lng: 106.7, pin: 'exact' });
+    const l = stop(lunch, 'stop', { lat: 10.78, lng: 106.7, pin: 'approximate' });
+    const parts = dayDistanceParts([
+      { from: tpe, to: sgn, booked: { minutes: 205 }, leg: null, mode: null },
+      { from: sgn, to: m, booked: null, leg: { meters: 9400 }, mode: 'ride' },
+      { from: m, to: l, booked: null, leg: { meters: 1200 }, mode: 'walk' },
+      { from: l, to: m, booked: null, leg: { meters: 1300 }, mode: 'walk' },
+      { from: m, to: m, same: true, booked: null, leg: null, mode: null },
+      { from: m, to: l, booked: null, leg: null, mode: 'walk' }, // no route found: not counted
+    ]);
+    const totals = distanceTotals(parts);
+    expect(totals.map((t) => t.label)).toEqual(['Walk', 'Ride', 'Flight']);
+    expect(kmText(totals[0].meters)).toBe('2.5 km');
+    expect(kmText(totals[1].meters)).toBe('9.4 km');
+    expect(totals[2].meters).toBeGreaterThan(2_000_000); // Taipei to Saigon, about 2,200 km in a straight line
+    expect(kmText(2_203_400)).toBe('2,203 km');
+    expect(kmText(30)).toBe('0.1 km');
+    expect(bookedKind('rental_car')).toBe('drive');
+    expect(bookedKind('ride')).toBe('ride');
   });
 
   it('looks up airports and stations by their names', () => {

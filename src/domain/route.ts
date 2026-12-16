@@ -1,6 +1,7 @@
 // Day route (Phase 5, FR-10): the stops of a day in time order, numbered, between the hotel
 // you woke up in and tonight's hotel, and how each leg is travelled. Plain deterministic code:
-// travel times come from the maps function, never from AI.
+// travel times and distances come from the maps function (or a straight line for a booked
+// ride, train or flight), never from AI.
 import type { Entry } from '@/data/models';
 import { metresBetween, SAME_SPOT_M } from './addressCheck';
 
@@ -138,7 +139,8 @@ export type LegPlan =
   | { kind: 'booked'; minutes: number | null }
   /** No travel: a ride, train or flight ends (or starts) where the next (or last) stop is. */
   | { kind: 'same' }
-  | { kind: 'fetch'; override: LegMode | null };
+  /** `approx`: a pin is only approximate, so the time is an estimate and says so (owner, Dec 15, 2026). */
+  | { kind: 'fetch'; override: LegMode | null; approx?: true };
 
 const plainName = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -158,8 +160,52 @@ export function legPlan(from: Stop, to: Stop, bookedMinutes?: number | null): Le
   if (to.via || (from.kind === 'from' && to.kind === 'to' && from.entry.id === to.entry.id)) return { kind: 'booked', minutes: bookedMinutes ?? null };
   if (sameSpot(from, to)) return { kind: 'same' };
   if (!from.at || !to.at) return { kind: 'skip', reason: 'No travel time: a stop is not on the map yet.' };
-  if (from.at.pin === 'approximate' || to.at.pin === 'approximate') return { kind: 'skip', reason: 'No travel time: a pin is only approximate.' };
+  if (from.at.pin === 'approximate' || to.at.pin === 'approximate') return { kind: 'fetch', override: legOverride(to.entry), approx: true };
   return { kind: 'fetch', override: legOverride(to.entry) };
+}
+
+/** How a day's distance is grouped: the leg modes, then booked trains, buses, ferries and flights. */
+export type DistanceKind = LegMode | 'train' | 'bus' | 'ferry' | 'flight';
+const DISTANCE_ORDER: { kind: DistanceKind; label: string }[] = [
+  ...LEG_MODES.map((m) => ({ kind: m.value as DistanceKind, label: m.label })),
+  { kind: 'train', label: 'Train' },
+  { kind: 'bus', label: 'Bus' },
+  { kind: 'ferry', label: 'Ferry' },
+  { kind: 'flight', label: 'Flight' },
+];
+
+/** The distance group of a booked ride, train or flight (a rental car counts as driving). */
+export function bookedKind(mode: string | null | undefined): DistanceKind {
+  return mode === 'flight' || mode === 'train' || mode === 'bus' || mode === 'ferry' ? mode : mode === 'rental_car' ? 'drive' : 'ride';
+}
+
+/** A day's distance by mode, in a fixed order, leaving out modes with nothing. */
+export function distanceTotals(parts: { kind: DistanceKind; meters: number }[]): { kind: DistanceKind; label: string; meters: number }[] {
+  return DISTANCE_ORDER.map((d) => ({ ...d, meters: parts.filter((p) => p.kind === d.kind).reduce((s, p) => s + p.meters, 0) })).filter((d) => d.meters > 0);
+}
+
+/**
+ * The distance of each of a day's legs: the route's own distance, or for a booked ride, train or
+ * flight the straight line between its two ends (so every total is approximate).
+ */
+export function dayDistanceParts(
+  legs: { from: Stop; to: Stop; same?: boolean; booked: unknown; leg: { meters: number } | null; mode: LegMode | null }[],
+): { kind: DistanceKind; meters: number }[] {
+  const out: { kind: DistanceKind; meters: number }[] = [];
+  for (const l of legs) {
+    if (l.same) continue;
+    if (l.booked) {
+      if (l.from.at && l.to.at) out.push({ kind: bookedKind((l.to.via ?? l.to.entry).transport?.transport_mode), meters: metresBetween(l.from.at, l.to.at) });
+    } else if (l.leg && l.mode) out.push({ kind: l.mode, meters: l.leg.meters });
+  }
+  return out;
+}
+
+/** "0.4 km", "3.2 km", "14 km", "1,180 km". */
+export function kmText(meters: number): string {
+  const km = meters / 1000;
+  if (km < 10) return `${Math.max(0.1, Math.round(km * 10) / 10)} km`;
+  return `${Math.round(km).toLocaleString('en-US')} km`;
 }
 
 /** The owner's choice for the leg arriving at this entry (kept in its extra details). */
