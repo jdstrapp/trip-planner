@@ -1,13 +1,13 @@
 // Week view: seven days in All day, Daytime and Night rows (05-feature-specification §8).
 // Drag a timed entry to another day, onto All day (its times go) or onto Not scheduled (V1.2);
-// stays and multi-day entries do not drag. On a touch screen only the ⠿ handle picks a chip up.
+// stays and multi-day entries do not drag. Only the ⠿ grip at a chip's right picks it up.
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { allDayItems, calEvents, mondayOf, nightOf } from '@/domain/calendar';
 import { addDays, formatDate } from '@/domain/dates';
-import { DragHandle, dragAllowed } from '@/components/DragHandle';
+import { DragHandle } from '@/components/DragHandle';
 import { Floating } from '@/components/Floating';
 import { canDrag } from '@/features/calendar/moves';
 import { NS_DROP } from '@/features/plan/ItineraryDrag';
@@ -134,15 +134,11 @@ export function WeekGrid(p: CalendarProps) {
                 {events.map((ev) => {
                   const movable = web && ev.movable && canDrag(ev.entry);
                   return (
-                    <View
-                      key={`${ev.entry.id}-${ev.label}`}
-                      onPointerDown={movable ? (e) => dragAllowed(e) && startDrag(e, ev.entry, d) : undefined}
-                      style={[movable ? styles.grab : null, dragging?.id === ev.entry.id && { opacity: 0.5 }]}
-                    >
-                      {movable ? <DragHandle label={`Drag ${ev.entry.title} to another day`} style={styles.handle} /> : null}
+                    <View key={`${ev.entry.id}-${ev.label}`} style={[movable ? styles.grab : null, dragging?.id === ev.entry.id && { opacity: 0.5 }]}>
                       <View style={movable ? styles.chipBox : null}>
                         <EventChip ev={ev} format={p.format} selectedId={p.selectedId} onSelect={p.onSelect} dense />
                       </View>
+                      {movable ? <DragHandle label={`Drag ${ev.entry.title} to another day`} onPointerDown={(e) => startDrag(e, ev.entry, d)} style={styles.handle} /> : null}
                     </View>
                   );
                 })}
@@ -197,10 +193,9 @@ const styles = StyleSheet.create({
   free: { fontFamily: font.family, fontSize: 11, color: colors.mute, padding: 2 },
   ghostTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
   ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
-  // With a mouse the whole chip drags; a finger drags only the handle, so the week still scrolls.
-  // @ts-expect-error web-only cursor and selection
-  grab: { flexDirection: 'row', alignItems: 'stretch', cursor: 'grab', userSelect: 'none' },
+  // Only the grip at the right of a chip drags it, so the week still scrolls and clicks open.
+  grab: { flexDirection: 'row', alignItems: 'stretch' },
   // A week day is narrow, so the finger-size handle is 30 px wide and at least 44 px tall.
-  handle: dense ? { width: 14 } : { width: 30, minHeight: 44 },
+  handle: dense ? { width: 16 } : { width: 30, minHeight: 44 },
   chipBox: { flex: 1, minWidth: 0 },
 });

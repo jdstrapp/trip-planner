@@ -8,6 +8,7 @@ import { defaultBookingStatus, guessMode, MEETING_AI_PATH, MEETING_KEY, type Boo
 import { isValidTimeZone, localToUtc, parseTypedTime, utcToLocal } from '../../../src/domain/time.ts';
 import { hasHours, HOURS_AI_PATH, HOURS_KEY, mergeGoogle, parseHours, toText, type OpeningHours, type Period } from '../../../src/domain/hours.ts';
 import { MISSING_KEY, missingOf, sourceGroups, SOURCES_KEY } from '../../../src/domain/review.ts';
+import { timeFixed, withTimeFixed } from '../../../src/domain/timing.ts';
 import { FLAG_TEXT, normalize, type LookupOutcome } from '../../../src/domain/addressCheck.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -238,6 +239,8 @@ export type EntryFieldsInput = {
   deadlines?: DeadlineInput[] | null;
   /** What this booking still needs (doc 13 §10). The whole list: replaces the saved one; [] or null clears it. */
   missing?: string[] | null;
+  /** Fixed (true) or planned (false) time; null goes back to the default (item 20). */
+  time_fixed?: boolean | null;
   /** Where the facts in this call came from, e.g. "From the booking email". Given to every field set in this call. */
   found_in?: Opt<string>;
   /** Where single fields came from, by input name (e.g. "phone", "stay", "deadlines"); wins over found_in. */
@@ -765,6 +768,14 @@ export function buildEntryPayload(
       p.custom_metadata = meta;
     }
   }
+  if (has(input, 'time_fixed')) {
+    const v = input.time_fixed;
+    if (v !== null && v !== undefined && typeof v !== 'boolean') errors.push('time_fixed: true (fixed), false (planned) or null (the default).');
+    else {
+      p.custom_metadata = withTimeFixed(p.custom_metadata as Record<string, unknown>, v ?? null);
+      if (v !== null && v !== undefined) mark('custom_metadata.time_fixed');
+    }
+  }
   const foundIn = clean(input.found_in);
   const perField = input.field_sources ?? {};
   if (foundIn && foundIn.length > 120) errors.push('found_in: keep it short, e.g. "From the hotel\'s website, checked Dec 10, 2026".');
@@ -1023,6 +1034,7 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
     to_check: toCheck.length ? toCheck : undefined,
     sources: sourceGroups(e.custom_metadata, e.ai_fields).map((g) => `${g.paths.join(', ')}: ${g.source}`),
     missing: missingOf(e.custom_metadata),
+    time: e.start_at || e.transport?.departure_at ? (timeFixed(e) ? 'fixed' : 'planned, can move') : undefined,
     link: `${appUrl}trip/${e.trip_id}`,
   };
 }

@@ -15,6 +15,7 @@ import { applyFilters, type AlertFilter, type Filters } from '@/domain/filters';
 import { dayText, hasHours, HOURS_KEY, visitNote, weekdayOf, type OpeningHours } from '@/domain/hours';
 import { dayDistanceParts, DEFAULT_PLACE_MODE, distanceTotals, kmText, LEG_MODES, legText, PLACE_MODES, type LegMode, type PlaceMode } from '@/domain/route';
 import { formatTime, utcToLocal, type TimeFormat } from '@/domain/time';
+import { timeFixed, timeShown } from '@/domain/timing';
 import { entryIcon, minutesText } from '@/features/calendar/parts';
 import { money } from '@/features/entries/facts';
 import { useDayRoute } from '@/features/maps/useDayRoute';
@@ -502,6 +503,7 @@ function Row({
   // The same colour as the entry's pin on the map.
   const markColor = mark === 'H' ? teal[700] : mapColors[e.transport ? 'travel' : e.breakfast_of ? 'eat' : mapGroup(e.type)];
   const tone = st?.tone === 'green' ? colors.green : st?.tone === 'amber' ? colors.amber : colors.mute;
+  const fixed = timeFixed(e);
   return (
     <Pressable
       accessibilityRole="button"
@@ -509,7 +511,11 @@ function Row({
       onPress={() => onSelect(e.id)}
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.row, hovered && !selected && { backgroundColor: colors.hover }, selected && styles.rowOn]}
     >
-      <Text style={[styles.time, ev.stay?.notSet && styles.timeUnset]}>{minutesText(ev.s, format)}</Text>
+      {/* A fixed time (booking, flight) is bold with a lock; a planned one is "~13:00", lighter. */}
+      <View style={styles.timeCol} accessibilityLabel={`${fixed ? 'Fixed time' : 'Planned time, can move'} ${minutesText(ev.s, format)}`}>
+        <Text style={[styles.time, fixed ? styles.timeFixed : styles.timePlanned, ev.stay?.notSet && styles.timeUnset]}>{timeShown(minutesText(ev.s, format), fixed)}</Text>
+        {fixed ? <Icon name="lock" size={10} color={colors.ink} strokeWidth={2.4} /> : null}
+      </View>
       {numbered ? (
         <View style={styles.markCol} accessibilityLabel={mark ? `Map mark ${mark}` : undefined}>
           {mark ? (
@@ -748,7 +754,10 @@ const styles = StyleSheet.create({
   nothing: { paddingLeft: 72, paddingVertical: 4 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 6, borderLeftWidth: 3, borderLeftColor: 'transparent' },
   rowOn: { backgroundColor: teal[50], borderLeftColor: colors.accent },
-  time: { width: 58, fontFamily: font.family, fontSize: 13, fontWeight: '600', color: colors.ink, paddingTop: 1 },
+  timeCol: { width: 70, flexDirection: 'row', alignItems: 'center', gap: 3, paddingTop: 1, alignSelf: 'flex-start' },
+  time: { fontFamily: font.family, fontSize: 13, color: colors.ink },
+  timeFixed: { fontWeight: '700' },
+  timePlanned: { fontWeight: '400', color: colors.mute },
   timeUnset: { color: colors.mute, fontStyle: 'italic' },
   iconCol: { width: 20, alignItems: 'center', paddingTop: 2 },
   markCol: { width: 22, alignItems: 'center', paddingTop: 1 },

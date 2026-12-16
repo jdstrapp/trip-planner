@@ -12,7 +12,8 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { DateField } from '@/components/DateField';
 import { Icon, typeIcon, type IconName } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
-import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
+import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row, Segmented } from '@/components/ui';
+import { timeFixed, withTimeFixed } from '@/domain/timing';
 import { ZonePicker } from '@/components/ZonePicker';
 import { useDeleteEntry, useEntryEvents, useMealPicks, useSaveEntry, useSetEntryArchived, useTripCalendar } from '@/data/hooks';
 import { eventUrl, GCAL_NOTE_KEY, gcalNoteOf } from '@/data/gcal';
@@ -789,6 +790,20 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             <View style={[styles.googleLine, styles.indent]}>
               <Icon name="clock" size={12} color={colors.mute} />
               <Text style={[styles.mute, { flex: 1 }]}>{hoursNote}</Text>
+            </View>
+          ) : null}
+          {/* Fixed or planned time (item 20): bookings and journeys start fixed, the rest planned. */}
+          {entry && (entry.start_at || entry.transport?.departure_at) && editing !== 'when' && editing !== 'leg' ? (
+            <View style={styles.indent}>
+              <Segmented
+                label="Time"
+                value={timeFixed({ ...entry, custom_metadata: d.custom_metadata }) ? 'fixed' : 'planned'}
+                options={[
+                  { value: 'fixed', label: 'Fixed time' },
+                  { value: 'planned', label: 'Planned, can move' },
+                ]}
+                onChange={(v) => apply({ ...d, custom_metadata: withTimeFixed(d.custom_metadata, v === 'fixed'), ai_fields: clearAiField(d.ai_fields, 'custom_metadata.time_fixed') })}
+              />
             </View>
           ) : null}
           {/* What the booking still needs (doc 13 §10): quiet, each item cleared by the owner. */}

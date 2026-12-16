@@ -1,29 +1,23 @@
-// The six-dot grip (⠿) that picks an entry up (item 16). With a mouse the whole row or chip
-// drags; with a finger or a pen only this handle does, so the page still scrolls under a finger
-// and a scroll never moves an entry by accident.
-import { useCallback, type ComponentRef } from 'react';
+// The six-dot grip (⠿) at the right of a row or chip: the only place an entry is picked up, with
+// a mouse, a finger or a pen (items 16 and 21, owner Dec 15, 2026). The rest of the row opens the
+// entry or scrolls, and never moves it.
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { Icon } from '@/components/Icon';
-import { colors } from '@/theme/tokens';
+import { colors, dense, touchTarget } from '@/theme/tokens';
 
-import { HANDLE_ATTR as ATTR } from './dragRule';
+type PointerDown = Parameters<NonNullable<React.ComponentProps<typeof View>['onPointerDown']>>[0];
 
-export { dragAllowed } from './dragRule';
-
-export function DragHandle({ label, style }: { label: string; style?: StyleProp<ViewStyle> }) {
-  // React Native Web passes the DOM element to the ref; mark it so dragAllowed can find it.
-  const mark = useCallback((el: ComponentRef<typeof View> | null) => {
-    (el as unknown as HTMLElement | null)?.setAttribute?.(ATTR, '');
-  }, []);
+export function DragHandle({ label, onPointerDown, style }: { label: string; onPointerDown: (e: PointerDown) => void; style?: StyleProp<ViewStyle> }) {
   return (
-    <View ref={mark} style={[styles.handle, style]} accessibilityLabel={label}>
-      <Icon name="grip" size={12} color={colors.faint} strokeWidth={3.2} />
+    <View onPointerDown={onPointerDown} style={[styles.handle, style]} accessibilityLabel={label} {...({ title: 'Drag to move' } as object)}>
+      <Icon name="grip" size={13} color={colors.faint} strokeWidth={3.2} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // A finger-size target on touch screens; with a mouse a narrow strip.
   // @ts-expect-error web-only touch handling: the handle takes the finger, the rest scrolls
-  handle: { alignItems: 'center', justifyContent: 'center', touchAction: 'none', cursor: 'grab' },
+  handle: { width: dense ? 22 : touchTarget, minHeight: dense ? 24 : touchTarget, alignItems: 'center', justifyContent: 'center', touchAction: 'none', cursor: 'grab', userSelect: 'none' },
 });

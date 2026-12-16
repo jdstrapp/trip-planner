@@ -7,6 +7,7 @@ import type { Entry, Place, Trip, TripDay } from '@/data/models';
 import { eventTone, type AllDayItem, type CalEvent, type Night } from '@/domain/calendar';
 import type { Filters } from '@/domain/filters';
 import { formatTime, type TimeFormat } from '@/domain/time';
+import { timeFixed, timeShown } from '@/domain/timing';
 import type { Move } from '@/features/calendar/moves';
 import { calColors, colors, font, space } from '@/theme/tokens';
 
@@ -107,7 +108,8 @@ export function Chip({
 }
 
 export function eventLabel(ev: CalEvent, format: TimeFormat): string {
-  const t = minutesText(ev.label === 'Ends' || ev.label === 'Arrives' ? ev.e : ev.s, format);
+  // A planned time (not a booking or journey) is "~13:00" (item 20).
+  const t = timeShown(minutesText(ev.label === 'Ends' || ev.label === 'Arrives' ? ev.e : ev.s, format), timeFixed(ev.entry));
   const base = ev.label ? `${ev.label} ${t}` : t;
   return ev.stay?.notSet ? `${base} (not set)` : base;
 }

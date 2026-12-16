@@ -90,6 +90,7 @@ const FIELD_WORDS: Record<string, string> = {
   zone: 'time zone',
   'custom_metadata.opening_hours': 'opening hours',
   'custom_metadata.meeting_point': 'meeting point',
+  'custom_metadata.time_fixed': 'fixed or planned time',
   'stay.check_in_time': 'check-in time',
   'stay.check_out_time': 'check-out time',
   'booking.confirmation_number': 'confirmation number',

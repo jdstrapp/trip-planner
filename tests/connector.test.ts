@@ -422,6 +422,16 @@ describe('Missing list and field sources (doc 13 §10)', () => {
     expect(fail(buildEntryPayload({ trip_id: 'trip-1', title: 'X', type: 'Sites', missing: ['x'.repeat(81)] }, ctx))).toMatch(/missing:/);
   });
 
+  it('saves a fixed or planned time, and null goes back to the default (item 20)', () => {
+    const fixed = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Show', type: 'Sites', time_fixed: true }, ctx, undefined, NOW));
+    expect(meta(fixed).time_fixed).toBe(true);
+    expect(Object.keys(fixed.payload.ai_fields as object)).toContain('custom_metadata.time_fixed'); // To check until the owner looks
+    const planned = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Park', type: 'Sites', time_fixed: false }, ctx, undefined, NOW));
+    expect(meta(planned).time_fixed).toBe(false);
+    const reset = ok(buildEntryPayload({ trip_id: 'trip-1', title: 'Park', type: 'Sites', time_fixed: null }, ctx, undefined, NOW));
+    expect(meta(reset).time_fixed).toBeUndefined();
+  });
+
   it('gives every field set in the call its source; field_sources wins per field', () => {
     const r = ok(buildEntryPayload(
       { trip_id: 'trip-1', title: 'Museum', type: 'Sites', phone: '+351 1', website: 'https://x.example', opening_hours: 'Mon-Sun: 10:00-18:00', found_in: 'From the booking email', field_sources: { phone: "From the museum's website, checked Apr 1, 2030" } },

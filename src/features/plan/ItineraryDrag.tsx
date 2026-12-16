@@ -1,12 +1,12 @@
 // Drag to reorder in the Itinerary (change P): drag a timed entry up or down, or a Not scheduled
 // item onto a day; on the drop a small prompt asks for the new time. Web only (pointer events).
-// With a mouse the whole row drags; on a touch screen only the six-dot handle does, so the page
-// still scrolls with a finger.
+// Only the six-dot grip at the right of a row drags (mouse, finger or pen), so a click opens the
+// entry and a finger scrolls, and neither moves it.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 
 import { Floating } from '@/components/Floating';
-import { DragHandle, dragAllowed } from '@/components/DragHandle';
+import { DragHandle } from '@/components/DragHandle';
 import { TimeField } from '@/components/TimeField';
 import { useMealPicks } from '@/data/hooks';
 import { Button, Dialog } from '@/components/ui';
@@ -14,7 +14,7 @@ import type { Entry } from '@/data/models';
 import { minToHhmm } from '@/domain/alerts';
 import { parseTypedTime, type TimeFormat } from '@/domain/time';
 import { minutesText } from '@/features/calendar/parts';
-import { colors, dense, font, touchTarget } from '@/theme/tokens';
+import { colors, font } from '@/theme/tokens';
 import { dayLong } from './itineraryRules';
 import { canReorder, canUnschedule, lengthOf, suggestStart, type DropSpot } from './reorder';
 
@@ -178,14 +178,13 @@ export function DropTarget({
   );
 }
 
-/** Wraps a row that can be dragged: the whole row with a mouse, the handle with a finger. */
+/** Wraps a row that can be dragged: only by the grip at its right. */
 export function Draggable({ drag, entry, children }: { drag: DragApi; entry: Entry; children: ReactNode }) {
   if (!drag.enabled || !canReorder(entry)) return <>{children}</>;
   return (
-    <View onPointerDown={(e) => dragAllowed(e) && drag.start(e, entry)} style={[styles.drag, !dense && styles.dragTouch, drag.draggingId === entry.id && { opacity: 0.45 }]}>
-      {/* With a mouse a thin strip over the row's edge; for a finger its own 44 px column. */}
-      <DragHandle label={`Drag ${entry.title} to another time`} style={dense ? styles.handle : styles.handleTouch} />
-      {dense ? children : <View style={styles.rowTouch}>{children}</View>}
+    <View style={[styles.drag, drag.draggingId === entry.id && { opacity: 0.45 }]}>
+      <View style={styles.rowBox}>{children}</View>
+      <DragHandle label={`Drag ${entry.title} to another time`} onPointerDown={(e) => drag.start(e, entry)} />
     </View>
   );
 }
@@ -276,12 +275,8 @@ const styles = StyleSheet.create({
   target: { position: 'relative' },
   fill: { backgroundColor: colors.accentTint, borderRadius: 6 },
   line: { position: 'absolute', left: 0, right: 0, height: 3, borderRadius: 2, backgroundColor: colors.accent, zIndex: 2 },
-  // @ts-expect-error web-only cursor and selection
-  drag: { position: 'relative', cursor: 'grab', userSelect: 'none' },
-  handle: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 11, zIndex: 1 },
-  dragTouch: { flexDirection: 'row', alignItems: 'stretch' },
-  handleTouch: { width: touchTarget, minHeight: touchTarget },
-  rowTouch: { flex: 1, minWidth: 0 },
+  drag: { flexDirection: 'row', alignItems: 'stretch' },
+  rowBox: { flex: 1, minWidth: 0 },
   ghostTitle: { fontFamily: font.family, fontSize: 13, fontWeight: '700', color: colors.ink },
   ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
   body: { fontFamily: font.family, fontSize: 14, color: colors.ink },

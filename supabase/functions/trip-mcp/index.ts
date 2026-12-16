@@ -80,6 +80,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
   Facts without a field of their own (terminal, baggage, coach and seat, insurance, fuel policy) go in notes as labelled lines, e.g. "Baggage: 1 × 23 kg checked, 1 cabin bag".
 - Look in this order: the booking email itself (the only source for this booking's own terms); other emails from the same provider; the provider's public website (general facts only); then the owner. Give found_in (and field_sources when facts come from different places) on every add_entry and update_entry, e.g. "From the booking email", "From the hotel's website, checked Dec 10, 2026", "From you in Claude".
 - Never turn a general policy from a website into this booking's deadline or terms: rates, booking channels and dates change them. Put it in notes as "General policy, not confirmed for this booking: …", keep the item in missing, and ask the owner. Set the deadline only from the booking email or when the owner tells you to.
+- Times are fixed or planned. A booking, reservation, ticket or set tour start is fixed (time_fixed true); a suggested time to visit a sight or a café is planned (time_fixed false), and the owner may move it. Journeys and Booked entries are fixed by default, so set time_fixed only when the default is wrong.
 - Keep the entry's missing list current: list what the checklist still needs (e.g. "cancellation deadline", "baggage allowance"), drop items as they are filled, and send [] when nothing is missing. In your reply, say what you added and where it came from, and ask for what is still missing.
 - To take an entry off the schedule (back to its place's Not scheduled list), use update_entry with unschedule true: the date and times go, everything else stays, and a Planned entry that is not booked becomes Shortlisted. Do it directly when the owner asks. Stays, transport and entries in a tour cannot be unscheduled this way.
 - Nothing here books, cancels, changes or pays for anything with a provider. Never claim otherwise.`;
@@ -208,6 +209,11 @@ const entryFields = {
     .nullable()
     .optional()
     .describe('What this booking still needs from the checklist, in a few words each, e.g. ["cancellation deadline", "pick-up desk hours"]. Shown on the entry as "Missing: …" and under To check. Send the whole list: it replaces the saved one; [] clears it.'),
+  time_fixed: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe('Whether the time is fixed (true: a booking, reservation, ticket or set start; it must happen then) or only planned (false: a suggested visit time that can move). Leave it out to use the default: journeys and Booked entries are fixed, the rest planned. null goes back to the default.'),
   found_in: optText('Where the facts in this call came from, shown beside each To check mark: "From the booking email", "From the hotel\'s website, checked Dec 10, 2026" or "From you in Claude".'),
   field_sources: z
     .record(z.string(), z.string())
