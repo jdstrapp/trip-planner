@@ -12,7 +12,7 @@ import { Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import { DateField } from '@/components/DateField';
 import { Icon, typeIcon, type IconName } from '@/components/Icon';
 import { TimeField } from '@/components/TimeField';
-import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row, Segmented } from '@/components/ui';
+import { ActionMenu, AiDot, Badge, Button, Checkbox, ConfirmDialog, Field, IconButton, MenuChip, Notice, Row } from '@/components/ui';
 import { timeFixed, withTimeFixed } from '@/domain/timing';
 import { ZonePicker } from '@/components/ZonePicker';
 import { useDeleteEntry, useEntryEvents, useMealPicks, useSaveEntry, useSetEntryArchived, useTripCalendar } from '@/data/hooks';
@@ -794,16 +794,26 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           ) : null}
           {/* Fixed or planned time (item 20): bookings and journeys start fixed, the rest planned. */}
           {entry && (entry.start_at || entry.transport?.departure_at) && editing !== 'when' && editing !== 'leg' ? (
-            <View style={styles.indent}>
-              <Segmented
-                label="Time"
-                value={timeFixed({ ...entry, custom_metadata: d.custom_metadata }) ? 'fixed' : 'planned'}
-                options={[
-                  { value: 'fixed', label: 'Fixed time' },
-                  { value: 'planned', label: 'Planned, can move' },
-                ]}
-                onChange={(v) => apply({ ...d, custom_metadata: withTimeFixed(d.custom_metadata, v === 'fixed'), ai_fields: clearAiField(d.ai_fields, 'custom_metadata.time_fixed') })}
-              />
+            <View style={[styles.indent, { flexDirection: 'row' }]}>
+              {(() => {
+                const fixed = timeFixed({ ...entry, custom_metadata: d.custom_metadata });
+                return (
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: fixed }}
+                    accessibilityLabel={fixed ? 'Fixed time: tap to make it flexible' : 'Flexible time: tap to make it fixed'}
+                    onPress={() => apply({ ...d, custom_metadata: withTimeFixed(d.custom_metadata, !fixed), ai_fields: clearAiField(d.ai_fields, 'custom_metadata.time_fixed') })}
+                    style={({ hovered }: PressState) => [styles.timeToggle, hovered && { backgroundColor: colors.hover }]}
+                  >
+                    <View style={[styles.switchTrack, fixed && styles.switchTrackOn]}>
+                      <View style={[styles.switchKnob, fixed && styles.switchKnobOn]} />
+                    </View>
+                    {fixed ? <Icon name="lock" size={11} color={colors.ink} strokeWidth={2.4} /> : null}
+                    <Text style={[styles.timeToggleText, fixed && { fontWeight: '700', color: colors.ink }]}>{fixed ? 'Fixed time' : 'Flexible'}</Text>
+                    {ai['custom_metadata.time_fixed'] ? <AiDot /> : null}
+                  </Pressable>
+                );
+              })()}
             </View>
           ) : null}
           {/* What the booking still needs (doc 13 §10): quiet, each item cleared by the owner. */}
@@ -1722,6 +1732,13 @@ const styles = StyleSheet.create({
   addText: { fontFamily: font.family, fontSize: 14, lineHeight: 19, color: colors.mute },
   indent: { paddingLeft: 28 },
   missingLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2 },
+  // The small Fixed time / Flexible switch under the date (item 20).
+  timeToggle: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: control, paddingHorizontal: 6, marginLeft: -6, borderRadius: 6 },
+  timeToggleText: { fontFamily: font.family, fontSize: 12.5, color: colors.mute },
+  switchTrack: { width: 24, height: 14, borderRadius: 7, backgroundColor: colors.line, padding: 2, justifyContent: 'center' },
+  switchTrackOn: { backgroundColor: colors.accent },
+  switchKnob: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#ffffff' },
+  switchKnobOn: { alignSelf: 'flex-end' },
   missingItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   missingX: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   markBtn: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },

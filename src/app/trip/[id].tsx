@@ -4,7 +4,7 @@ import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, useWindowDim
 
 import { AppBar } from '@/components/AppBar';
 import { Splitter } from '@/components/Splitter';
-import { Button, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
+import { Button, ConfirmDialog, IconButton, MenuChip, Notice, Segmented } from '@/components/ui';
 import { MoneyProvider, useTripMoney } from '@/features/money/money';
 import { BudgetView } from '@/features/budget/BudgetView';
 import { useEntries, usePlaceGuides, useSaveEntry, useSavePlaceGuide, useTimeFormat, useTrip, useTripCalendar } from '@/data/hooks';
@@ -16,6 +16,7 @@ import { applyFilters, defaultFilters, entryStage, typeOptions, type Filters } f
 import { markAiFilled } from '@/domain/review';
 import type { SearchResult } from '@/domain/search';
 import { deviceTimeZone, formatTime, parseTypedTime } from '@/domain/time';
+import { FIXED_WARNING, timeFixed } from '@/domain/timing';
 import { AddDialog, type AddStart } from '@/features/entries/AddDialog';
 import { findPlaces, localForPlace, pinForAddress, refreshPlaceId } from '@/data/maps';
 import { needsLocal } from '@/domain/localLanguage';
@@ -110,6 +111,7 @@ export default function TripScreen() {
   const [searching, setSearching] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: EntryPayload } | null>(null);
+  const [fixedMove, setFixedMove] = useState<{ e: Entry; m: Move } | null>(null);
   const [panes, setPanes] = useState<Panes>(() => readPanes());
   const [findingPins, setFindingPins] = useState<string | null>(null);
   // The layout never scrolls sideways. A browser may still slide it to show a focused box that is
@@ -468,7 +470,13 @@ export default function TripScreen() {
     saveGuide.mutate({ placeKey, patch: { travel_mode: mode } }, { onError: (err) => setToast({ message: err instanceof Error ? err.message : 'Could not save.' }) });
   }
 
+  /** A calendar drag: a fixed time (booking, journey) asks first (owner, Dec 15, 2026). */
   function moveEntry(e: Entry, m: Move) {
+    if (timeFixed(e)) setFixedMove({ e, m });
+    else doMove(e, m);
+  }
+
+  function doMove(e: Entry, m: Move) {
     const text =
       m.kind === 'time'
         ? `${e.title} moved to ${formatTime(`${String(Math.floor(m.startMin / 60)).padStart(2, '0')}:${String(m.startMin % 60).padStart(2, '0')}`, format)}`
@@ -938,6 +946,17 @@ export default function TripScreen() {
         {guideOverlay}
         {budgetOverlay}
         <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
+        <ConfirmDialog
+          visible={!!fixedMove}
+          title={fixedMove ? `Move ${fixedMove.e.title}?` : ''}
+          message={FIXED_WARNING}
+          confirmLabel="Move anyway"
+          onCancel={() => setFixedMove(null)}
+          onConfirm={() => {
+            if (fixedMove) doMove(fixedMove.e, fixedMove.m);
+            setFixedMove(null);
+          }}
+        />
       </View>
     </MoneyProvider>
   );

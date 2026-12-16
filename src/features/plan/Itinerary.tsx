@@ -512,7 +512,7 @@ function Row({
       style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.row, hovered && !selected && { backgroundColor: colors.hover }, selected && styles.rowOn]}
     >
       {/* A fixed time (booking, flight) is bold with a lock; a planned one is "~13:00", lighter. */}
-      <View style={styles.timeCol} accessibilityLabel={`${fixed ? 'Fixed time' : 'Planned time, can move'} ${minutesText(ev.s, format)}`}>
+      <View style={styles.timeCol} accessibilityLabel={`${fixed ? 'Fixed time' : 'Flexible time'} ${minutesText(ev.s, format)}`}>
         <Text style={[styles.time, fixed ? styles.timeFixed : styles.timePlanned, ev.stay?.notSet && styles.timeUnset]}>{timeShown(minutesText(ev.s, format), fixed)}</Text>
         {fixed ? <Icon name="lock" size={10} color={colors.ink} strokeWidth={2.4} /> : null}
       </View>

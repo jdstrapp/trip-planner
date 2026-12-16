@@ -32,6 +32,9 @@ export function withTimeFixed(meta: Record<string, unknown> | null | undefined, 
   return next;
 }
 
+/** Asked before a fixed entry moves (owner, Dec 15, 2026). The app never changes the booking itself. */
+export const FIXED_WARNING = 'This is a fixed time (a booking, reservation or journey). Moving it here changes only your plan, not the booking with the provider.';
+
 /** A time as shown: planned times carry "~" (a mark, never colour alone). */
 export function timeShown(text: string, fixed: boolean): string {
   return fixed ? text : `~${text}`;

@@ -13,6 +13,7 @@ import { Button, Dialog } from '@/components/ui';
 import type { Entry } from '@/data/models';
 import { minToHhmm } from '@/domain/alerts';
 import { parseTypedTime, type TimeFormat } from '@/domain/time';
+import { FIXED_WARNING, timeFixed } from '@/domain/timing';
 import { minutesText } from '@/features/calendar/parts';
 import { colors, font } from '@/theme/tokens';
 import { dayLong } from './itineraryRules';
@@ -214,6 +215,7 @@ export function TimePrompt({
   if (!pending) return null;
   const { entry, spot } = pending;
   const len = lengthOf(entry);
+  const fixed = timeFixed(entry);
   const between =
     spot.prevEnd !== null && spot.nextStart !== null
       ? `Between ${minutesText(spot.prevEnd, format)} and ${minutesText(spot.nextStart, format)}.`
@@ -239,10 +241,13 @@ export function TimePrompt({
         <>
           <Button label="Cancel" variant="secondary" compact onPress={onCancel} />
           <Button label="No time" variant="secondary" compact onPress={() => onMove(entry, spot, '')} />
-          <Button label="Move" compact onPress={move} />
+          <Button label={fixed ? 'Move anyway' : 'Move'} compact onPress={move} />
         </>
       }
     >
+      {fixed ? (
+        <Text style={styles.warn}>{FIXED_WARNING}</Text>
+      ) : null}
       <Text style={styles.body}>
         {entry.title}
         {between ? ` · ${between}` : ''}
@@ -281,4 +286,5 @@ const styles = StyleSheet.create({
   ghostWhere: { fontFamily: font.family, fontSize: 12, color: colors.accent, fontWeight: '600' },
   body: { fontFamily: font.family, fontSize: 14, color: colors.ink },
   hint: { fontFamily: font.family, fontSize: 12.5, color: colors.mute },
+  warn: { fontFamily: font.family, fontSize: 13, color: colors.ink, backgroundColor: colors.amberBg, borderRadius: 6, padding: 8 },
 });

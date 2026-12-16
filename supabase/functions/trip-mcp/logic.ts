@@ -1034,7 +1034,7 @@ export function summarizeEntry(e: EntryRow, ctx: TripContext, appUrl: string) {
     to_check: toCheck.length ? toCheck : undefined,
     sources: sourceGroups(e.custom_metadata, e.ai_fields).map((g) => `${g.paths.join(', ')}: ${g.source}`),
     missing: missingOf(e.custom_metadata),
-    time: e.start_at || e.transport?.departure_at ? (timeFixed(e) ? 'fixed' : 'planned, can move') : undefined,
+    time: e.start_at || e.transport?.departure_at ? (timeFixed(e) ? 'fixed' : 'flexible') : undefined,
     link: `${appUrl}trip/${e.trip_id}`,
   };
 }
