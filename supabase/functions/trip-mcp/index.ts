@@ -77,6 +77,7 @@ const INSTRUCTIONS = `Trip Planner holds the owner's trips. Each trip has entrie
   - Rental car: company; pick-up and drop-off locations with addresses and opening hours; pick-up and drop-off times; car class; confirmation number; total, and what is paid now or at the desk; deposit or card hold; insurance included and excess; fuel policy; mileage limit; driver requirements; cancellation deadline.
   - Tour or ticket: meeting point with address; start and end times; what is included and what to bring; contact phone; ticket or voucher type; confirmation number; cancellation deadline.
   - Restaurant reservation: time; party size; phone; confirmation; deposit, cancellation or no-show fee and its deadline.
+  Every type, always: the provider's official website in the website field (the hotel's, airline's, operator's, restaurant's or tour company's own site, not a booking site; give the booking site's page as source_url instead), plus its phone. If the email has no website, search for it when you can; if you cannot find one, list "website" in missing. In your reply, say which website you added.
   Facts without a field of their own (terminal, baggage, coach and seat, insurance, fuel policy) go in notes as labelled lines, e.g. "Baggage: 1 × 23 kg checked, 1 cabin bag".
 - Look in this order: the booking email itself (the only source for this booking's own terms); other emails from the same provider; the provider's public website (general facts only); then the owner. Give found_in (and field_sources when facts come from different places) on every add_entry and update_entry, e.g. "From the booking email", "From the hotel's website, checked Dec 10, 2026", "From you in Claude".
 - Never turn a general policy from a website into this booking's deadline or terms: rates, booking channels and dates change them. Put it in notes as "General policy, not confirmed for this booking: …", keep the item in missing, and ask the owner. Set the deadline only from the booking email or when the owner tells you to.
@@ -158,7 +159,7 @@ const entryFields = {
   local_name: optText('Name in the local language'),
   local_address: optText('Address in the local language'),
   phone: optText('Phone'),
-  website: optText('Website (https://...)'),
+  website: optText("The provider's own official website (https://...): the hotel, airline, operator, restaurant or tour company, not a booking site. Fill it on every booking whenever one exists."),
   email: optText('Email'),
   reserve_url: optText('Reservation link (https://...)'),
   source_url: optText('Where this came from (https://...). Keep provider and source links.'),

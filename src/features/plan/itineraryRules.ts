@@ -2,7 +2,7 @@
 // Plain, deterministic code: which days and entries a scope shows, the day words, night counts,
 // free time between rows, the Not scheduled list and the counts for the overview line.
 import type { Entry, Place, TripDay } from '@/data/models';
-import { deadlines, isLive, isPlanned, datedOnDay, localSpan, plannedOnDay, tripIssues, type DeadlineItem } from '@/domain/alerts';
+import { deadlines, isAlert, isLive, isPlanned, datedOnDay, localSpan, plannedOnDay, tripIssues, type DeadlineItem } from '@/domain/alerts';
 import { addDays, daysBetween } from '@/domain/dates';
 import { groupOf, GROUP_ORDER } from '@/domain/entryTypes';
 import { applyFilters, matchesAlert, type Filters } from '@/domain/filters';
@@ -126,7 +126,8 @@ export function tripCounts(entries: Entry[], days: TripDay[], places: Place[]): 
     toBook: live.filter((e) => matchesAlert(e, 'to_book')).length,
     deadlines: live.filter((e) => matchesAlert(e, 'deadlines')).length,
     toCheck: live.filter((e) => matchesAlert(e, 'to_check')).length,
-    issues: tripIssues(days, places, entries).length,
+    // A flexible time running into another is a quiet note on its day, not an alert.
+    issues: tripIssues(days, places, entries).filter(isAlert).length,
   };
 }
 

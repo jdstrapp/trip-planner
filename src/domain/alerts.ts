@@ -5,6 +5,7 @@
 import type { Entry, Place, TripDay } from '@/data/models';
 import { addDays, daysBetween } from './dates';
 import { utcToLocal } from './time';
+import { timeFixed } from './timing';
 
 /** Default length of a timed entry without an end time (prototype: 60 minutes). */
 export const DEFAULT_MINUTES = 60;
@@ -53,7 +54,8 @@ export function keptPairs(e: Pick<Entry, 'custom_metadata'>): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 }
 
-export type Overlap = { a: Entry; b: Entry; date: string };
+/** `soft`: at least one of the two is a flexible time, so the note is quieter (owner, Dec 15, 2026). */
+export type Overlap = { a: Entry; b: Entry; date: string; soft: boolean };
 
 /** Timed Planned/Done entries starting on `date` whose times overlap. Tour parent/child pairs never count. */
 export function overlapsOn(date: string, entries: Entry[]): Overlap[] {
@@ -71,7 +73,7 @@ export function overlapsOn(date: string, entries: Entry[]): Overlap[] {
       if (keptPairs(A.e).includes(B.e.id) || keptPairs(B.e).includes(A.e.id)) continue;
       const ra = rangeOnStartDay(A.span);
       const rb = rangeOnStartDay(B.span);
-      if (ra.s < rb.e && rb.s < ra.e) out.push({ a: A.e, b: B.e, date });
+      if (ra.s < rb.e && rb.s < ra.e) out.push({ a: A.e, b: B.e, date, soft: !timeFixed(A.e) || !timeFixed(B.e) });
     }
   }
   return out;
@@ -99,7 +101,10 @@ function travelDates(e: Entry): string[] {
 export type DayIssue =
   | { kind: 'night'; date: string; text: string }
   | { kind: 'travel'; date: string; text: string }
-  | { kind: 'overlap'; date: string; text: string; a: Entry; b: Entry };
+  | { kind: 'overlap'; date: string; text: string; a: Entry; b: Entry; soft: boolean };
+
+/** Whether an issue counts as an alert: a soft overlap (a flexible time involved) is only a note. */
+export const isAlert = (x: DayIssue) => !(x.kind === 'overlap' && x.soft);
 
 /**
  * Alerts for one trip day:
@@ -128,7 +133,14 @@ export function dayIssues(day: TripDay, days: TripDay[], places: Place[], entrie
     }
   }
   for (const o of overlapsOn(day.date, entries)) {
-    out.push({ kind: 'overlap', date: day.date, text: `${o.a.title} overlaps ${o.b.title}`, a: o.a, b: o.b });
+    out.push({
+      kind: 'overlap',
+      date: day.date,
+      text: o.soft ? `${o.a.title} runs into ${o.b.title}: a flexible time can move` : `${o.a.title} overlaps ${o.b.title}`,
+      a: o.a,
+      b: o.b,
+      soft: o.soft,
+    });
   }
   return out;
 }

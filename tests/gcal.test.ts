@@ -147,6 +147,13 @@ describe("an event's text", () => {
     expect(notesFrom(d)).toBe('Bring an apron');
   });
 
+  it('says whether a timed entry is a fixed or flexible time (item 20)', () => {
+    const at = { start_at: '2030-05-02T10:00:00Z', start_time_zone: 'Europe/Lisbon' };
+    expect(descriptionFor(entry({ type: 'Sites', ...at }), 'trip-1')).toMatch(/Sites · Flexible time/);
+    expect(descriptionFor(entry({ type: 'Restaurants', booking_status: 'booked', ...at }), 'trip-1')).toMatch(/Restaurants · Booked · Fixed time/);
+    expect(descriptionFor(entry({ type: 'Sites', custom_metadata: { time_fixed: true }, ...at }), 'trip-1')).toMatch(/Sites · Fixed time/);
+  });
+
   it('event IDs use only the characters Google allows', () => {
     expect(eventIdFor('entry', 'AAAAAAAA-0000-4000-8000-000000000001')).toMatch(/^[a-v0-9]{5,1024}$/);
   });

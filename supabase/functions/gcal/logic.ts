@@ -4,6 +4,7 @@
 // never decides a day, a night or an overlap.
 import { addDays, daysBetween } from '../../../src/domain/dates.ts';
 import { localToUtc, utcToLocal } from '../../../src/domain/time.ts';
+import { timeFixed } from '../../../src/domain/timing.ts';
 import type { EntryFieldsInput, EntryRow, TripContext } from '../trip-mcp/logic.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -147,7 +148,10 @@ const BOOKING_TEXT: Record<string, string> = { booked: 'Booked', to_book: 'To bo
 
 /** Notes, the separator, then the app's footer (no booking references, prices or payments). */
 export function descriptionFor(e: SyncEntry, tripId: string, appUrl = APP_URL): string {
-  const facts = [e.type, BOOKING_TEXT[e.booking_status] ?? ''].filter(Boolean).join(' · ');
+  // A timed entry says whether its time is fixed or flexible (item 20, owner Dec 15, 2026).
+  const timed = !e.stay && (e.start_at || e.transport?.departure_at);
+  const timing = timed ? (timeFixed(e) ? 'Fixed time' : 'Flexible time') : '';
+  const facts = [e.type, BOOKING_TEXT[e.booking_status] ?? '', timing].filter(Boolean).join(' · ');
   const link = e.reserve_url || e.website || e.source_url;
   const footer = [facts, stayTimesText(e), link ?? '', `Open in Trip Planner: ${appUrl}trip/${tripId}?e=${e.id}`].filter(Boolean).join('\n');
   const notes = (e.notes ?? '').trim();

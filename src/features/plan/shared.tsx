@@ -23,9 +23,11 @@ export function IssueLine({
   onAdd?: () => void;
   prefix?: string;
 }) {
+  // A flexible time running into another: a quiet grey note, not an amber alert.
+  const soft = issue.kind === 'overlap' && issue.soft;
   return (
-    <View accessibilityRole="alert" style={[styles.issue, issue.kind === 'night' && styles.issueNight]}>
-      <Text style={styles.issueIcon}>!</Text>
+    <View accessibilityRole={soft ? undefined : 'alert'} style={[styles.issue, issue.kind === 'night' && styles.issueNight, soft && styles.issueSoft]}>
+      <Text style={[styles.issueIcon, soft && { color: colors.mute }]}>{soft ? '~' : '!'}</Text>
       <Text style={styles.issueText}>
         {prefix ? `${prefix}: ` : ''}
         {issue.text}
@@ -112,6 +114,7 @@ export function Toast({ message, onUndo, onDone }: { message: string | null; onU
 const styles = StyleSheet.create({
   issue: { flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap', backgroundColor: colors.amberBg, borderRadius: 8, paddingHorizontal: space.md, paddingVertical: 6, minHeight: 40 },
   issueNight: { backgroundColor: colors.redBg },
+  issueSoft: { backgroundColor: colors.hover, minHeight: 32, paddingVertical: 3 },
   issueIcon: { fontFamily: font.family, fontWeight: '800', color: colors.amber, width: 12, textAlign: 'center' },
   issueText: { fontFamily: font.family, fontSize: 14, color: colors.ink, flex: 1, minWidth: 160 },
   link: { minHeight: 32, justifyContent: 'center', paddingHorizontal: 8, borderRadius: 6 },

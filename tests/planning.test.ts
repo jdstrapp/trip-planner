@@ -73,6 +73,14 @@ describe('overlaps', () => {
     const pairs = overlapsOn('2030-05-02', [a, b, c]).map((o) => `${o.a.title}/${o.b.title}`);
     expect(pairs).toEqual(['Museum/Lunch', 'Lunch/Walk']);
   });
+
+  it('is only a quiet note when a flexible time is involved; two fixed times stay an alert (item 20)', () => {
+    const show = timed('Show', '2030-05-02', '19:00', '21:00', { booking_status: 'booked' });
+    const dinner = timed('Dinner', '2030-05-02', '20:00', '21:00', { booking_status: 'booked' });
+    const walk = timed('Walk', '2030-05-02', '20:30', '21:30');
+    const all = overlapsOn('2030-05-02', [show, dinner, walk]).map((o) => `${o.a.title}/${o.b.title}:${o.soft ? 'soft' : 'firm'}`);
+    expect(all).toEqual(['Show/Dinner:firm', 'Show/Walk:soft', 'Dinner/Walk:soft']);
+  });
   it('ignores ideas, archived entries, stays, tour parent/child pairs and kept pairs', () => {
     const a = timed('A', '2030-05-02', '10:00', '11:00');
     const idea = timed('Idea', '2030-05-02', '10:00', '11:00', { stage: 'idea' });
