@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry } from '../src/data/models';
-import { bookedKind, bookedText, chooseMode, dayDistanceParts, distanceTotals, durationText, kmText, legPlan, legText, onePlace, pinState, routeStops, transportQuery, type Stop } from '../src/domain/route';
+import { bookedKind, bookedText, chooseMode, dayDistanceParts, dayStartHotel, distanceTotals, durationText, kmText, legPlan, legText, onePlace, pinState, routeStops, transportQuery, type Stop } from '../src/domain/route';
 
 // Made-up test data: one day with a hotel, two sights and a ride.
 let n = 0;
@@ -144,6 +144,12 @@ describe('day route', () => {
     expect(kmText(30)).toBe('0.1 km');
     expect(bookedKind('rental_car')).toBe('drive');
     expect(bookedKind('ride')).toBe('ride');
+  });
+
+  it("starts the day at last night's hotel, or with today's journey on an arrival day (item 19)", () => {
+    expect(dayStartHotel('Taipei hotel', 'Saigon hotel', true)).toBe('Taipei hotel');
+    expect(dayStartHotel(null, 'Saigon hotel', true)).toBeNull(); // flew in: the day starts at the airport
+    expect(dayStartHotel(null, 'Saigon hotel', false)).toBe('Saigon hotel');
   });
 
   it('looks up airports and stations by their names', () => {

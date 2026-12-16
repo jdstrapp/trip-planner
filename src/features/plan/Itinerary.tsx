@@ -352,7 +352,9 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
     if (showLegs && leg && !used.has(leg)) {
       // The first leg comes from the hotel you woke up in: its travel time, no free time.
       used.add(leg);
-      rows.push(target(`g${k}`, gap, 'fill', <LegLine leg={leg} placeMode={p.placeMode} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null ? leg.from.title : undefined} />));
+      // The way to a journey's departure says what it is for: "To Tan Son Nhat for the 18:40 flight" (item 19).
+      const journey = leg.to.kind === 'from' ? `To ${leg.to.title} for the ${minutesText(ev.s, format)} ${journeyWord(leg.to.entry.transport?.transport_mode)}` : undefined;
+      rows.push(target(`g${k}`, gap, 'fill', <LegLine leg={leg} placeMode={p.placeMode} free={prevEnd !== null ? freeMinutes(prevEnd, ev.s, leg.leg?.minutes ?? null) : null} onLegMode={p.onLegMode} from={prevEnd === null && !journey ? leg.from.title : undefined} journey={journey} />));
     } else if (prevEnd !== null && !showLegs) {
       const f = freeMinutes(prevEnd, ev.s, null);
       if (f !== null && f >= 60) rows.push(target(`g${k}`, gap, 'fill', <Text style={styles.leg}>{freeText(f)}</Text>));
@@ -415,7 +417,27 @@ function DayBlock(p: Inner & { day: TripDay; shown: Entry[]; placeMode: PlaceMod
 
 const modeWord = (m: PlaceMode | null) => (PLACE_MODES.find((x) => x.value === (m ?? DEFAULT_PLACE_MODE))?.label ?? '').toLowerCase();
 
-function LegLine({ leg, placeMode, free, onLegMode, back, from }: { leg: RouteLeg; placeMode: PlaceMode | null; free: number | null; onLegMode: (e: Entry, m: LegMode | null) => void; back?: boolean; from?: string }) {
+const journeyWord = (mode: string | null | undefined) =>
+  mode === 'flight' ? 'flight' : mode === 'train' ? 'train' : mode === 'bus' ? 'bus' : mode === 'ferry' ? 'ferry' : mode === 'rental_car' ? 'car pick-up' : 'ride';
+
+function LegLine({
+  leg,
+  placeMode,
+  free,
+  onLegMode,
+  back,
+  from,
+  journey,
+}: {
+  leg: RouteLeg;
+  placeMode: PlaceMode | null;
+  free: number | null;
+  onLegMode: (e: Entry, m: LegMode | null) => void;
+  back?: boolean;
+  from?: string;
+  /** "To Tan Son Nhat for the 18:40 flight": the way to a journey's departure. */
+  journey?: string;
+}) {
   const travel = leg.skip
     ? leg.skip
     : leg.loading
@@ -429,7 +451,9 @@ function LegLine({ leg, placeMode, free, onLegMode, back, from }: { leg: RouteLe
           : leg.mode === 'transit'
             ? 'No transit route found: try Ride'
             : 'No route found';
-  const text = `${back ? `Back to ${leg.to.title}: ` : from ? `From ${from}: ` : ''}${travel}${free !== null ? ` · ${freeText(free)}` : ''}`;
+  // Short of time before a journey: say what would be missed (a quiet note, item 19).
+  const short = free !== null && free < 0 && journey ? ` · ${freeText(free)}: leave earlier` : free !== null ? ` · ${freeText(free)}` : '';
+  const text = `${back ? `Back to ${leg.to.title}: ` : journey ? `${journey}: ` : from ? `From ${from}: ` : ''}${travel}${short}`;
   return (
     <View style={styles.legRow}>
       <Text style={[styles.leg, (free !== null && free < 0) || leg.error ? styles.legShort : null]} numberOfLines={2}>

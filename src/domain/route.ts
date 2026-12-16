@@ -133,6 +133,15 @@ export function routeStops(opts: {
   }));
 }
 
+/**
+ * Where a day starts: last night's hotel. With none (the first day), tonight's hotel, unless a
+ * journey brings you there today: then the day starts with that journey (item 19). The day ends at
+ * tonight's hotel, or, with no hotel tonight, at the last stop (an overnight train's station).
+ */
+export function dayStartHotel<T>(lastNight: T | null, tonight: T | null, journeyToday: boolean): T | null {
+  return lastNight ?? (journeyToday ? null : tonight);
+}
+
 export type LegPlan =
   | { kind: 'skip'; reason: string }
   /** The booked ride, train or flight itself: its own times, no lookup. */

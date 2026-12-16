@@ -10,7 +10,7 @@ import { localSpan, plannedOnDay } from '@/domain/alerts';
 import { addDays } from '@/domain/dates';
 import { mapGroup, shortName } from '@/domain/entryTypes';
 import { mapColors } from '@/theme/tokens';
-import { routeStops, type PlaceMode, type Stop } from '@/domain/route';
+import { dayStartHotel, routeStops, type PlaceMode, type Stop } from '@/domain/route';
 import { stayForNight } from '@/features/entries/facts';
 import { routeTime } from '@/features/plan/dayLabel';
 import { useRouteLegs, useTransportEnds, type RouteLeg } from './useRoute';
@@ -41,7 +41,8 @@ export function useDayRoute(day: TripDay | null, all: Entry[], shown: Entry[], p
     },
     [date],
   );
-  const stops = day && enabled ? routeStops({ entries: dayEntries, startHotel: lastNight ?? tonight, endHotel: tonight, timeOf, transportTimes, endpoint }) : [];
+  const startHotel = dayStartHotel(lastNight, tonight, transports.length > 0);
+  const stops = day && enabled ? routeStops({ entries: dayEntries, startHotel, endHotel: tonight, timeOf, transportTimes, endpoint }) : [];
   const legs = useRouteLegs(stops, placeMode);
 
   // Redraw the map only when what it shows changes (the lists are rebuilt on every render).
