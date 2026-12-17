@@ -34,6 +34,17 @@
     ],
     "experiments": {
       "baseUrl": "/trip-planner"
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "140c2e8c-431a-40ef-a620-cc1a1e9ff50b"
+      }
+    },
+    "owner": "jdstrapp"
   }
 }
