@@ -1,15 +1,18 @@
 import Constants from 'expo-constants';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Button, Field, Notice } from '@/components/ui';
 import { authStorage, supabase } from '@/data/supabase/client';
 import { buildEmailRedirectUrl } from '@/data/supabase/redirect';
+import { NATIVE_REDIRECT_URL } from '@/lib/authLink';
+import { useAuth } from '@/providers/AuthProvider';
 import { describeSignInError, isPlausibleEmail } from '@/data/supabase/signInErrors';
 import { readPendingConsent } from '@/lib/pendingConsent';
 import { colors, font, space } from '@/theme/tokens';
 
 const RESEND_SECONDS = 60; // matches auth.email.max_frequency in supabase/config.jsonc
+const isWeb = Platform.OS === 'web';
 
 export default function SignIn() {
   const [email, setEmail] = useState('');
@@ -18,7 +21,8 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  const [connecting] = useState(() => !!readPendingConsent());
+  const [connecting] = useState(() => isWeb && !!readPendingConsent());
+  const { linkError } = useAuth();
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -41,7 +45,8 @@ export default function SignIn() {
       options: {
         // Sign-ups are disabled: only the existing owner account can receive a link.
         shouldCreateUser: false,
-        emailRedirectTo: buildEmailRedirectUrl(window.location.origin, baseUrl),
+        // iPhone (V3.0): the link opens the app, which reads the session from it.
+        emailRedirectTo: isWeb ? buildEmailRedirectUrl(window.location.origin, baseUrl) : NATIVE_REDIRECT_URL,
       },
     });
     setBusy(false);
@@ -66,11 +71,15 @@ export default function SignIn() {
         ) : null}
         {sentTo ? (
           <Notice tone="success">
-            Check {sentTo} for a sign-in link and open it in this browser. The link works once
-            and expires after an hour.
+            {isWeb
+              ? `Check ${sentTo} for a sign-in link and open it in this browser. The link works once and expires after an hour.`
+              : `Check ${sentTo} for a sign-in link and open it on this iPhone: it opens Trip Planner. The link works once and expires after an hour.`}
           </Notice>
         ) : null}
         {error ? <Notice tone="error">{error}</Notice> : null}
+        {!error && !sentTo && linkError ? (
+          <Notice tone="error">That sign-in link did not work ({linkError}). Send a new one.</Notice>
+        ) : null}
 
         <Field
           label="Email"
@@ -85,6 +94,8 @@ export default function SignIn() {
           placeholder="you@example.com"
         />
 
+        {/* The iPhone app always keeps you signed in; Remember me is for shared computers. */}
+        {isWeb ? (
         <Pressable
           accessibilityRole="switch"
           accessibilityState={{ checked: remember }}
@@ -106,6 +117,7 @@ export default function SignIn() {
             </Text>
           </View>
         </Pressable>
+        ) : null}
 
         <Button
           label={cooldown > 0 ? `Send again in ${cooldown}s` : sentTo ? 'Send a new link' : 'Email me a sign-in link'}

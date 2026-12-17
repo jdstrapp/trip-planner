@@ -8,7 +8,11 @@
     "scheme": "tripplanner",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": false,
+      "bundleIdentifier": "io.github.jdstrapp.tripplanner",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -25,7 +29,9 @@
       "name": "Trip Planner",
       "themeColor": "#174A4F"
     },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router"
+    ],
     "experiments": {
       "baseUrl": "/trip-planner"
     }

@@ -1,4 +1,5 @@
 import { Redirect } from 'expo-router';
+import { Platform } from 'react-native';
 
 import { readPendingConsent } from '@/lib/pendingConsent';
 import { useAuth } from '@/providers/AuthProvider';
@@ -9,7 +10,7 @@ import { useAuth } from '@/providers/AuthProvider';
  */
 export default function Index() {
   const { session } = useAuth();
-  const pending = session ? readPendingConsent() : null;
+  const pending = session && Platform.OS === 'web' ? readPendingConsent() : null;
   if (pending) return <Redirect href={{ pathname: '/oauth/consent', params: { authorization_id: pending } }} />;
   return <Redirect href={session ? '/trips' : '/sign-in'} />;
 }

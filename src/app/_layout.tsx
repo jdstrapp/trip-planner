@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui';
@@ -18,7 +18,7 @@ installErrorLog();
 // Supabase builds the Claude connector approval address from the site URL plus a path, which can
 // leave a double slash (/trip-planner//oauth/consent). Collapse it before the router reads the URL.
 const DOUBLE_SLASH = /\/{2,}/g;
-if (typeof window !== 'undefined' && window.location.pathname.includes('//')) {
+if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname.includes('//')) {
   const { pathname, search, hash } = window.location;
   window.history.replaceState(null, '', pathname.replace(DOUBLE_SLASH, '/') + search + hash);
 }
@@ -72,6 +72,8 @@ function RootNavigator() {
       {/* A published trip (Phase 6): open to everyone, signed in or not; read only. */}
       <Stack.Screen name="p/[slug]" options={{ title: 'Trip · Trip Planner' }} />
       <Stack.Screen name="pwindow" options={{ title: 'Trip · Trip Planner' }} />
+      {/* iPhone: the sign-in email link opens the app here (V3.0). */}
+      <Stack.Screen name="auth-callback" options={{ title: 'Signing in · Trip Planner' }} />
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="trips" options={{ title: 'Trips · Trip Planner' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'Trip · Trip Planner' }} />
@@ -134,7 +136,7 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Pro
             label="Reload"
             compact
             onPress={() => {
-              if (typeof window !== 'undefined') window.location.reload();
+              if (Platform.OS === 'web' && typeof window !== 'undefined') window.location.reload();
               else void retry();
             }}
           />
