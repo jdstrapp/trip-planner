@@ -71,9 +71,9 @@ export function DirectionsBox({
   const others = (Object.keys(APP_NAMES) as DirectionsApp[]).filter((a) => a !== settings.directionsApp);
   const tile = (icon: string, label: string, time: string, onPress: () => void, on: boolean, key: string) => (
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${label}${time ? `, ${time}` : ''}`} onPress={onPress} style={[styles.tile, on && styles.tileOn]}>
-      <SymbolView name={icon as SFSymbol} size={24} tintColor={on ? t.blue : t.ink} />
-      <Text style={styles.tileLabel}>{label}</Text>
-      <Text style={styles.tileTime}>{time}</Text>
+      <SymbolView name={icon as SFSymbol} size={20} tintColor={on ? t.blue : t.ink} />
+      <Text style={styles.tileLabel} maxFontSizeMultiplier={1.2}>{label}</Text>
+      <Text style={styles.tileTime} maxFontSizeMultiplier={1.2}>{time}</Text>
     </Pressable>
   );
 
@@ -155,10 +155,10 @@ const styles = StyleSheet.create({
   closed: { backgroundColor: '#3A1414' },
   alertText: { flex: 1, color: t.ink, fontSize: 15, fontWeight: '700' },
   tiles: { flexDirection: 'row', gap: 8 },
-  tile: { flex: 1, minHeight: 82, borderRadius: 14, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 8 },
+  tile: { flex: 1, minHeight: 68, borderRadius: 14, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 8 },
   tileOn: { borderWidth: 1.5, borderColor: t.blue },
-  tileLabel: { color: t.sub, fontSize: 12, fontWeight: '600' },
-  tileTime: { color: t.ink, fontSize: 15, fontWeight: '800', minHeight: 18 },
+  tileLabel: { color: t.sub, fontSize: 11, fontWeight: '600' },
+  tileTime: { color: t.ink, fontSize: 13, fontWeight: '700', minHeight: 16 },
   note: { color: t.mute, fontSize: 12, textAlign: 'center', marginTop: -4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   small: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: t.chip, borderWidth: 1, borderColor: t.border, justifyContent: 'center' },

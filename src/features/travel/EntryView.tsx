@@ -100,8 +100,8 @@ export function EntryView({
         onPress={() => go(mode)}
         style={[styles.mode, usual?.mode === mode && styles.modeOn]}
       >
-        <Text style={styles.modeLabel}>{label}</Text>
-        <Text style={styles.modeTime}>{times.isPending && pin ? '…' : leg ? durationText(leg.minutes) : '–'}</Text>
+        <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>{label}</Text>
+        <Text style={styles.modeTime} maxFontSizeMultiplier={1.2}>{times.isPending && pin ? '…' : leg ? durationText(leg.minutes) : '–'}</Text>
       </Pressable>
     );
   };
@@ -133,8 +133,8 @@ export function EntryView({
         {modeBtn('transit', 'Transit')}
         {modeBtn('drive', 'Car')}
         <Pressable accessibilityRole="button" onPress={ride} style={styles.mode}>
-          <Text style={styles.modeLabel}>Ride</Text>
-          <Text style={styles.modeTime}>{times.data?.drive ? durationText(times.data.drive.minutes) : '–'}</Text>
+          <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>Ride</Text>
+          <Text style={styles.modeTime} maxFontSizeMultiplier={1.2}>{times.data?.drive ? durationText(times.data.drive.minutes) : '–'}</Text>
         </Pressable>
       </View>
       {!pin ? <Text style={styles.note}>Not on the map yet: directions search by the address.</Text> : null}
@@ -198,15 +198,16 @@ const styles = StyleSheet.create({
   modes: { flexDirection: 'row', gap: 8 },
   mode: {
     flex: 1,
-    minHeight: 56,
-    borderRadius: 14,
+    minHeight: 44,
+    borderRadius: 12,
+    paddingVertical: 4,
     backgroundColor: t.chip,
     alignItems: 'center',
     justifyContent: 'center',
   },
   modeOn: { borderWidth: 1.5, borderColor: t.blue },
-  modeLabel: { color: t.sub, fontSize: 12, fontWeight: '600' },
-  modeTime: { color: t.ink, fontSize: 15, fontWeight: '700' },
+  modeLabel: { color: t.sub, fontSize: 11, fontWeight: '600' },
+  modeTime: { color: t.ink, fontSize: 13, fontWeight: '700' },
   note: { color: t.mute, fontSize: 13 },
   small: { flexDirection: 'row', gap: 8 },
   smallBtn: {
