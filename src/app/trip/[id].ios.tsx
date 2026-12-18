@@ -29,7 +29,8 @@ import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
 import { BookingsView, EmergencyView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
 import { useTravelSettings } from '@/features/travel/settings';
-import { chooseGetThere } from '@/features/travel/getThere';
+import { DirectionsBox, type BoxTarget } from '@/features/travel/DirectionsBox';
+import { driverTextFor } from '@/features/travel/DriverCard';
 import type { MapMark } from '@/features/travel/mapTypes';
 import { Sheet, useSheetHeights, type SheetLevel } from '@/features/travel/Sheet';
 import { t } from '@/features/travel/theme';
@@ -43,7 +44,6 @@ import {
   emptyMessage,
   hoursOf,
   localStart,
-  modeForDistance,
   NEARBY,
   nearbySearchUrl,
   openStatus,
@@ -109,6 +109,7 @@ export default function TripIos() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
+  const [box, setBox] = useState<BoxTarget | null>(null);
   const [screen, setScreen] = useState<null | 'tripdays' | 'bookings' | 'emergency' | 'settings'>(null);
   const [settings, setSettings] = useTravelSettings();
   const qc = useQueryClient();
@@ -338,7 +339,7 @@ export default function TripIos() {
             />
           ) : null}
           {dropped ? (
-            <DroppedView at={dropped} origin={origin.at} country={country} saving={save.isPending} onSave={saveDropped} onClose={() => setDropped(null)} />
+            <DroppedView at={dropped} origin={origin.at} onDirections={setBox} saving={save.isPending} onSave={saveDropped} onClose={() => setDropped(null)} />
           ) : row ? (
             <EntryView
               key={row.entry.id}
@@ -387,17 +388,13 @@ export default function TripIos() {
                   const pin = pinOf(r.entry);
                   const target = mapTarget(r.entry);
                   const getThere = () =>
-                    chooseGetThere({
-                      dest: {
-                        query: target.query,
-                        placeId: target.placeId,
-                        lat: pin?.lat,
-                        lng: pin?.lng,
-                      },
-                      mode: modeForDistance(r.metres),
+                    setBox({
                       name: r.entry.title,
-                      country,
+                      dest: { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng },
+                      hours: hoursOf(r.entry),
                       copyText: r.entry.local_address || r.entry.address_lookup?.google || r.entry.address || target.query,
+                      driver: driverTextFor(r.entry, language),
+                      metres: r.metres,
                     });
                   return (
                     <View key={r.entry.id} style={styles.rowWrap}>
@@ -484,6 +481,16 @@ export default function TripIos() {
         {view === 'itinerary' && offline ? <Text style={styles.offline}>Offline copy</Text> : null}
       </View>
 
+      <DirectionsBox
+        target={box}
+        origin={origin.at}
+        country={country}
+        isToday={isToday}
+        weekday={day ? weekdayOf(day.date) : 0}
+        nowTime={now.time}
+        settings={settings}
+        onClose={() => setBox(null)}
+      />
       <TripDaysView visible={screen === 'tripdays'} days={days} places={places} today={today} current={day?.id ?? null} onPick={pickDay2} onClose={() => setScreen(null)} />
       <BookingsView visible={screen === 'bookings'} entries={live} format={format} onOpen={openBooking} onClose={() => setScreen(null)} />
       <EmergencyView visible={screen === 'emergency'} country={country} hotel={hotel} onClose={() => setScreen(null)} />
@@ -496,14 +503,14 @@ export default function TripIos() {
 function DroppedView({
   at,
   origin,
-  country,
+  onDirections,
   saving,
   onSave,
   onClose,
 }: {
   at: LatLng;
   origin: LatLng | null;
-  country: string | null;
+  onDirections: (b: BoxTarget) => void;
   saving: boolean;
   onSave: () => void;
   onClose: () => void;
@@ -512,12 +519,13 @@ function DroppedView({
   const usual = usualMode(times.data);
   const coords = `${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}`;
   const go = () =>
-    chooseGetThere({
-      dest: { query: coords, lat: at.lat, lng: at.lng },
-      mode: usual?.mode === 'drive' ? 'driving' : usual?.mode === 'transit' ? 'transit' : usual ? 'walking' : modeForDistance(origin ? metresBetween(origin, at) : null),
+    onDirections({
       name: 'Dropped pin',
-      country,
+      dest: { query: coords, lat: at.lat, lng: at.lng },
+      hours: null,
       copyText: coords,
+      driver: null,
+      metres: origin ? metresBetween(origin, at) : null,
     });
   return (
     <View style={{ gap: 10 }}>

@@ -4,7 +4,9 @@ import * as Speech from 'expo-speech';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import type { Entry } from '@/data/models';
 import { t } from './theme';
+import { takeMePhrase } from './travel';
 
 export type DriverText = {
   phrase: { text: string; voice: string } | null;
@@ -13,6 +15,17 @@ export type DriverText = {
   english: string;
   phone: string | null;
 };
+
+/** The Ask the way text for an entry: local name and address, with English under it. */
+export function driverTextFor(e: Entry, language: string | null): DriverText {
+  return {
+    phrase: takeMePhrase(language),
+    name: e.local_name || e.title,
+    address: e.local_address || e.address_lookup?.google || e.address || '',
+    english: [e.title, e.address_lookup?.google || e.address].filter(Boolean).join('\n'),
+    phone: e.phone,
+  };
+}
 
 export function DriverCard({ card, onClose }: { card: DriverText | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();

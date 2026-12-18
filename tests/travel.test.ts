@@ -14,6 +14,8 @@ import {
   pickDay,
   rideApps,
   emptyMessage,
+  closingAlert,
+  hoursText,
   directionsApps,
   modeForDistance,
   takeMePhrase,
@@ -240,5 +242,21 @@ describe('fitPoints', () => {
   it('keeps everything when nothing is near, and a single pin as it is', () => {
     expect(fitPoints([taipei, cn], { lat: 0, lng: 0 })).toEqual([taipei, cn]);
     expect(fitPoints([cn], hotel)).toEqual([cn]);
+  });
+});
+
+describe('closing time in the directions box', () => {
+  const hours = { periods: [{ day: 4, open: '10:00', close: '21:00' }], source: 'google' as const, at: '' };
+  it('warns when it closes soon after you arrive, or is closed by then', () => {
+    expect(closingAlert(hours, 4, '17:00', 20)).toEqual({ text: 'Open until 21:00', level: 'ok' });
+    expect(closingAlert(hours, 4, '20:00', 25)).toEqual({ text: 'Closes 21:00 · 35 min after you arrive', level: 'soon' });
+    expect(closingAlert(hours, 4, '20:50', 20)).toEqual({ text: 'Closed by the time you arrive', level: 'closed' });
+    expect(closingAlert(hours, 4, '08:00', 20)).toEqual({ text: 'Closed by the time you arrive · opens 10:00', level: 'closed' });
+    expect(closingAlert(hours, 5, '12:00', null)).toEqual({ text: 'Closed today', level: 'closed' });
+    expect(closingAlert(null, 4, '12:00', 10)).toBeNull();
+  });
+  it("shows a day's hours", () => {
+    expect(hoursText(hours, 4)).toBe('10:00–21:00');
+    expect(hoursText(hours, 5)).toBe('Closed');
   });
 });

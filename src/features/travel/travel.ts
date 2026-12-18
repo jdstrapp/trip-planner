@@ -328,3 +328,42 @@ export function bookingList(entries: Entry[]): { entry: Entry; date: string | nu
     })
     .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || (a.time ?? '').localeCompare(b.time ?? '') || a.entry.title.localeCompare(b.entry.title));
 }
+
+/**
+ * Closing time for the directions box (change request 31), at the time you would arrive (now plus
+ * the travel time): "Open until 21:00", amber when it closes within an hour of arriving, red when
+ * it is closed by then. Null when the hours are not known.
+ */
+export function closingAlert(
+  hours: OpeningHours | null | undefined,
+  weekday: number,
+  now: string,
+  travelMinutes: number | null,
+): { text: string; level: 'ok' | 'soon' | 'closed' } | null {
+  const arrive = toMin(now) + Math.ceil(travelMinutes ?? 0);
+  if (arrive >= 1440) return null;
+  const at = `${String(Math.floor(arrive / 60)).padStart(2, '0')}:${String(arrive % 60).padStart(2, '0')}`;
+  const s = openStatus(hours, weekday, at);
+  if (!s) return null;
+  const by = travelMinutes ? ' by the time you arrive' : '';
+  if (s === 'Open 24 hours') return { text: s, level: 'ok' };
+  const until = /^Open until (\d\d:\d\d)$/.exec(s);
+  if (until) {
+    const close = until[1] === '00:00' ? 1440 : toMin(until[1]) < arrive ? toMin(until[1]) + 1440 : toMin(until[1]);
+    const left = close - arrive;
+    if (left <= 60) return { text: `Closes ${until[1]} · ${left} min after you arrive`, level: 'soon' };
+    return { text: s, level: 'ok' };
+  }
+  const opens = /^Opens (\d\d:\d\d)$/.exec(s);
+  if (opens) return { text: `Closed${by} · opens ${opens[1]}`, level: 'closed' };
+  return { text: s === 'Closed today' ? 'Closed today' : `Closed${by}`, level: 'closed' };
+}
+
+/** A day's opening hours, "10:00–21:00", or "Closed". Null when not known. */
+export function hoursText(hours: OpeningHours | null | undefined, weekday: number): string | null {
+  const ps = hours?.periods;
+  if (!ps) return null;
+  const today = ps.filter((p) => p.day === weekday).sort((a, b) => a.open.localeCompare(b.open));
+  if (!today.length) return 'Closed';
+  return today.map((p) => `${p.open}–${p.close === '24:00' ? '00:00' : p.close}`).join(', ');
+}

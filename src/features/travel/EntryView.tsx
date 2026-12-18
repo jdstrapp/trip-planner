@@ -10,11 +10,11 @@ import { BOOKING_LABEL } from '@/domain/entryTypes';
 import { durationText } from '@/domain/route';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { mapTarget, telUrl } from '@/features/entries/facts';
-import { DriverCard, type DriverText } from './DriverCard';
+import { DriverCard, driverTextFor, type DriverText } from './DriverCard';
 import type { TravelSettings } from './settings';
 import { t } from './theme';
 import { directions } from './getThere';
-import { bufferMinutes, distanceLabel, leaveBy, rideApps, takeMePhrase, type LatLng, type PanelRow } from './travel';
+import { bufferMinutes, distanceLabel, leaveBy, rideApps, type LatLng, type PanelRow } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
 
 const MODE_WORD = {
@@ -61,14 +61,7 @@ export function EntryView({
   const booking = e.booking_status === 'booked' || e.booking_status === 'to_book' ? BOOKING_LABEL[e.booking_status] : null;
   const confirmation = e.booking?.confirmation_number ?? null;
 
-  const askTheWay = () =>
-    setDriver({
-      phrase: takeMePhrase(language),
-      name: e.local_name || e.title,
-      address: e.local_address || e.address_lookup?.google || e.address || '',
-      english: [e.title, e.address_lookup?.google || e.address].filter(Boolean).join('\n'),
-      phone: e.phone,
-    });
+  const askTheWay = () => setDriver(driverTextFor(e, language));
   const dest = {
     query: target.query,
     placeId: target.placeId,
