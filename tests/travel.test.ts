@@ -20,6 +20,7 @@ import {
   modeForDistance,
   takeMePhrase,
   fitPoints,
+  shortDuration,
 } from '../src/features/travel/travel';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030.
@@ -258,5 +259,15 @@ describe('closing time in the directions box', () => {
   it("shows a day's hours", () => {
     expect(hoursText(hours, 4)).toBe('10:00–21:00');
     expect(hoursText(hours, 5)).toBe('Closed');
+  });
+});
+
+describe('shortDuration', () => {
+  it('keeps travel times to one short line', () => {
+    expect(shortDuration(36)).toBe('36m');
+    expect(shortDuration(63)).toBe('1h 03m');
+    expect(shortDuration(198)).toBe('3h 18m');
+    expect(shortDuration(120)).toBe('2h');
+    expect(shortDuration(0)).toBe('0m');
   });
 });

@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useMemo } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTrips } from '@/data/hooks';
@@ -10,6 +10,7 @@ import { deviceTimeZone } from '@/domain/time';
 import { splitTrips } from '@/domain/trips';
 import { useAuth } from '@/providers/AuthProvider';
 import { colors, font, space } from '@/theme/tokens';
+import { Tap } from '@/features/travel/Tap';
 
 /** iPhone Trips (V3.0, read only): upcoming trips first, then past. Planning stays on the web. */
 export default function TripsIos() {
@@ -18,10 +19,17 @@ export default function TripsIos() {
   const { signOut } = useAuth();
   const trips = useTrips();
   const today = todayIn(deviceTimeZone());
-  const lists = useMemo(() => splitTrips((trips.data ?? []).filter((t) => !t.archived_at), today), [trips.data, today]);
+  const lists = useMemo(
+    () =>
+      splitTrips(
+        (trips.data ?? []).filter((t) => !t.archived_at),
+        today,
+      ),
+    [trips.data, today],
+  );
 
   const row = (t: TripWithPlaces) => (
-    <Pressable
+    <Tap
       key={t.id}
       accessibilityRole="button"
       onPress={() => router.push({ pathname: '/trip/[id]', params: { id: t.id } })}
@@ -33,7 +41,7 @@ export default function TripsIos() {
           .filter(Boolean)
           .join(' · ')}
       </Text>
-    </Pressable>
+    </Tap>
   );
 
   return (
@@ -43,9 +51,11 @@ export default function TripsIos() {
       </Text>
       {trips.isPending ? <ActivityIndicator color={colors.accent} accessibilityLabel="Loading trips" /> : null}
       {trips.error ? (
-        <Pressable onPress={() => trips.refetch()} style={styles.group}>
-          <Text style={styles.error}>{trips.data ? 'Offline: showing the copy saved on this phone. Tap to try again.' : `Could not load your trips (${trips.error.message}). Tap to try again.`}</Text>
-        </Pressable>
+        <Tap onPress={() => trips.refetch()} style={styles.group}>
+          <Text style={styles.error}>
+            {trips.data ? 'Offline: showing the copy saved on this phone. Tap to try again.' : `Could not load your trips (${trips.error.message}). Tap to try again.`}
+          </Text>
+        </Tap>
       ) : null}
       {lists.upcoming.length ? (
         <>
@@ -61,9 +71,9 @@ export default function TripsIos() {
       ) : null}
       {trips.data && !trips.data.length ? <Text style={styles.note}>No trips yet. Plan one on the web.</Text> : null}
       <Text style={styles.note}>Read only for now: plan and edit in Trip Planner on the web.</Text>
-      <Pressable accessibilityRole="button" onPress={() => void signOut()} style={styles.signOut}>
+      <Tap accessibilityRole="button" onPress={() => void signOut()} style={styles.signOut}>
         <Text style={styles.signOutText}>Sign out</Text>
-      </Pressable>
+      </Tap>
     </ScrollView>
   );
 }
@@ -73,7 +83,14 @@ const styles = StyleSheet.create({
   title: { fontFamily: font.family, fontSize: 32, fontWeight: '700', color: colors.ink, paddingHorizontal: space.lg, marginBottom: space.md },
   heading: { fontFamily: font.family, fontSize: 13, color: colors.mute, paddingHorizontal: space.xl, marginTop: space.lg, marginBottom: space.xs },
   group: { marginHorizontal: space.lg, borderRadius: 10, backgroundColor: colors.card, overflow: 'hidden' },
-  row: { minHeight: 60, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.line, justifyContent: 'center' },
+  row: {
+    minHeight: 60,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+    justifyContent: 'center',
+  },
   pressed: { backgroundColor: colors.hover },
   name: { fontFamily: font.family, fontSize: 17, fontWeight: '600', color: colors.ink },
   sub: { fontFamily: font.family, fontSize: 14, color: colors.mute, marginTop: 2 },

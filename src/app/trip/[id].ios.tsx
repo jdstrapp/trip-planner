@@ -8,7 +8,7 @@ import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
-import { ActionSheetIOS, ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 
@@ -28,6 +28,8 @@ import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
 import { BookingsView, EmergencyView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { TripMenu, type TripMenuItem } from '@/features/travel/TripMenu';
+import { Tap } from '@/features/travel/Tap';
 import { useTravelSettings } from '@/features/travel/settings';
 import { DirectionsBox, type BoxTarget } from '@/features/travel/DirectionsBox';
 import { driverTextFor } from '@/features/travel/DriverCard';
@@ -209,24 +211,13 @@ export default function TripIos() {
     setSettings({ view: 'map' });
   };
 
-  const menu = () => {
-    const items: { label: string; run: () => void }[] = [
-      { label: 'Trip days', run: () => setScreen('tripdays') },
-      { label: 'All bookings', run: () => setScreen('bookings') },
-      { label: 'Emergency', run: () => setScreen('emergency') },
-      { label: 'Settings', run: () => setScreen('settings') },
-      { label: 'Trips', run: () => router.replace('/trips') },
-    ];
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        options: [...items.map((i) => i.label), 'Cancel'],
-        cancelButtonIndex: items.length,
-      },
-      (i) => {
-        if (i < items.length) items[i].run();
-      },
-    );
-  };
+  const menuItems: TripMenuItem[] = [
+    { id: 'tripdays', label: 'Trip days', icon: 'calendar', run: () => setScreen('tripdays') },
+    { id: 'bookings', label: 'All bookings', icon: 'checkmark.seal', run: () => setScreen('bookings') },
+    { id: 'emergency', label: 'Emergency', icon: 'staroflife.fill', run: () => setScreen('emergency') },
+    { id: 'settings', label: 'Settings', icon: 'gearshape', run: () => setScreen('settings') },
+    { id: 'trips', label: 'Trips', icon: 'suitcase', run: () => router.replace('/trips') },
+  ];
   const refresh = () => {
     for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile']]) void qc.invalidateQueries({ queryKey: key });
   };
@@ -282,9 +273,9 @@ export default function TripIos() {
     return (
       <View style={[styles.page, styles.centre, { padding: 24 }]}>
         <Text style={styles.sub}>Could not load the trip: {(trip.error ?? entries.error)?.message ?? 'not found'}</Text>
-        <Pressable onPress={() => router.replace('/trips')} style={styles.chipBtn}>
+        <Tap onPress={() => router.replace('/trips')} style={styles.chipBtn}>
           <Text style={styles.chipText}>Trips</Text>
-        </Pressable>
+        </Tap>
       </View>
     );
   }
@@ -357,26 +348,29 @@ export default function TripIos() {
             <>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
                 {CHIPS.map((c) => (
-                  <Pressable
+                  <Tap
                     key={c.value}
                     accessibilityRole="button"
                     accessibilityState={{ selected: chip === c.value }}
                     onPress={() => setChip(c.value)}
+                    hitSlop={5}
                     style={[styles.chipBtn, chip === c.value && styles.chipOn]}
                   >
                     <Text style={[styles.chipText, chip === c.value && styles.chipTextOn]}>{c.label}</Text>
-                  </Pressable>
+                  </Tap>
                 ))}
                 {NEARBY.map((n) => (
-                  <Pressable
+                  <Tap
                     key={n.value}
                     accessibilityRole="link"
                     accessibilityLabel={`${n.label} near you, in Google Maps`}
                     onPress={() => void Linking.openURL(nearbySearchUrl(n.value, you))}
-                    style={[styles.chipBtn, styles.chipNear]}
+                    hitSlop={5}
+                    style={[styles.chipBtn, styles.chipNear, styles.chipIcon]}
                   >
-                    <Text style={styles.chipText}>{n.label} ↗</Text>
-                  </Pressable>
+                    <Text style={styles.chipText}>{n.label}</Text>
+                    <SymbolView name="arrow.up.right" size={12} tintColor={t.sub} />
+                  </Tap>
                 ))}
               </ScrollView>
               {origin.fromHotel ? <Text style={styles.note}>You are away from {place?.name ?? 'this place'}: distances are from your hotel.</Text> : null}
@@ -398,7 +392,7 @@ export default function TripIos() {
                     });
                   return (
                     <View key={r.entry.id} style={styles.rowWrap}>
-                      <Pressable
+                      <Tap
                         accessibilityRole="button"
                         onPress={() => {
                           setSelected(r.entry.id);
@@ -424,9 +418,9 @@ export default function TripIos() {
                           </Text>
                         </View>
                         <Text style={styles.dist}>{distanceLabel(r.metres, settings.units)}</Text>
-                      </Pressable>
+                      </Tap>
                       {r.entry.website ? (
-                        <Pressable
+                        <Tap
                           accessibilityRole="link"
                           accessibilityLabel={`${r.entry.title}: website`}
                           onPress={() => void Linking.openURL(r.entry.website!)}
@@ -434,11 +428,11 @@ export default function TripIos() {
                           hitSlop={4}
                         >
                           <SymbolView name="safari" size={20} tintColor={t.sub} />
-                        </Pressable>
+                        </Tap>
                       ) : null}
-                      <Pressable accessibilityRole="button" accessibilityLabel={`${r.entry.title}: directions`} onPress={getThere} style={styles.rowBtn} hitSlop={4}>
+                      <Tap accessibilityRole="button" accessibilityLabel={`${r.entry.title}: directions`} onPress={getThere} style={styles.rowBtn} hitSlop={4}>
                         <SymbolView name="arrow.triangle.turn.up.right.diamond.fill" size={22} tintColor={t.blue} />
-                      </Pressable>
+                      </Tap>
                     </View>
                   );
                 })}
@@ -461,21 +455,24 @@ export default function TripIos() {
             returnKeyType="search"
             accessibilityLabel="Search your trip"
           />
-          <Pressable accessibilityRole="button" accessibilityLabel="Menu" onPress={menu} style={styles.menuBtn} hitSlop={6}>
-            <Text style={styles.menuText}>☰</Text>
-          </Pressable>
+          <TripMenu items={menuItems}>
+            <View accessible accessibilityRole="button" accessibilityLabel="Menu" style={styles.menuBtn}>
+              <SymbolView name="line.3.horizontal" size={20} tintColor={t.ink} />
+            </View>
+          </TripMenu>
         </View>
         <View style={styles.switch} accessibilityRole="tablist">
           {(['map', 'itinerary'] as const).map((v) => (
-            <Pressable
+            <Tap
               key={v}
               accessibilityRole="tab"
               accessibilityState={{ selected: view === v }}
               onPress={() => setSettings({ view: v })}
+              hitSlop={5}
               style={[styles.switchBtn, view === v && styles.switchOn]}
             >
               <Text style={[styles.switchText, view === v && styles.switchTextOn]}>{v === 'map' ? 'Map' : 'Itinerary'}</Text>
-            </Pressable>
+            </Tap>
           ))}
         </View>
         {view === 'itinerary' && offline ? <Text style={styles.offline}>Offline copy</Text> : null}
@@ -529,9 +526,10 @@ function DroppedView({
     });
   return (
     <View style={{ gap: 10 }}>
-      <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={{ alignSelf: 'flex-start' }}>
-        <Text style={styles.back}>‹ List</Text>
-      </Pressable>
+      <Tap accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onClose} style={styles.backBtn}>
+        <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
+        <Text style={styles.back}>List</Text>
+      </Tap>
       <Text style={styles.title}>Dropped pin</Text>
       <Text style={styles.sub}>
         {[
@@ -543,15 +541,15 @@ function DroppedView({
           .join(' · ')}
       </Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Pressable accessibilityRole="button" onPress={onSave} disabled={saving} style={[styles.primary, { flex: 1 }]}>
+        <Tap accessibilityRole="button" onPress={onSave} disabled={saving} style={[styles.primary, { flex: 1 }]}>
           <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Save as idea'}</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={go} style={[styles.chipBtn, styles.bigBtn]}>
+        </Tap>
+        <Tap accessibilityRole="button" onPress={go} style={[styles.chipBtn, styles.bigBtn]}>
           <Text style={styles.chipText}>Directions</Text>
-        </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(coords)} style={[styles.chipBtn, styles.bigBtn]}>
+        </Tap>
+        <Tap accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(coords)} style={[styles.chipBtn, styles.bigBtn]}>
           <Text style={styles.chipText}>Copy</Text>
-        </Pressable>
+        </Tap>
       </View>
     </View>
   );
@@ -612,7 +610,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   chipRow: { flexGrow: 0, flexShrink: 0 },
-  menuText: { color: t.ink, fontSize: 20 },
   search: {
     flex: 1,
     height: 46,
@@ -657,7 +654,7 @@ const styles = StyleSheet.create({
     minHeight: 56,
   },
   rowBtn: {
-    width: 40,
+    width: 44,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
@@ -674,6 +671,8 @@ const styles = StyleSheet.create({
   sub: { color: t.sub, fontSize: 13, marginTop: 1 },
   dist: { color: t.sub, fontSize: 13, fontWeight: '600' },
   back: { color: t.blue, fontSize: 16, fontWeight: '600' },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, alignSelf: 'flex-start' },
+  chipIcon: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   title: { color: t.ink, fontSize: 22, fontWeight: '800' },
   primary: {
     minHeight: 48,

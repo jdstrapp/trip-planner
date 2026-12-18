@@ -65,8 +65,15 @@ export function Sheet({ level, onLevel, children, footer }: { level: SheetLevel;
       <View {...pan.panHandlers}>
         <Pressable
           accessibilityRole="adjustable"
-          accessibilityLabel={level === 2 ? 'Lower the list' : 'Raise the list'}
+          accessibilityLabel="List height"
+          accessibilityValue={{ text: ['Low', 'Half', 'Full'][level] }}
+          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+          onAccessibilityAction={(ev) => {
+            if (ev.nativeEvent.actionName === 'increment' && level < 2) onLevel((level + 1) as SheetLevel);
+            if (ev.nativeEvent.actionName === 'decrement' && level > 0) onLevel((level - 1) as SheetLevel);
+          }}
           onPress={() => onLevel(((level + 1) % 3) as SheetLevel)}
+          hitSlop={{ top: 0, bottom: 12, left: 40, right: 40 }}
           style={styles.handleHit}
         >
           <View style={styles.handle} />
@@ -91,7 +98,7 @@ const styles = StyleSheet.create({
     paddingBottom: 26,
     overflow: 'hidden',
   },
-  handleHit: { height: 24, alignItems: 'center', justifyContent: 'center' },
+  handleHit: { height: 32, alignItems: 'center', justifyContent: 'center' },
   handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: '#4A5568' },
   body: { flex: 1, minHeight: 0 },
 });

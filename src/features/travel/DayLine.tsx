@@ -1,7 +1,9 @@
 // The day at the top of the panel (V3.2, change request 27): swipe it left for the next day,
 // right for the previous; ‹ › do the same; tapping the date opens Trip days.
 import { useMemo } from 'react';
-import { PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SymbolView } from 'expo-symbols';
+import { PanResponder, StyleSheet, Text, View } from 'react-native';
+import { Tap } from './Tap';
 
 import { t } from './theme';
 
@@ -36,10 +38,10 @@ export function DayLine({
   );
   return (
     <View style={styles.line} {...swipe.panHandlers}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Previous day" disabled={!hasPrev} onPress={onPrev} hitSlop={8} style={styles.arrow}>
-        <Text style={[styles.arrowText, !hasPrev && styles.off]}>‹</Text>
-      </Pressable>
-      <Pressable
+      <Tap accessibilityRole="button" accessibilityLabel="Previous day" disabled={!hasPrev} onPress={onPrev} hitSlop={8} style={styles.arrow}>
+        <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={hasPrev ? t.blue : t.line} />
+      </Tap>
+      <Tap
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${sub}. Choose the day`}
         accessibilityHint="Swipe left or right to change day"
@@ -52,10 +54,10 @@ export function DayLine({
         <Text style={styles.sub} numberOfLines={1}>
           {sub}
         </Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="Next day" disabled={!hasNext} onPress={onNext} hitSlop={8} style={styles.arrow}>
-        <Text style={[styles.arrowText, !hasNext && styles.off]}>›</Text>
-      </Pressable>
+      </Tap>
+      <Tap accessibilityRole="button" accessibilityLabel="Next day" disabled={!hasNext} onPress={onNext} hitSlop={8} style={styles.arrow}>
+        <SymbolView name="chevron.right" size={20} weight="semibold" tintColor={hasNext ? t.blue : t.line} />
+      </Tap>
     </View>
   );
 }
@@ -68,13 +70,11 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   arrow: {
-    width: 40,
+    width: 44,
     height: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  arrowText: { color: t.blue, fontSize: 30, fontWeight: '400', marginTop: -4 },
-  off: { color: t.line },
   mid: { flex: 1, alignItems: 'center' },
   title: { color: t.ink, fontSize: 17, fontWeight: '800' },
   sub: { color: t.sub, fontSize: 13, marginTop: 1 },

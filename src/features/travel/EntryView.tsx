@@ -2,20 +2,21 @@
 // address, leave-by, know before you go, the booking, travel times by mode, and the ways to get
 // there. Opening a provider's page never books, changes or cancels anything.
 import * as Clipboard from 'expo-clipboard';
+import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { ActionSheetIOS, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActionSheetIOS, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { BOOKING_LABEL } from '@/domain/entryTypes';
-import { durationText } from '@/domain/route';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { mapTarget, telUrl } from '@/features/entries/facts';
 import { DriverCard, driverTextFor, type DriverText } from './DriverCard';
 import type { TravelSettings } from './settings';
 import { t } from './theme';
 import { directions } from './getThere';
-import { bufferMinutes, distanceLabel, leaveBy, rideApps, type LatLng, type PanelRow } from './travel';
+import { bufferMinutes, distanceLabel, leaveBy, rideApps, shortDuration, type LatLng, type PanelRow } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
+import { Tap } from './Tap';
 
 const MODE_WORD = {
   walk: 'walk',
@@ -93,34 +94,37 @@ export function EntryView({
   const modeBtn = (mode: 'walk' | 'transit' | 'drive', label: string) => {
     const leg = times.data?.[mode];
     return (
-      <Pressable
-        key={mode}
-        accessibilityRole="button"
-        accessibilityLabel={`Directions: ${label}`}
-        onPress={() => go(mode)}
-        style={[styles.mode, usual?.mode === mode && styles.modeOn]}
-      >
-        <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>{label}</Text>
-        <Text style={styles.modeTime} maxFontSizeMultiplier={1.2}>{times.isPending && pin ? '…' : leg ? durationText(leg.minutes) : '–'}</Text>
-      </Pressable>
+      <Tap key={mode} accessibilityRole="button" accessibilityLabel={`Directions: ${label}`} onPress={() => go(mode)} style={[styles.mode, usual?.mode === mode && styles.modeOn]}>
+        <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>
+          {label}
+        </Text>
+        <Text style={styles.modeTime} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          {times.isPending && pin ? '…' : leg ? shortDuration(leg.minutes) : '–'}
+        </Text>
+      </Tap>
     );
   };
 
   return (
     <ScrollView contentContainerStyle={styles.body}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onBack} hitSlop={10} style={styles.back}>
-        <Text style={styles.backText}>‹ List</Text>
-      </Pressable>
+      <Tap accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onBack} style={styles.back}>
+        <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
+        <Text style={styles.backText}>List</Text>
+      </Tap>
       <Text style={styles.title}>{e.title}</Text>
-      <Text style={styles.meta}>
-        {[
-          e.type,
-          row.time ? `${row.fixed ? '🔒 ' : '~'}${fmt(row.time)}` : null,
-          distanceLabel(row.metres, settings.units) + (row.metres != null && fromHotel ? ' from your hotel' : ''),
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </Text>
+      <View style={styles.metaRow}>
+        {e.type ? <Text style={styles.meta}>{e.type} ·</Text> : null}
+        {row.time ? (
+          <View style={styles.metaRow}>
+            {row.fixed ? <SymbolView name="lock.fill" size={12} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
+            <Text style={styles.meta}>
+              {row.fixed ? '' : '~'}
+              {fmt(row.time)} ·
+            </Text>
+          </View>
+        ) : null}
+        <Text style={styles.meta}>{distanceLabel(row.metres, settings.units) + (row.metres != null && fromHotel ? ' from your hotel' : '')}</Text>
+      </View>
       {e.local_name || e.local_address ? <Text style={styles.local}>{[e.local_name, e.local_address].filter(Boolean).join(' · ')}</Text> : null}
       {leave ? (
         <Text style={styles.leave}>
@@ -132,26 +136,32 @@ export function EntryView({
         {modeBtn('walk', 'Walk')}
         {modeBtn('transit', 'Transit')}
         {modeBtn('drive', 'Car')}
-        <Pressable accessibilityRole="button" onPress={ride} style={styles.mode}>
-          <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>Ride</Text>
-          <Text style={styles.modeTime} maxFontSizeMultiplier={1.2}>{times.data?.drive ? durationText(times.data.drive.minutes) : '–'}</Text>
-        </Pressable>
+        <Tap accessibilityRole="button" onPress={ride} style={styles.mode}>
+          <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>
+            Ride
+          </Text>
+          <Text style={styles.modeTime} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {times.data?.drive ? shortDuration(times.data.drive.minutes) : '–'}
+          </Text>
+        </Tap>
       </View>
       {!pin ? <Text style={styles.note}>Not on the map yet: directions search by the address.</Text> : null}
 
       <View style={styles.small}>
-        <Pressable accessibilityRole="button" onPress={askTheWay} style={styles.smallBtn}>
-          <Text style={styles.smallText}>🗣 Ask the way</Text>
-        </Pressable>
+        <Tap accessibilityRole="button" onPress={askTheWay} style={[styles.smallBtn, styles.iconBtn]}>
+          <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
+          <Text style={styles.smallText}>Ask the way</Text>
+        </Tap>
         {bookUrl ? (
-          <Pressable
+          <Tap
             accessibilityRole="link"
             accessibilityLabel={`Book ${e.title} on its website`}
             onPress={() => void Linking.openURL(bookUrl)}
-            style={[styles.smallBtn, styles.bookBtn]}
+            style={[styles.smallBtn, styles.bookBtn, styles.iconBtn]}
           >
-            <Text style={[styles.smallText, styles.bookText]}>Book ↗</Text>
-          </Pressable>
+            <Text style={[styles.smallText, styles.bookText]}>Book</Text>
+            <SymbolView name="arrow.up.right" size={13} tintColor={t.onBlue} />
+          </Tap>
         ) : null}
       </View>
 
@@ -169,18 +179,18 @@ export function EntryView({
       ) : null}
       <View style={styles.links}>
         {e.phone ? (
-          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(telUrl(e.phone!))} style={styles.link}>
+          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(telUrl(e.phone!))} style={styles.link}>
             <Text style={styles.linkText}>Call</Text>
-          </Pressable>
+          </Tap>
         ) : null}
         {e.website ? (
-          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(e.website!)} style={styles.link}>
+          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(e.website!)} style={styles.link}>
             <Text style={styles.linkText}>Website</Text>
-          </Pressable>
+          </Tap>
         ) : null}
-        <Pressable accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(copyText)} style={styles.link}>
+        <Tap accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(copyText)} style={styles.link}>
           <Text style={styles.linkText}>Copy address</Text>
-        </Pressable>
+        </Tap>
       </View>
       <DriverCard card={driver} onClose={() => setDriver(null)} />
     </ScrollView>
@@ -189,10 +199,12 @@ export function EntryView({
 
 const styles = StyleSheet.create({
   body: { paddingBottom: 30, gap: 10 },
-  back: { minHeight: 36, justifyContent: 'center', alignSelf: 'flex-start' },
+  back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
   backText: { color: t.blue, fontSize: 16, fontWeight: '600' },
   title: { color: t.ink, fontSize: 22, fontWeight: '800' },
   meta: { color: t.sub, fontSize: 14, fontWeight: '600' },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  iconBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   local: { color: t.ink, fontSize: 16 },
   leave: { color: t.amber, fontSize: 16, fontWeight: '700' },
   modes: { flexDirection: 'row', gap: 8 },
@@ -211,7 +223,7 @@ const styles = StyleSheet.create({
   note: { color: t.mute, fontSize: 13 },
   small: { flexDirection: 'row', gap: 8 },
   smallBtn: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 16,
     borderRadius: 20,
     backgroundColor: t.chip,
@@ -232,7 +244,7 @@ const styles = StyleSheet.create({
   boxText: { color: t.ink, fontSize: 15, lineHeight: 21 },
   links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   link: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 16,
     borderRadius: 20,
     borderWidth: 1,

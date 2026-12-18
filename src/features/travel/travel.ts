@@ -367,3 +367,12 @@ export function hoursText(hours: OpeningHours | null | undefined, weekday: numbe
   if (!today.length) return 'Closed';
   return today.map((p) => `${p.open}–${p.close === '24:00' ? '00:00' : p.close}`).join(', ');
 }
+
+/** A travel time short enough for one line on a mode button: "36m", "3h 18m", "2h". */
+export function shortDuration(minutes: number): string {
+  const total = Math.max(0, Math.round(minutes));
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (!h) return `${m}m`;
+  return m ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+}

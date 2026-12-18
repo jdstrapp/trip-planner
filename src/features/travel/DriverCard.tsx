@@ -1,12 +1,13 @@
 // "Ask the way" (doc 14 §1): the place's name and address large in the local language, with
 // "Please take me to" for a driver or a passer-by, read aloud (slower on request).
 import * as Speech from 'expo-speech';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Entry } from '@/data/models';
 import { t } from './theme';
 import { takeMePhrase } from './travel';
+import { Tap } from './Tap';
 
 export type DriverText = {
   phrase: { text: string; voice: string } | null;
@@ -38,7 +39,7 @@ export function DriverCard({ card, onClose }: { card: DriverText | null; onClose
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View style={[styles.page, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12 }]}>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           onPress={() => {
             void Speech.stop();
@@ -48,7 +49,7 @@ export function DriverCard({ card, onClose }: { card: DriverText | null; onClose
           hitSlop={10}
         >
           <Text style={styles.closeText}>Done</Text>
-        </Pressable>
+        </Tap>
         <ScrollView contentContainerStyle={styles.body}>
           {card.phrase ? <Text style={styles.phrase}>{card.phrase.text}</Text> : null}
           <Text style={styles.name} selectable>
@@ -64,12 +65,12 @@ export function DriverCard({ card, onClose }: { card: DriverText | null; onClose
         </ScrollView>
         {card.phrase ? (
           <View style={styles.row}>
-            <Pressable accessibilityRole="button" onPress={() => say(0.9)} style={styles.btn}>
+            <Tap accessibilityRole="button" onPress={() => say(0.9)} style={styles.btn}>
               <Text style={styles.btnText}>▶︎ Say it</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => say(0.55)} style={[styles.btn, styles.btnQuiet]}>
+            </Tap>
+            <Tap accessibilityRole="button" onPress={() => say(0.55)} style={[styles.btn, styles.btnQuiet]}>
               <Text style={[styles.btnText, styles.btnQuietText]}>Slower</Text>
-            </Pressable>
+            </Tap>
           </View>
         ) : (
           <Text style={styles.note}>No spoken phrase for this language yet: show the screen.</Text>

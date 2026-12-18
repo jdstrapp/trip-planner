@@ -4,18 +4,18 @@
 // address. The maps app is the one chosen in Settings (owner, Dec 18, 2026). Opening a maps or ride app never books anything.
 import * as Clipboard from 'expo-clipboard';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import { useState } from 'react';
-import { Linking, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Animated, Linking, Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OpeningHours } from '@/domain/hours';
-import { durationText } from '@/domain/route';
 import { DriverCard, type DriverText } from './DriverCard';
 import { openApp } from './getThere';
 import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
 import { t } from './theme';
-import { closingAlert, directionsApps, distanceLabel, hoursText, rideApps, type Dest, type LatLng } from './travel';
+import { closingAlert, directionsApps, distanceLabel, hoursText, rideApps, shortDuration, type Dest, type LatLng } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
+import { Tap } from './Tap';
 
 export type BoxTarget = { name: string; dest: Dest; hours: OpeningHours | null; copyText: string; driver: DriverText | null; metres: number | null };
 
@@ -52,6 +52,21 @@ export function DirectionsBox({
   const times = useTravelTimes(origin, pin);
   const usual = usualMode(times.data);
   const [driver, setDriver] = useState<DriverText | null>(null);
+  // Swipe down to close (HIG, Sheets: "Support swiping to dismiss a sheet").
+  const [drag] = useState(() => new Animated.Value(0));
+  const swipe = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponder: (_e, g) => g.dy > 10 && g.dy > Math.abs(g.dx) * 1.5,
+        onPanResponderMove: (_e, g) => drag.setValue(Math.max(0, g.dy)),
+        onPanResponderRelease: (_e, g) => {
+          if (g.dy > 90 || g.vy > 0.8) onClose();
+          Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start();
+        },
+        onPanResponderTerminate: () => Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start(),
+      }),
+    [drag, onClose],
+  );
   if (!target || !dest) return null;
 
   const closing = isToday ? closingAlert(target.hours, weekday, nowTime, usual?.minutes ?? null) : null;
@@ -69,17 +84,21 @@ export function DirectionsBox({
     } else if (target.driver) setDriver(target.driver);
   };
   const tile = (icon: string, label: string, time: string, onPress: () => void, on: boolean, key: string) => (
-    <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${label}${time ? `, ${time}` : ''}`} onPress={onPress} style={[styles.tile, on && styles.tileOn]}>
+    <Tap key={key} accessibilityRole="button" accessibilityLabel={`${label}${time ? `, ${time}` : ''}`} onPress={onPress} style={[styles.tile, on && styles.tileOn]}>
       <SymbolView name={icon as SFSymbol} size={20} tintColor={on ? t.blue : t.ink} />
-      <Text style={styles.tileLabel} maxFontSizeMultiplier={1.2}>{label}</Text>
-      <Text style={styles.tileTime} maxFontSizeMultiplier={1.2}>{time}</Text>
-    </Pressable>
+      <Text style={styles.tileLabel} maxFontSizeMultiplier={1.2}>
+        {label}
+      </Text>
+      <Text style={styles.tileTime} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+        {time}
+      </Text>
+    </Tap>
   );
 
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.backdrop} onPress={onClose} />
-      <View style={[styles.box, { paddingBottom: insets.bottom + 12 }]}>
+      <Animated.View style={[styles.box, { paddingBottom: insets.bottom + 12, transform: [{ translateY: drag }] }]} {...swipe.panHandlers}>
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title} numberOfLines={2}>
@@ -87,9 +106,9 @@ export function DirectionsBox({
             </Text>
             {target.metres != null ? <Text style={styles.sub}>{distanceLabel(target.metres, settings.units)}</Text> : null}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={styles.close}>
+          <Tap accessibilityRole="button" accessibilityLabel="Close" onPress={onClose} hitSlop={10} style={styles.close}>
             <SymbolView name="xmark.circle.fill" size={28} tintColor={t.mute} />
-          </Pressable>
+          </Tap>
         </View>
         {closing ? (
           <View style={[styles.alert, closing.level === 'soon' && styles.soon, closing.level === 'closed' && styles.closed]}>
@@ -109,18 +128,19 @@ export function DirectionsBox({
         <View style={styles.tiles}>
           {MODES.map((m) => {
             const leg = times.data?.[m.mode];
-            return tile(m.icon, m.label, times.isPending && pin ? '…' : leg ? durationText(leg.minutes) : '', () => go(m.g), usual?.mode === m.mode, m.mode);
+            return tile(m.icon, m.label, times.isPending && pin ? '…' : leg ? shortDuration(leg.minutes) : '', () => go(m.g), usual?.mode === m.mode, m.mode);
           })}
-          {tile('car.side.fill', rides[0]?.name ?? 'Ride', times.data?.drive ? durationText(times.data.drive.minutes) : '', ride, false, 'ride')}
+          {tile('car.side.fill', rides[0]?.name ?? 'Ride', times.data?.drive ? shortDuration(times.data.drive.minutes) : '', ride, false, 'ride')}
         </View>
         <Text style={styles.note}>Opens {APP_NAMES[settings.directionsApp]}</Text>
         <View style={styles.row}>
           {target.driver ? (
-            <Pressable accessibilityRole="button" onPress={() => setDriver(target.driver)} style={styles.small}>
-              <Text style={styles.smallText}>🗣 Ask the way</Text>
-            </Pressable>
+            <Tap accessibilityRole="button" onPress={() => setDriver(target.driver)} style={[styles.small, styles.iconBtn]}>
+              <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
+              <Text style={styles.smallText}>Ask the way</Text>
+            </Tap>
           ) : null}
-          <Pressable
+          <Tap
             accessibilityRole="button"
             onPress={() => {
               void Clipboard.setStringAsync(target.copyText);
@@ -129,9 +149,9 @@ export function DirectionsBox({
             style={styles.small}
           >
             <Text style={styles.smallText}>Copy address</Text>
-          </Pressable>
+          </Tap>
         </View>
-      </View>
+      </Animated.View>
       <DriverCard card={driver} onClose={() => setDriver(null)} />
     </Modal>
   );
@@ -143,7 +163,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   title: { color: t.ink, fontSize: 20, fontWeight: '800' },
   sub: { color: t.sub, fontSize: 14, marginTop: 2 },
-  close: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   alert: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.chip, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
   soon: { backgroundColor: '#3A2A08' },
   closed: { backgroundColor: '#3A1414' },
@@ -155,6 +175,7 @@ const styles = StyleSheet.create({
   tileTime: { color: t.ink, fontSize: 13, fontWeight: '700', minHeight: 16 },
   note: { color: t.mute, fontSize: 12, textAlign: 'center', marginTop: -4 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  small: { minHeight: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: t.chip, borderWidth: 1, borderColor: t.border, justifyContent: 'center' },
+  small: { minHeight: 44, paddingHorizontal: 14, borderRadius: 20, backgroundColor: t.chip, borderWidth: 1, borderColor: t.border, justifyContent: 'center' },
+  iconBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   smallText: { color: t.ink, fontSize: 14, fontWeight: '700' },
 });

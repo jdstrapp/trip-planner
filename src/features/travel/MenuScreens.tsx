@@ -2,7 +2,7 @@
 // Settings. All of them work from the offline copy, so they open without a signal.
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Entry, Place, TripDay } from '@/data/models';
@@ -14,6 +14,7 @@ import { offlineSavedAt } from './offlineSync';
 import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
 import { t } from './theme';
 import { bookingList, dayOfTrip } from './travel';
+import { Tap } from './Tap';
 
 /** A full-screen dark page with a title and Done. */
 export function MenuPage({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
@@ -25,9 +26,9 @@ export function MenuPage({ visible, title, onClose, children }: { visible: boole
           <Text style={styles.barTitle} numberOfLines={1}>
             {title}
           </Text>
-          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.done}>
+          <Tap accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.done}>
             <Text style={styles.doneText}>Done</Text>
-          </Pressable>
+          </Tap>
         </View>
         <ScrollView
           contentContainerStyle={{
@@ -53,10 +54,10 @@ function Head({ children }: { children: ReactNode }) {
 
 function Call({ label, phone }: { label: string; phone: string }) {
   return (
-    <Pressable accessibilityRole="link" accessibilityLabel={`Call ${label}, ${phone}`} onPress={() => void Linking.openURL(telLink(phone))} style={styles.call}>
+    <Tap accessibilityRole="link" accessibilityLabel={`Call ${label}, ${phone}`} onPress={() => void Linking.openURL(telLink(phone))} style={styles.call}>
       <Text style={styles.callLabel}>{label}</Text>
       <Text style={styles.callNumber}>{phone}</Text>
-    </Pressable>
+    </Tap>
   );
 }
 
@@ -86,7 +87,7 @@ export function BookingsView({
           <View key={e.id} style={{ gap: 8 }}>
             {heading ? <Head>{heading.toUpperCase()}</Head> : null}
             <Card>
-              <Pressable accessibilityRole="button" accessibilityHint="Show it on the map" onPress={() => onOpen(e)}>
+              <Tap accessibilityRole="button" accessibilityHint="Show it on the map" onPress={() => onOpen(e)}>
                 <Text style={styles.title}>{e.title}</Text>
                 <Text style={styles.sub}>
                   {[
@@ -99,9 +100,9 @@ export function BookingsView({
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
-              </Pressable>
+              </Tap>
               {b?.confirmation_number ? (
-                <Pressable
+                <Tap
                   accessibilityRole="button"
                   accessibilityLabel={`Confirmation ${b.confirmation_number}, tap to copy`}
                   onPress={() => {
@@ -114,7 +115,7 @@ export function BookingsView({
                   <Text style={styles.confNumber} selectable>
                     {b.confirmation_number}
                   </Text>
-                </Pressable>
+                </Tap>
               ) : (
                 <Text style={styles.note}>No confirmation number saved.</Text>
               )}
@@ -221,13 +222,13 @@ export function TripDaysView({
       {days.map((d) => {
         const on = d.id === current;
         return (
-          <Pressable key={d.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onPick(d)} style={[styles.dayRow, on && styles.dayOn]}>
+          <Tap key={d.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onPick(d)} style={[styles.dayRow, on && styles.dayOn]}>
             <Text style={styles.title}>
               {formatDate(d.date, { weekday: true })}
               {d.date === today ? '  · Today' : ''}
             </Text>
             <Text style={styles.sub}>{[dayOfTrip(days, d), places.find((p) => p.id === d.place_id)?.name].filter(Boolean).join(' · ')}</Text>
-          </Pressable>
+          </Tap>
         );
       })}
     </MenuPage>
@@ -238,7 +239,7 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
   return (
     <View style={styles.row}>
       {options.map((o) => (
-        <Pressable
+        <Tap
           key={o.value}
           accessibilityRole="button"
           accessibilityState={{ selected: value === o.value }}
@@ -246,7 +247,7 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
           style={[styles.chip, value === o.value && styles.chipOn]}
         >
           <Text style={[styles.chipText, value === o.value && styles.chipTextOn]}>{o.label}</Text>
-        </Pressable>
+        </Tap>
       ))}
     </View>
   );
@@ -309,7 +310,7 @@ export function SettingsView({
             ? `Saved on this phone ${fmt(savedAt)}. Your bookings, confirmation numbers and local addresses stay. Google's addresses, hours and pins stay until ${fmt(googleUntil(savedAt).toISOString())}, then return when the phone is online.`
             : 'Not saved yet: open a trip while online.'}
         </Text>
-        <Pressable
+        <Tap
           accessibilityRole="button"
           onPress={() => {
             onRefresh();
@@ -318,7 +319,7 @@ export function SettingsView({
           style={[styles.chip, styles.chipOn, { alignSelf: 'flex-start' }]}
         >
           <Text style={[styles.chipText, styles.chipTextOn]}>Update now</Text>
-        </Pressable>
+        </Tap>
       </Card>
     </MenuPage>
   );
@@ -385,7 +386,7 @@ const styles = StyleSheet.create({
   },
   dayOn: { borderColor: t.blue, borderWidth: 2 },
   chip: {
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: 14,
     borderRadius: 19,
     backgroundColor: t.chip,
