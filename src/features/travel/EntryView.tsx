@@ -95,10 +95,10 @@ export function EntryView({
     const leg = times.data?.[mode];
     return (
       <Tap key={mode} accessibilityRole="button" accessibilityLabel={`Directions: ${label}`} onPress={() => go(mode)} style={[styles.mode, usual?.mode === mode && styles.modeOn]}>
-        <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>
+        <Text style={styles.modeLabel} maxFontSizeMultiplier={1.6}>
           {label}
         </Text>
-        <Text style={styles.modeTime} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+        <Text style={styles.modeTime} maxFontSizeMultiplier={1.6} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
           {times.isPending && pin ? '…' : leg ? shortDuration(leg.minutes) : '–'}
         </Text>
       </Tap>
@@ -137,10 +137,10 @@ export function EntryView({
         {modeBtn('transit', 'Transit')}
         {modeBtn('drive', 'Car')}
         <Tap accessibilityRole="button" onPress={ride} style={styles.mode}>
-          <Text style={styles.modeLabel} maxFontSizeMultiplier={1.2}>
+          <Text style={styles.modeLabel} maxFontSizeMultiplier={1.6}>
             Ride
           </Text>
-          <Text style={styles.modeTime} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+          <Text style={styles.modeTime} maxFontSizeMultiplier={1.6} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
             {times.data?.drive ? shortDuration(times.data.drive.minutes) : '–'}
           </Text>
         </Tap>

@@ -8,20 +8,11 @@ import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { formatDate } from '@/domain/dates';
-import { mapGroup } from '@/domain/entryTypes';
 import { deviceTimeZone, formatTime, type TimeFormat } from '@/domain/time';
 import { offsetText } from '@/domain/zones';
 import type { ItineraryDay, ItineraryRow } from './itinerary';
 import { itineraryStart, typeSymbol } from './itinerary';
 import { t } from './theme';
-
-const GROUP_COLOUR: Record<string, string> = {
-  travel: '#3BB273',
-  stay: '#4C8DFF',
-  eat: '#FFB020',
-  see: '#B48CFF',
-  shop: '#FF7AB6',
-};
 
 type Item = ItineraryRow | { key: string; empty: true };
 
@@ -87,7 +78,6 @@ export function ItineraryView({
 
   const row = (r: ItineraryRow, date: string) => {
     const e = r.entry;
-    const colour = GROUP_COLOUR[mapGroup(e.type)] ?? t.grey;
     const time = (hhmm: string) => `${r.fixed ? '' : '~'}${formatTime(hhmm, format)}`;
     const tr = e.transport;
     const lines: string[] = [];
@@ -108,9 +98,9 @@ export function ItineraryView({
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         <View style={styles.rail}>
-          <View style={[styles.line, { backgroundColor: colour }]} />
-          <View style={[styles.icon, { backgroundColor: colour }]}>
-            <SymbolView name={typeSymbol(e) as SFSymbol} size={18} tintColor="#FFFFFF" accessibilityLabel={e.type} />
+          <View style={styles.line} />
+          <View style={styles.icon}>
+            <SymbolView name={typeSymbol(e) as SFSymbol} size={18} tintColor={t.ink} accessibilityLabel={e.type} />
           </View>
         </View>
         <View style={styles.body}>
@@ -185,7 +175,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', paddingRight: 16, minHeight: 64 },
   pressed: { backgroundColor: t.line },
   rail: { width: 56, alignItems: 'center' },
-  line: { position: 'absolute', top: 0, bottom: 0, width: 3, opacity: 0.6 },
+  line: { position: 'absolute', top: 0, bottom: 0, width: 2, backgroundColor: t.line },
   icon: {
     marginTop: 12,
     width: 34,
@@ -193,6 +183,7 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: t.chip,
   },
   body: {
     flex: 1,
@@ -203,13 +194,13 @@ const styles = StyleSheet.create({
   },
   booked: {
     alignSelf: 'flex-start',
-    backgroundColor: '#123D2A',
+    backgroundColor: t.greenTint,
     borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 2,
     marginBottom: 2,
   },
-  bookedText: { color: '#5BE39A', fontSize: 13, fontWeight: '800' },
+  bookedText: { color: t.green, fontSize: 13, fontWeight: '800' },
   toBook: { color: t.amber, fontSize: 13, fontWeight: '800' },
   title: { color: t.ink, fontSize: 17, fontWeight: '700' },
   timeLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },

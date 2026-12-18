@@ -111,7 +111,7 @@ export default function RootLayout() {
             void clearOfflineCopy();
           }}
         >
-          <StatusBar style="dark" />
+          <StatusBar style={Platform.OS === 'ios' ? 'auto' : 'dark'} />
           <WindowSync />
           <RootNavigator />
         </AuthProvider>

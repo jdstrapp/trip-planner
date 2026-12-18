@@ -12,6 +12,7 @@ import type { OpeningHours } from '@/domain/hours';
 import { DriverCard, type DriverText } from './DriverCard';
 import { openApp } from './getThere';
 import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
+import { useReduceMotion } from './a11y';
 import { t } from './theme';
 import { closingAlert, directionsApps, distanceLabel, hoursText, rideApps, shortDuration, type Dest, type LatLng } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
@@ -54,6 +55,7 @@ export function DirectionsBox({
   const [driver, setDriver] = useState<DriverText | null>(null);
   // Swipe down to close (HIG, Sheets: "Support swiping to dismiss a sheet").
   const [drag] = useState(() => new Animated.Value(0));
+  const reduceMotion = useReduceMotion();
   const swipe = useMemo(
     () =>
       PanResponder.create({
@@ -86,17 +88,17 @@ export function DirectionsBox({
   const tile = (icon: string, label: string, time: string, onPress: () => void, on: boolean, key: string) => (
     <Tap key={key} accessibilityRole="button" accessibilityLabel={`${label}${time ? `, ${time}` : ''}`} onPress={onPress} style={[styles.tile, on && styles.tileOn]}>
       <SymbolView name={icon as SFSymbol} size={20} tintColor={on ? t.blue : t.ink} />
-      <Text style={styles.tileLabel} maxFontSizeMultiplier={1.2}>
+      <Text style={styles.tileLabel} maxFontSizeMultiplier={1.6}>
         {label}
       </Text>
-      <Text style={styles.tileTime} maxFontSizeMultiplier={1.2} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+      <Text style={styles.tileTime} maxFontSizeMultiplier={1.6} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
         {time}
       </Text>
     </Tap>
   );
 
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
       <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.backdrop} onPress={onClose} />
       <Animated.View style={[styles.box, { paddingBottom: insets.bottom + 12, transform: [{ translateY: drag }] }]} {...swipe.panHandlers}>
         <View style={styles.head}>
@@ -158,19 +160,19 @@ export function DirectionsBox({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  backdrop: { flex: 1, backgroundColor: t.overlay },
   box: { backgroundColor: t.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingTop: 14, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   title: { color: t.ink, fontSize: 20, fontWeight: '800' },
   sub: { color: t.sub, fontSize: 14, marginTop: 2 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   alert: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.chip, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
-  soon: { backgroundColor: '#3A2A08' },
-  closed: { backgroundColor: '#3A1414' },
+  soon: { backgroundColor: t.amberTint },
+  closed: { backgroundColor: t.redTint },
   alertText: { flex: 1, color: t.ink, fontSize: 15, fontWeight: '700' },
   tiles: { flexDirection: 'row', gap: 8 },
   tile: { flex: 1, minHeight: 68, borderRadius: 14, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center', gap: 3, paddingVertical: 8 },
-  tileOn: { borderWidth: 1.5, borderColor: t.blue },
+  tileOn: { borderWidth: 1.5, borderColor: t.blue, backgroundColor: t.blueTint },
   tileLabel: { color: t.sub, fontSize: 11, fontWeight: '600' },
   tileTime: { color: t.ink, fontSize: 13, fontWeight: '700', minHeight: 16 },
   note: { color: t.mute, fontSize: 12, textAlign: 'center', marginTop: -4 },

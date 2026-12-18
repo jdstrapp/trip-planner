@@ -9,7 +9,8 @@ import { formatDateRange, todayIn } from '@/domain/dates';
 import { deviceTimeZone } from '@/domain/time';
 import { splitTrips } from '@/domain/trips';
 import { useAuth } from '@/providers/AuthProvider';
-import { colors, font, space } from '@/theme/tokens';
+import { space } from '@/theme/tokens';
+import { t as c } from '@/features/travel/theme';
 import { Tap } from '@/features/travel/Tap';
 
 /** iPhone Trips (V3.0, read only): upcoming trips first, then past. Planning stays on the web. */
@@ -49,7 +50,7 @@ export default function TripsIos() {
       <Text accessibilityRole="header" style={styles.title}>
         Trips
       </Text>
-      {trips.isPending ? <ActivityIndicator color={colors.accent} accessibilityLabel="Loading trips" /> : null}
+      {trips.isPending ? <ActivityIndicator color={c.blue} accessibilityLabel="Loading trips" /> : null}
       {trips.error ? (
         <Tap onPress={() => trips.refetch()} style={styles.group}>
           <Text style={styles.error}>
@@ -79,23 +80,23 @@ export default function TripsIos() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: colors.hover },
-  title: { fontFamily: font.family, fontSize: 32, fontWeight: '700', color: colors.ink, paddingHorizontal: space.lg, marginBottom: space.md },
-  heading: { fontFamily: font.family, fontSize: 13, color: colors.mute, paddingHorizontal: space.xl, marginTop: space.lg, marginBottom: space.xs },
-  group: { marginHorizontal: space.lg, borderRadius: 10, backgroundColor: colors.card, overflow: 'hidden' },
+  page: { flex: 1, backgroundColor: c.bg },
+  title: { fontSize: 32, fontWeight: '700', color: c.ink, paddingHorizontal: space.lg, marginBottom: space.md },
+  heading: { fontSize: 13, color: c.mute, paddingHorizontal: space.xl, marginTop: space.lg, marginBottom: space.xs },
+  group: { marginHorizontal: space.lg, borderRadius: 10, backgroundColor: c.panel, overflow: 'hidden' },
   row: {
     minHeight: 60,
     paddingHorizontal: space.lg,
     paddingVertical: space.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
+    borderBottomColor: c.line,
     justifyContent: 'center',
   },
-  pressed: { backgroundColor: colors.hover },
-  name: { fontFamily: font.family, fontSize: 17, fontWeight: '600', color: colors.ink },
-  sub: { fontFamily: font.family, fontSize: 14, color: colors.mute, marginTop: 2 },
-  error: { fontFamily: font.family, fontSize: 15, color: colors.ink, padding: space.lg },
-  note: { fontFamily: font.family, fontSize: 13, color: colors.mute, paddingHorizontal: space.xl, marginTop: space.lg },
-  signOut: { marginHorizontal: space.lg, marginTop: space.xl, minHeight: 44, borderRadius: 10, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
-  signOutText: { fontFamily: font.family, fontSize: 17, color: colors.accent },
+  pressed: { backgroundColor: c.chip },
+  name: { fontSize: 17, fontWeight: '600', color: c.ink },
+  sub: { fontSize: 14, color: c.mute, marginTop: 2 },
+  error: { fontSize: 15, color: c.ink, padding: space.lg },
+  note: { fontSize: 13, color: c.mute, paddingHorizontal: space.xl, marginTop: space.lg },
+  signOut: { marginHorizontal: space.lg, marginTop: space.xl, minHeight: 44, borderRadius: 10, backgroundColor: c.panel, alignItems: 'center', justifyContent: 'center' },
+  signOutText: { fontSize: 17, color: c.blue },
 });

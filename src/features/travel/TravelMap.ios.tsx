@@ -2,7 +2,7 @@
 // (H), the next entry (amber pin), numbered stops and nearby entries (grey dots with names).
 // Hold the map to drop a pin.
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, useColorScheme, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import type { TravelMapProps } from './mapTypes';
@@ -10,7 +10,8 @@ import { t } from './theme';
 import { clusterMarks, labelShown, zoomOf } from './mapLayout';
 import { fitPoints } from './travel';
 
-// Dark map without businesses, like the website's map style (business places hidden).
+// Night map without businesses, like the website's map style (business places hidden). By day:
+// Google's standard map, with businesses hidden too (change request 34).
 const DARK = [
   { elementType: 'geometry', stylers: [{ color: '#121821' }] },
   { elementType: 'labels.text.fill', stylers: [{ color: '#8793A3' }] },
@@ -48,9 +49,16 @@ const DARK = [
   },
 ];
 
+const DAY = [
+  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+  { featureType: 'poi', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
+];
+
 export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, topInset = 100, onSelect, onDrop }: TravelMapProps) {
   const ref = useRef<MapView>(null);
   const [zoom, setZoom] = useState(12);
+  // Follows the iPhone's Light/Dark setting; markers are redrawn when it changes.
+  const scheme = useColorScheme() === 'light' ? 'light' : 'dark';
 
   // Frame the day's marks when the day or the filter changes. mapPadding already keeps the header
   // and the panel clear, so the edge padding is only a margin (adding the panel's height again
@@ -98,7 +106,7 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, top
       ref={ref}
       style={StyleSheet.absoluteFill}
       provider={PROVIDER_GOOGLE}
-      customMapStyle={DARK}
+      customMapStyle={scheme === 'light' ? DAY : DARK}
       showsUserLocation
       showsMyLocationButton={false}
       showsCompass
@@ -118,7 +126,7 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, top
         return (
           <Marker
             // A new key redraws the marker when it is chosen or its name shows (markers are drawn once, for speed).
-            key={`${m.id}-${selected ? 'on' : 'off'}-${label ? 'l' : 'n'}`}
+            key={`${m.id}-${selected ? 'on' : 'off'}-${label ? 'l' : 'n'}-${scheme}`}
             zIndex={selected ? 10 : m.kind === 'next' || m.kind === 'hotel' ? 2 : 1}
             coordinate={{ latitude: m.at.lat, longitude: m.at.lng }}
             onPress={() => onSelect(m.id)}
@@ -154,7 +162,7 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, top
       })}
       {clusters.map((c) => (
         <Marker
-          key={`${c.id}-${c.count}`}
+          key={`${c.id}-${c.count}-${scheme}`}
           coordinate={{ latitude: c.at.lat, longitude: c.at.lng }}
           anchor={{ x: 0.5, y: 0.5 }}
           tracksViewChanges={false}
@@ -174,7 +182,7 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, top
           </View>
         </Marker>
       ))}
-      {dropped ? <Marker coordinate={{ latitude: dropped.lat, longitude: dropped.lng }} pinColor={t.blue} accessibilityLabel="Dropped pin" /> : null}
+      {dropped ? <Marker coordinate={{ latitude: dropped.lat, longitude: dropped.lng }} pinColor="#1A73E8" accessibilityLabel="Dropped pin" /> : null}
     </MapView>
   );
 }
@@ -188,33 +196,35 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#1F8A8A',
+    backgroundColor: t.pin,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,
-    borderColor: '#FFFFFF',
+    borderColor: t.onPin,
   },
-  hotelText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  hotelText: { color: t.onPin, fontWeight: '800', fontSize: 14 },
   next: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: t.amber,
+    backgroundColor: t.blue,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: t.onPin,
   },
-  nextText: { color: '#201500', fontWeight: '800', fontSize: 13 },
+  nextText: { color: t.onBlue, fontWeight: '800', fontSize: 13 },
   stop: {
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: t.bg,
+    backgroundColor: t.panel,
     borderWidth: 2,
-    borderColor: t.amber,
+    borderColor: t.pin,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stopText: { color: t.amber, fontWeight: '700', fontSize: 12 },
+  stopText: { color: t.ink, fontWeight: '700', fontSize: 12 },
   dot: {
     width: 14,
     height: 14,
@@ -229,7 +239,7 @@ const styles = StyleSheet.create({
     color: t.ink,
     fontSize: 11,
     fontWeight: '600',
-    textShadowColor: '#000',
+    textShadowColor: t.panel,
     textShadowRadius: 3,
     textAlign: 'center',
   },

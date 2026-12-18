@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
+import { useReduceMotion } from './a11y';
 import { t } from './theme';
 
 export type SheetLevel = 0 | 1 | 2;
@@ -14,15 +15,19 @@ export function useSheetHeights(): [number, number, number] {
 export function Sheet({ level, onLevel, children, footer }: { level: SheetLevel; onLevel: (l: SheetLevel) => void; children: ReactNode; footer?: ReactNode }) {
   const heights = useSheetHeights();
   const [h] = useState(() => new Animated.Value(heights[level]));
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
-    Animated.spring(h, {
-      toValue: heights[level],
-      useNativeDriver: false,
-      bounciness: 0,
-      speed: 18,
-    }).start();
-  }, [level, heights, h]);
+    // Reduce Motion: the panel changes height at once, without sliding.
+    if (reduceMotion) h.setValue(heights[level]);
+    else
+      Animated.spring(h, {
+        toValue: heights[level],
+        useNativeDriver: false,
+        bounciness: 0,
+        speed: 18,
+      }).start();
+  }, [level, heights, h, reduceMotion]);
 
   const pan = useMemo(
     () =>
@@ -99,6 +104,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   handleHit: { height: 32, alignItems: 'center', justifyContent: 'center' },
-  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: '#4A5568' },
+  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: t.handle },
   body: { flex: 1, minHeight: 0 },
 });
