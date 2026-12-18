@@ -198,9 +198,13 @@ export function panelRows(opts: {
   return [...out, ...rest];
 }
 
-/** "320 m", "1.2 km", "14 km". */
-export function distanceLabel(m: number | null): string {
+/** "320 m", "1.2 km", "14 km"; in miles "0.2 mi", "1.4 mi", "12 mi". */
+export function distanceLabel(m: number | null, units: 'km' | 'mi' = 'km'): string {
   if (m == null) return '';
+  if (units === 'mi') {
+    const mi = m / 1609.344;
+    return mi < 10 ? `${mi.toFixed(1)} mi` : `${Math.round(mi)} mi`;
+  }
   if (m < 1000) return `${Math.round(m / 10) * 10} m`;
   if (m < 10_000) return `${(m / 1000).toFixed(1)} km`;
   return `${Math.round(m / 1000)} km`;
@@ -281,4 +285,15 @@ export function takeMePhrase(language: string | null): { text: string; voice: st
 /** The place's country (for ride apps and the driver phrase). */
 export function countryOf(places: Place[], placeId: string | null): string | null {
   return places.find((p) => p.id === placeId)?.country ?? null;
+}
+
+/** All bookings (Menu, V3.2): Booked entries in date and time order; stays by check-in day. */
+export function bookingList(entries: Entry[]): { entry: Entry; date: string | null; time: string | null }[] {
+  return entries
+    .filter((e) => !e.archived_at && e.booking_status === 'booked')
+    .map((entry) => {
+      const s = localStart(entry);
+      return { entry, date: s?.date ?? entry.stay?.check_in_day ?? null, time: s?.time ?? null };
+    })
+    .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || (a.time ?? '').localeCompare(b.time ?? '') || a.entry.title.localeCompare(b.entry.title));
 }

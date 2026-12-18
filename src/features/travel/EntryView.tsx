@@ -11,6 +11,7 @@ import { durationText } from '@/domain/route';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { mapTarget, telUrl } from '@/features/entries/facts';
 import { DriverCard, type DriverText } from './DriverCard';
+import type { TravelSettings } from './settings';
 import { t } from './theme';
 import { chooseGetThere, directions } from './getThere';
 import { bufferMinutes, distanceLabel, leaveBy, modeForDistance, rideApps, takeMePhrase, type LatLng, type PanelRow } from './travel';
@@ -27,6 +28,7 @@ export function EntryView({
   country,
   language,
   format,
+  settings,
   onBack,
 }: {
   row: PanelRow;
@@ -36,6 +38,7 @@ export function EntryView({
   country: string | null;
   language: string | null;
   format: TimeFormat;
+  settings: TravelSettings;
   onBack: () => void;
 }) {
   const e: Entry = row.entry;
@@ -60,7 +63,7 @@ export function EntryView({
     });
   const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
   const copyText = e.local_address || e.address_lookup?.google || e.address || target.query;
-  const go = (mode: 'walk' | 'transit' | 'drive') => void directions(dest, GMODE[mode]);
+  const go = (mode: 'walk' | 'transit' | 'drive') => void directions(dest, GMODE[mode], settings.directionsApp);
   const getThere = () =>
     chooseGetThere({ dest, mode: usual ? GMODE[usual.mode] : modeForDistance(row.metres), name: e.title, country, copyText, onAskTheWay: askTheWay });
   const ride = () => {
@@ -94,7 +97,7 @@ export function EntryView({
       </Pressable>
       <Text style={styles.title}>{e.title}</Text>
       <Text style={styles.meta}>
-        {[e.type, row.time ? `${row.fixed ? '🔒 ' : '~'}${fmt(row.time)}` : null, distanceLabel(row.metres) + (row.metres != null && fromHotel ? ' from your hotel' : '')]
+        {[e.type, row.time ? `${row.fixed ? '🔒 ' : '~'}${fmt(row.time)}` : null, distanceLabel(row.metres, settings.units) + (row.metres != null && fromHotel ? ' from your hotel' : '')]
           .filter(Boolean)
           .join(' · ')}
       </Text>

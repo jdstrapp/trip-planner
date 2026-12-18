@@ -3,6 +3,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { ActionSheetIOS, Linking } from 'react-native';
 
+import type { DirectionsApp } from './settings';
 import { directionsApps, rideApps, type Dest, type TravelMode } from './travel';
 
 export async function openApp(app: string, web: string) {
@@ -10,9 +11,9 @@ export async function openApp(app: string, web: string) {
   return Linking.openURL(web);
 }
 
-/** Directions in Google Maps (the default), from a mode button. */
-export function directions(dest: Dest, mode: TravelMode) {
-  const g = directionsApps(dest, mode)[0];
+/** Directions in the owner's directions app (Settings; Google Maps unless changed), from a mode button. */
+export function directions(dest: Dest, mode: TravelMode, app: DirectionsApp = 'google') {
+  const g = directionsApps(dest, mode)[{ google: 0, apple: 1, waze: 2 }[app]];
   return openApp(g.app, g.web);
 }
 

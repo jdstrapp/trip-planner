@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui';
 import { clearSavedLegs } from '@/data/maps';
+import { clearOfflineCopy, startOfflineCopy } from '@/features/travel/offlineSync';
 import { installErrorLog, logError } from '@/lib/errorLog';
 import { postChanged, useWindowMessages } from '@/lib/windows';
 import { AuthProvider, useAuth } from '@/providers/AuthProvider';
@@ -98,6 +99,8 @@ export default function RootLayout() {
         defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true } },
       }),
   );
+  // The iPhone keeps an offline copy of the trips (V3.2); nothing on the website.
+  useEffect(() => startOfflineCopy(queryClient), [queryClient]);
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
@@ -105,6 +108,7 @@ export default function RootLayout() {
           onSignedOut={() => {
             queryClient.clear();
             clearSavedLegs();
+            void clearOfflineCopy();
           }}
         >
           <StatusBar style="dark" />

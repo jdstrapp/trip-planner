@@ -1,0 +1,269 @@
+// Menu screens on the iPhone (V3.2, doc 14 §5 to §7): All bookings, Emergency card, Trip days and
+// Settings. All of them work from the offline copy, so they open without a signal.
+import * as Clipboard from 'expo-clipboard';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import type { Entry, Place, TripDay } from '@/data/models';
+import { formatDate } from '@/domain/dates';
+import { formatTime, type TimeFormat } from '@/domain/time';
+import { EWRC, emergencyFor, telLink } from './emergency';
+import { googleUntil } from './offline';
+import { offlineSavedAt } from './offlineSync';
+import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
+import { t } from './theme';
+import { bookingList, dayOfTrip } from './travel';
+
+/** A full-screen dark page with a title and Done. */
+export function MenuPage({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
+      <View style={[styles.page, { paddingTop: insets.top }]}>
+        <View style={styles.bar}>
+          <Text style={styles.barTitle} numberOfLines={1}>
+            {title}
+          </Text>
+          <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.done}>
+            <Text style={styles.doneText}>Done</Text>
+          </Pressable>
+        </View>
+        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 30, gap: 12 }}>{children}</ScrollView>
+      </View>
+    </Modal>
+  );
+}
+
+function Card({ children }: { children: ReactNode }) {
+  return <View style={styles.card}>{children}</View>;
+}
+
+function Head({ children }: { children: ReactNode }) {
+  return <Text style={styles.head}>{children}</Text>;
+}
+
+function Call({ label, phone }: { label: string; phone: string }) {
+  return (
+    <Pressable accessibilityRole="link" accessibilityLabel={`Call ${label}, ${phone}`} onPress={() => void Linking.openURL(telLink(phone))} style={styles.call}>
+      <Text style={styles.callLabel}>{label}</Text>
+      <Text style={styles.callNumber}>{phone}</Text>
+    </Pressable>
+  );
+}
+
+/** Menu > All bookings: every Booked entry with its confirmation number (tap to copy). */
+export function BookingsView({ visible, entries, format, onClose, onOpen }: { visible: boolean; entries: Entry[]; format: TimeFormat; onClose: () => void; onOpen: (e: Entry) => void }) {
+  const list = bookingList(entries);
+  return (
+    <MenuPage visible={visible} title="All bookings" onClose={onClose}>
+      {list.length === 0 ? <Text style={styles.note}>No bookings yet.</Text> : null}
+      {list.map(({ entry: e, date, time }, i) => {
+        const heading = i === 0 || date !== list[i - 1].date ? (date ? formatDate(date, { weekday: true }) : 'No date') : null;
+        const b = e.booking;
+        const t2 = e.transport;
+        return (
+          <View key={e.id} style={{ gap: 8 }}>
+            {heading ? <Head>{heading.toUpperCase()}</Head> : null}
+            <Card>
+              <Pressable accessibilityRole="button" accessibilityHint="Show it on the map" onPress={() => onOpen(e)}>
+                <Text style={styles.title}>{e.title}</Text>
+                <Text style={styles.sub}>
+                  {[time ? formatTime(time, format) : null, e.stay ? `${e.stay.nights} ${e.stay.nights === 1 ? 'night' : 'nights'}` : null, t2?.provider_number, t2?.seats ? `Seat ${t2.seats}` : null, b?.booked_through]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </Pressable>
+              {b?.confirmation_number ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Confirmation ${b.confirmation_number}, tap to copy`}
+                  onPress={() => {
+                    void Clipboard.setStringAsync(b.confirmation_number!);
+                    Alert.alert('Copied', b.confirmation_number!);
+                  }}
+                  style={styles.conf}
+                >
+                  <Text style={styles.confLabel}>CONFIRMATION</Text>
+                  <Text style={styles.confNumber} selectable>
+                    {b.confirmation_number}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Text style={styles.note}>No confirmation number saved.</Text>
+              )}
+              {e.local_name || e.local_address ? <Text style={styles.local}>{[e.local_name, e.local_address].filter(Boolean).join('\n')}</Text> : null}
+              <View style={styles.row}>
+                {b?.booking_phone ? <Call label="Booking line" phone={b.booking_phone} /> : null}
+                {e.phone ? <Call label="Place" phone={e.phone} /> : null}
+              </View>
+            </Card>
+          </View>
+        );
+      })}
+    </MenuPage>
+  );
+}
+
+/** Menu > Emergency: numbers, the Canadian office, Ottawa's 24/7 line and tonight's hotel. */
+export function EmergencyView({ visible, country, hotel, onClose }: { visible: boolean; country: string | null; hotel: Entry | null; onClose: () => void }) {
+  const info = emergencyFor(country);
+  return (
+    <MenuPage visible={visible} title={`Emergency${country ? ` · ${country}` : ''}`} onClose={onClose}>
+      {info ? (
+        <Card>
+          <Head>LOCAL EMERGENCY NUMBERS</Head>
+          <View style={styles.row}>
+            {info.numbers.map((n) => (
+              <Call key={n.number} label={n.label} phone={n.number} />
+            ))}
+          </View>
+        </Card>
+      ) : (
+        <Text style={styles.note}>No emergency numbers saved for {country ?? 'this place'} yet. Ask Claude to add them before the trip.</Text>
+      )}
+      {info?.offices.map((o) => (
+        <Card key={o.name}>
+          <Head>CANADIAN OFFICE</Head>
+          <Text style={styles.title}>{o.name}</Text>
+          <Text style={styles.local} selectable>
+            {o.address}
+          </Text>
+          <View style={styles.row}>
+            <Call label="24/7" phone={o.phone} />
+          </View>
+          <Text style={styles.sub} selectable>
+            {o.email}
+          </Text>
+        </Card>
+      ))}
+      <Card>
+        <Head>GOVERNMENT OF CANADA, OTTAWA (24/7)</Head>
+        <Text style={styles.sub}>Emergency Watch and Response Centre. Collect calls accepted.</Text>
+        <View style={styles.row}>
+          <Call label="Ottawa" phone={EWRC.phone} />
+          {info?.ewrcLocal ? <Call label="Toll-free here" phone={info.ewrcLocal} /> : null}
+        </View>
+        <Text style={styles.sub} selectable>
+          {EWRC.email}
+        </Text>
+      </Card>
+      {hotel ? (
+        <Card>
+          <Head>TONIGHT&apos;S HOTEL</Head>
+          <Text style={styles.title}>{hotel.title}</Text>
+          {hotel.local_name || hotel.local_address ? <Text style={styles.big} selectable>{[hotel.local_name, hotel.local_address].filter(Boolean).join('\n')}</Text> : null}
+          <Text style={styles.local} selectable>
+            {hotel.address_lookup?.google || hotel.address || ''}
+          </Text>
+          {hotel.phone ? (
+            <View style={styles.row}>
+              <Call label="Hotel" phone={hotel.phone} />
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+      <Text style={styles.note}>Numbers and offices from travel.gc.ca, checked Dec 18, 2026.</Text>
+    </MenuPage>
+  );
+}
+
+/** Menu > Trip days: choose the day the map shows. */
+export function TripDaysView({ visible, days, places, today, current, onPick, onClose }: { visible: boolean; days: TripDay[]; places: Place[]; today: string; current: string | null; onPick: (d: TripDay) => void; onClose: () => void }) {
+  return (
+    <MenuPage visible={visible} title="Trip days" onClose={onClose}>
+      {days.map((d) => {
+        const on = d.id === current;
+        return (
+          <Pressable key={d.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onPick(d)} style={[styles.dayRow, on && styles.dayOn]}>
+            <Text style={styles.title}>
+              {formatDate(d.date, { weekday: true })}
+              {d.date === today ? '  · Today' : ''}
+            </Text>
+            <Text style={styles.sub}>{[dayOfTrip(days, d), places.find((p) => p.id === d.place_id)?.name].filter(Boolean).join(' · ')}</Text>
+          </Pressable>
+        );
+      })}
+    </MenuPage>
+  );
+}
+
+function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+  return (
+    <View style={styles.row}>
+      {options.map((o) => (
+        <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: value === o.value }} onPress={() => onChange(o.value)} style={[styles.chip, value === o.value && styles.chipOn]}>
+          <Text style={[styles.chipText, value === o.value && styles.chipTextOn]}>{o.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+/** Menu > Settings: directions app, units, and the offline copy. */
+export function SettingsView({ visible, settings, onChange, onRefresh, onClose }: { visible: boolean; settings: TravelSettings; onChange: (p: Partial<TravelSettings>) => void; onRefresh: () => void; onClose: () => void }) {
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  useEffect(() => {
+    if (visible) void offlineSavedAt().then(setSavedAt);
+  }, [visible]);
+  const fmt = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return (
+    <MenuPage visible={visible} title="Settings" onClose={onClose}>
+      <Card>
+        <Head>DIRECTIONS APP</Head>
+        <Choice<DirectionsApp> value={settings.directionsApp} onChange={(v) => onChange({ directionsApp: v })} options={(Object.keys(APP_NAMES) as DirectionsApp[]).map((k) => ({ value: k, label: APP_NAMES[k] }))} />
+        <Text style={styles.note}>Walk, Transit and Car open this app. Waze has no transit or walking: it drives.</Text>
+      </Card>
+      <Card>
+        <Head>DISTANCES</Head>
+        <Choice value={settings.units} onChange={(v) => onChange({ units: v })} options={[{ value: 'km', label: 'Kilometres' }, { value: 'mi', label: 'Miles' }]} />
+      </Card>
+      <Card>
+        <Head>OFFLINE COPY</Head>
+        <Text style={styles.sub}>
+          {savedAt
+            ? `Saved on this phone ${fmt(savedAt)}. Your bookings, confirmation numbers and local addresses stay. Google's addresses, hours and pins stay until ${fmt(googleUntil(savedAt).toISOString())}, then return when the phone is online.`
+            : 'Not saved yet: open a trip while online.'}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            onRefresh();
+            setTimeout(() => void offlineSavedAt().then(setSavedAt), 3000);
+          }}
+          style={[styles.chip, styles.chipOn, { alignSelf: 'flex-start' }]}
+        >
+          <Text style={[styles.chipText, styles.chipTextOn]}>Update now</Text>
+        </Pressable>
+      </Card>
+    </MenuPage>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: t.bg },
+  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  barTitle: { flex: 1, color: t.ink, fontSize: 18, fontWeight: '800' },
+  done: { minHeight: 44, justifyContent: 'center' },
+  doneText: { color: t.blue, fontSize: 17, fontWeight: '600' },
+  card: { backgroundColor: t.panel, borderRadius: 16, padding: 14, gap: 8, borderWidth: 1, borderColor: t.line },
+  head: { color: t.mute, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+  title: { color: t.ink, fontSize: 17, fontWeight: '700' },
+  sub: { color: t.sub, fontSize: 14, lineHeight: 20 },
+  local: { color: t.ink, fontSize: 15, lineHeight: 21 },
+  big: { color: t.ink, fontSize: 22, fontWeight: '700', lineHeight: 29 },
+  note: { color: t.mute, fontSize: 13, lineHeight: 18 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  call: { minHeight: 52, minWidth: 96, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14, backgroundColor: t.chip, justifyContent: 'center' },
+  callLabel: { color: t.sub, fontSize: 12, fontWeight: '600' },
+  callNumber: { color: t.blue, fontSize: 18, fontWeight: '800' },
+  conf: { backgroundColor: t.chip, borderRadius: 12, padding: 10 },
+  confLabel: { color: t.mute, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
+  confNumber: { color: t.ink, fontSize: 24, fontWeight: '800', letterSpacing: 1 },
+  dayRow: { backgroundColor: t.panel, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: t.line },
+  dayOn: { borderColor: t.blue, borderWidth: 2 },
+  chip: { minHeight: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: t.chip, justifyContent: 'center' },
+  chipOn: { backgroundColor: t.blue },
+  chipText: { color: t.ink, fontSize: 14, fontWeight: '600' },
+  chipTextOn: { color: t.onBlue },
+});

@@ -44,7 +44,7 @@ export default function TripsIos() {
       {trips.isPending ? <ActivityIndicator color={colors.accent} accessibilityLabel="Loading trips" /> : null}
       {trips.error ? (
         <Pressable onPress={() => trips.refetch()} style={styles.group}>
-          <Text style={styles.error}>Could not load your trips ({trips.error.message}). Tap to try again.</Text>
+          <Text style={styles.error}>{trips.data ? 'Offline: showing the copy saved on this phone. Tap to try again.' : `Could not load your trips (${trips.error.message}). Tap to try again.`}</Text>
         </Pressable>
       ) : null}
       {lists.upcoming.length ? (

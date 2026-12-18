@@ -4,6 +4,7 @@
 // as an idea. Everything else is read only.
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActionSheetIOS, ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,7 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 
 import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
-import type { TripDay } from '@/data/models';
+import type { Entry, TripDay } from '@/data/models';
 import { formatDate, todayIn } from '@/domain/dates';
 import { weekdayOf } from '@/domain/hours';
 import { localLanguage } from '@/domain/localLanguage';
@@ -22,6 +23,8 @@ import { mapTarget, stayForNight } from '@/features/entries/facts';
 import { tripContexts } from '@/features/trip/tripContexts';
 import { DayListView } from '@/features/travel/DayListView';
 import { EntryView } from '@/features/travel/EntryView';
+import { BookingsView, EmergencyView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { useTravelSettings } from '@/features/travel/settings';
 import { chooseGetThere } from '@/features/travel/getThere';
 import type { MapMark } from '@/features/travel/mapTypes';
 import { Sheet, useSheetHeights, type SheetLevel } from '@/features/travel/Sheet';
@@ -34,6 +37,7 @@ import {
   distanceLabel,
   distanceOrigin,
   hoursOf,
+  localStart,
   modeForDistance,
   NEARBY,
   nearbySearchUrl,
@@ -101,7 +105,9 @@ export default function TripIos() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
-  const [allDays, setAllDays] = useState(false);
+  const [screen, setScreen] = useState<null | 'list' | 'tripdays' | 'bookings' | 'emergency' | 'settings'>(null);
+  const [settings, setSettings] = useTravelSettings();
+  const qc = useQueryClient();
 
   const days = useMemo(() => [...(trip.data?.days ?? [])].sort((a, b) => a.date.localeCompare(b.date)), [trip.data]);
   const places = trip.data?.places ?? [];
@@ -136,22 +142,40 @@ export default function TripIos() {
 
   const row = rows.find((r) => r.entry.id === selected) ?? null;
 
-  const pickDayMenu = () => {
-    const labels = days.map((d) => `${formatDate(d.date, { weekday: true })}${d.date === today ? ' (today)' : ''} · ${places.find((p) => p.id === d.place_id)?.name ?? ''}`);
-    ActionSheetIOS.showActionSheetWithOptions({ title: 'Show day', options: [...labels, 'Cancel'], cancelButtonIndex: labels.length }, (i) => {
-      if (i < days.length) {
-        setDayId(days[i].id);
-        setSelected(null);
-        setDropped(null);
-      }
-    });
+  const pickDay2 = (d: TripDay) => {
+    setDayId(d.id);
+    setSelected(null);
+    setDropped(null);
+    setScreen(null);
   };
   const menu = () => {
-    const options = ['All days', 'Trips', 'Cancel'];
-    ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2 }, (i) => {
-      if (i === 0) setAllDays(true);
-      if (i === 1) router.replace('/trips');
+    const items: { label: string; run: () => void }[] = [
+      { label: 'Trip days', run: () => setScreen('tripdays') },
+      { label: 'All bookings', run: () => setScreen('bookings') },
+      { label: 'Emergency', run: () => setScreen('emergency') },
+      { label: 'Day by day list', run: () => setScreen('list') },
+      { label: 'Settings', run: () => setScreen('settings') },
+      { label: 'Trips', run: () => router.replace('/trips') },
+    ];
+    ActionSheetIOS.showActionSheetWithOptions({ options: [...items.map((i) => i.label), 'Cancel'], cancelButtonIndex: items.length }, (i) => {
+      if (i < items.length) items[i].run();
     });
+  };
+  const refresh = () => {
+    for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile']]) void qc.invalidateQueries({ queryKey: key });
+  };
+  /** Show a booking on the map: its day, then the entry. */
+  const openBooking = (e: Entry) => {
+    const s = localStart(e);
+    const date = s?.date ?? e.stay?.check_in_day ?? null;
+    const d = days.find((x) => x.date === date);
+    if (d) setDayId(d.id);
+    setChip('all');
+    setSearch('');
+    setDropped(null);
+    setSelected(e.id);
+    setLevel(1);
+    setScreen(null);
   };
 
   const saveDropped = () => {
@@ -179,6 +203,8 @@ export default function TripIos() {
     });
   };
 
+  // Offline (or Supabase unreachable): the copy saved on the phone stays on screen.
+  const offline = !!(trip.error || entries.error) && !!trip.data && !!entries.data;
   if (trip.isPending || entries.isPending) {
     return (
       <View style={[styles.page, styles.centre]}>
@@ -186,7 +212,7 @@ export default function TripIos() {
       </View>
     );
   }
-  if (trip.error || entries.error || !trip.data) {
+  if (!trip.data || !entries.data) {
     return (
       <View style={[styles.page, styles.centre, { padding: 24 }]}>
         <Text style={styles.sub}>Could not load the trip: {(trip.error ?? entries.error)?.message ?? 'not found'}</Text>
@@ -218,12 +244,12 @@ export default function TripIos() {
       />
 
       <View style={[styles.header, { top: insets.top + 6 }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Choose the day" onPress={pickDayMenu} style={styles.headerMain}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Choose the day" onPress={() => setScreen('tripdays')} style={styles.headerMain}>
           <Text style={styles.headerTitle} numberOfLines={1}>
             {day ? `${formatDate(day.date, { weekday: true })}${isToday ? ' · Today' : ''}` : trip.data.trip.name} ▾
           </Text>
           <Text style={styles.headerSub} numberOfLines={1}>
-            {[day ? dayOfTrip(days, day) : null, place?.name].filter(Boolean).join(' · ')}
+            {[day ? dayOfTrip(days, day) : null, place?.name, offline ? 'Offline copy' : null].filter(Boolean).join(' · ')}
           </Text>
         </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Menu" onPress={menu} style={styles.menuBtn} hitSlop={6}>
@@ -244,6 +270,7 @@ export default function TripIos() {
             country={country}
             language={language}
             format={format}
+            settings={settings}
             onBack={() => setSelected(null)}
           />
         ) : (
@@ -313,7 +340,7 @@ export default function TripIos() {
                         {[r.entry.type, status].filter(Boolean).join(' · ')}
                       </Text>
                     </View>
-                    <Text style={styles.dist}>{distanceLabel(r.metres)}</Text>
+                    <Text style={styles.dist}>{distanceLabel(r.metres, settings.units)}</Text>
                   </Pressable>
                   {r.entry.website ? (
                     <Pressable accessibilityRole="link" accessibilityLabel={`${r.entry.title}: website`} onPress={() => void Linking.openURL(r.entry.website!)} style={styles.rowBtn} hitSlop={4}>
@@ -332,14 +359,18 @@ export default function TripIos() {
       </Sheet>
 
       <DayListView
-        visible={allDays}
+        visible={screen === 'list'}
         title={trip.data.trip.name}
         days={trip.data.days}
         places={trip.data.places}
         entries={live}
         format={format}
-        onClose={() => setAllDays(false)}
+        onClose={() => setScreen(null)}
       />
+      <TripDaysView visible={screen === 'tripdays'} days={days} places={places} today={today} current={day?.id ?? null} onPick={pickDay2} onClose={() => setScreen(null)} />
+      <BookingsView visible={screen === 'bookings'} entries={live} format={format} onOpen={openBooking} onClose={() => setScreen(null)} />
+      <EmergencyView visible={screen === 'emergency'} country={country} hotel={hotel} onClose={() => setScreen(null)} />
+      <SettingsView visible={screen === 'settings'} settings={settings} onChange={setSettings} onRefresh={refresh} onClose={() => setScreen(null)} />
     </View>
   );
 }
