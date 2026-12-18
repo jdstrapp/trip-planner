@@ -1,0 +1,245 @@
+// iPhone travel rules (V3.1, doc 14 and the iPhone mockup). Plain deterministic code, no AI:
+// which day the map shows, the panel's order, open or closed now, leave-by times, ride apps,
+// nearby searches and the driver phrase. Tested in tests/travel.test.ts.
+import type { Entry, Place, TripDay } from '@/data/models';
+import { datedOnDay, isPlanned } from '@/domain/alerts';
+import { mapGroup } from '@/domain/entryTypes';
+import { HOURS_KEY, type OpeningHours, type Period } from '@/domain/hours';
+import { metresBetween } from '@/domain/route';
+import { timeFixed } from '@/domain/timing';
+import { utcToLocal } from '@/domain/time';
+import { stayForNight } from '@/features/entries/facts';
+
+export type LatLng = { lat: number; lng: number };
+
+/** The day the map shows: today during the trip, else the first day before it, the last after. */
+export function pickDay(days: TripDay[], today: string): TripDay | null {
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  if (!sorted.length) return null;
+  return sorted.find((d) => d.date === today) ?? (today < sorted[0].date ? sorted[0] : sorted[sorted.length - 1]);
+}
+
+/** "Day 2 of 23". */
+export function dayOfTrip(days: TripDay[], day: TripDay): string {
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  return `Day ${sorted.findIndex((d) => d.id === day.id) + 1} of ${sorted.length}`;
+}
+
+const pinOf = (e: Entry): LatLng | null => (e.latitude != null && e.longitude != null && e.pin_status !== 'missing' ? { lat: e.latitude, lng: e.longitude } : null);
+export { pinOf };
+
+/** Local start of an entry (journeys: departure), as { date, time }. */
+export function localStart(e: Entry): { date: string; time: string; zone: string } | null {
+  const t = e.transport;
+  if (t?.departure_at && t.departure_time_zone) return { ...utcToLocal(t.departure_at, t.departure_time_zone), zone: t.departure_time_zone };
+  if (e.start_at && e.start_time_zone) return { ...utcToLocal(e.start_at, e.start_time_zone), zone: e.start_time_zone };
+  return null;
+}
+
+/** Filter chips under the panel (mockup): the trip's own entries. */
+export type Chip = 'all' | 'food' | 'cafes' | 'sights' | 'shops';
+export const CHIPS: { value: Chip; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'food', label: 'Food' },
+  { value: 'cafes', label: 'Cafés' },
+  { value: 'sights', label: 'Sights' },
+  { value: 'shops', label: 'Shops' },
+];
+
+export function chipMatches(chip: Chip, e: Entry): boolean {
+  if (chip === 'all') return true;
+  if (chip === 'food') return e.type === 'Restaurants';
+  if (chip === 'cafes') return e.type === 'Cafés and treats';
+  const g = mapGroup(e.type);
+  if (chip === 'sights') return g === 'see';
+  return g === 'shop';
+}
+
+/** Quick searches for things not in the trip: they open Google Maps near you. */
+export type NearbyKind = 'medical' | 'cash' | 'washroom';
+export const NEARBY: { value: NearbyKind; label: string; query: string }[] = [
+  { value: 'medical', label: 'Medical', query: 'pharmacy hospital clinic' },
+  { value: 'cash', label: 'Cash', query: 'ATM' },
+  { value: 'washroom', label: 'Washroom', query: 'public toilet' },
+];
+
+export function nearbySearchUrl(kind: NearbyKind, near: LatLng | null): string {
+  const q = NEARBY.find((n) => n.value === kind)!.query;
+  const where = near ? ` near ${near.lat.toFixed(5)},${near.lng.toFixed(5)}` : ' near me';
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q + where)}`;
+}
+
+/** Where distances are measured from: you, when you are in the day's place; else tonight's hotel. */
+export function distanceOrigin(you: LatLng | null, hotel: LatLng | null, placeCentre: LatLng | null): { at: LatLng | null; fromHotel: boolean } {
+  const ref = hotel ?? placeCentre;
+  if (you && (!ref || metresBetween(you, ref) <= 50_000)) return { at: you, fromHotel: false };
+  if (hotel) return { at: hotel, fromHotel: true };
+  return { at: you, fromHotel: false };
+}
+
+/** The middle of the day's pins, to tell whether you are in that place. */
+export function centreOf(points: LatLng[]): LatLng | null {
+  if (!points.length) return null;
+  return { lat: points.reduce((s, p) => s + p.lat, 0) / points.length, lng: points.reduce((s, p) => s + p.lng, 0) / points.length };
+}
+
+const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+
+/** Open now? "Open until 21:00", "Opens 17:00", "Closed today", or null when hours are not known. */
+export function openStatus(hours: OpeningHours | null | undefined, weekday: number, time: string): string | null {
+  const ps: Period[] | null | undefined = hours?.periods;
+  if (!ps) return null;
+  const now = toMin(time);
+  const yesterday = (weekday + 6) % 7;
+  // A late opening from yesterday that runs past midnight.
+  for (const p of ps.filter((x) => x.day === yesterday)) {
+    if (toMin(p.close) <= toMin(p.open) && now < toMin(p.close)) return `Open until ${p.close}`;
+  }
+  const today = ps.filter((p) => p.day === weekday).sort((a, b) => a.open.localeCompare(b.open));
+  if (!today.length) return 'Closed today';
+  for (const p of today) {
+    const open = toMin(p.open);
+    const close = p.close === '24:00' ? 1440 : toMin(p.close) <= open ? 1440 + toMin(p.close) : toMin(p.close);
+    if (now < open) return `Opens ${p.open}`;
+    if (now < close) return open === 0 && close >= 1440 ? 'Open 24 hours' : `Open until ${p.close === '24:00' ? '00:00' : p.close}`;
+  }
+  return 'Closed now';
+}
+
+export function hoursOf(e: Entry): OpeningHours | null {
+  return (e.custom_metadata?.[HOURS_KEY] as OpeningHours | undefined) ?? null;
+}
+
+/** Minutes kept in hand before a start time: airports need more. */
+export function bufferMinutes(e: Entry): number {
+  const mode = e.transport?.transport_mode;
+  if (mode === 'flight') return 120;
+  if (mode === 'train' || mode === 'ferry' || mode === 'bus') return 20;
+  return 5;
+}
+
+/** Leave-by time (HH:MM) = start − travel − buffer. Null when it would be before midnight. */
+export function leaveBy(start: string, travelMinutes: number, buffer: number): string | null {
+  const m = toMin(start) - Math.ceil(travelMinutes) - buffer;
+  if (m < 0) return null;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** One row of the panel. */
+export type PanelRow = {
+  entry: Entry;
+  role: 'next' | 'hotel' | 'near';
+  /** Local start time on the shown day, if any. */
+  time: string | null;
+  fixed: boolean;
+  metres: number | null;
+};
+
+/**
+ * The panel's list (mockup): the next timed entry, tonight's hotel, then everything else at the
+ * day's place, nearest first. "Next" is the first Planned timed entry on the day that has not
+ * started (on today only; on another day, the day's first).
+ */
+export function panelRows(opts: {
+  day: TripDay;
+  entries: Entry[];
+  origin: LatLng | null;
+  isToday: boolean;
+  nowTime: string;
+  chip: Chip;
+}): PanelRow[] {
+  const { day, origin, isToday, nowTime, chip } = opts;
+  const live = opts.entries.filter((e) => !e.archived_at && !e.parent_entry_id);
+  const dist = (e: Entry) => {
+    const p = pinOf(e);
+    return origin && p ? metresBetween(origin, p) : null;
+  };
+  const startOn = (e: Entry) => {
+    const s = localStart(e);
+    return s && s.date === day.date ? s.time : null;
+  };
+  const row = (entry: Entry, role: PanelRow['role']): PanelRow => ({ entry, role, time: startOn(entry), fixed: timeFixed(entry), metres: dist(entry) });
+
+  const timed = live
+    .filter((e) => !e.stay && isPlanned(e) && datedOnDay(day, e) && startOn(e))
+    .sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
+  const next = timed.find((e) => !isToday || startOn(e)! >= nowTime) ?? null;
+  const hotel = stayForNight(live, day.date);
+
+  const seen = new Set<string>([next?.id, hotel?.id].filter(Boolean) as string[]);
+  const atPlace = live.filter(
+    (e) =>
+      !seen.has(e.id) &&
+      !e.stay &&
+      !e.transport &&
+      !e.breakfast_of &&
+      (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) &&
+      chipMatches(chip, e),
+  );
+  const rest = atPlace
+    .map((e) => row(e, 'near'))
+    .sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title));
+
+  const out: PanelRow[] = [];
+  if (next && chipMatches(chip, next)) out.push(row(next, 'next'));
+  if (hotel && chip === 'all') out.push(row(hotel, 'hotel'));
+  return [...out, ...rest];
+}
+
+/** "320 m", "1.2 km", "14 km". */
+export function distanceLabel(m: number | null): string {
+  if (m == null) return '';
+  if (m < 1000) return `${Math.round(m / 10) * 10} m`;
+  if (m < 10_000) return `${(m / 1000).toFixed(1)} km`;
+  return `${Math.round(m / 1000)} km`;
+}
+
+/** Ride apps that work in a country (Uber only where it operates; Grab in Southeast Asia). */
+export function rideApps(country: string | null | undefined, to: LatLng & { name: string }): { name: string; url: string }[] {
+  const c = (country ?? '').toLowerCase();
+  const uber = {
+    name: 'Uber',
+    url: `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[latitude]=${to.lat}&dropoff[longitude]=${to.lng}&dropoff[nickname]=${encodeURIComponent(to.name)}`,
+  };
+  const grab = { name: 'Grab', url: 'grab://open' };
+  if (['vietnam', 'singapore', 'malaysia', 'thailand', 'indonesia', 'philippines', 'cambodia', 'myanmar'].includes(c)) return [grab];
+  if (['china'].includes(c)) return [];
+  return [uber];
+}
+
+/** Google Maps directions in the Google Maps app if installed, else the web link the system opens. */
+export function directionsLinks(dest: { query: string; placeId?: string | null; lat?: number; lng?: number }, mode: 'walking' | 'transit' | 'driving'): { app: string; web: string } {
+  const q = encodeURIComponent;
+  const target = dest.lat != null && dest.lng != null ? `${dest.lat},${dest.lng}` : dest.query;
+  return {
+    app: `comgooglemaps://?daddr=${q(target)}&directionsmode=${mode}`,
+    web: `https://www.google.com/maps/dir/?api=1&destination=${q(dest.query)}${dest.placeId ? `&destination_place_id=${q(dest.placeId)}` : ''}&travelmode=${mode}`,
+  };
+}
+
+/** "Please take me to" in the local language, for the driver card and its spoken version. */
+const TAKE_ME: Record<string, { text: string; voice: string }> = {
+  vi: { text: 'Xin vui lòng đưa tôi đến', voice: 'vi-VN' },
+  'zh-TW': { text: '請帶我去', voice: 'zh-TW' },
+  'zh-HK': { text: '請帶我去', voice: 'zh-HK' },
+  zh: { text: '请带我去', voice: 'zh-CN' },
+  ja: { text: 'ここまでお願いします', voice: 'ja-JP' },
+  ko: { text: '여기로 가 주세요', voice: 'ko-KR' },
+  th: { text: 'กรุณาพาฉันไปที่', voice: 'th-TH' },
+  fr: { text: "Pouvez-vous m'emmener à", voice: 'fr-FR' },
+  es: { text: '¿Me puede llevar a', voice: 'es-ES' },
+  pt: { text: 'Pode levar-me a', voice: 'pt-PT' },
+  it: { text: 'Mi può portare a', voice: 'it-IT' },
+  de: { text: 'Bitte bringen Sie mich zu', voice: 'de-DE' },
+};
+
+/** The phrase and voice for a language, or null when we have none (show the address only). */
+export function takeMePhrase(language: string | null): { text: string; voice: string } | null {
+  if (!language) return null;
+  return TAKE_ME[language] ?? TAKE_ME[language.split('-')[0]] ?? null;
+}
+
+/** The place's country (for ride apps and the driver phrase). */
+export function countryOf(places: Place[], placeId: string | null): string | null {
+  return places.find((p) => p.id === placeId)?.country ?? null;
+}

@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Entry, TripDay } from '../src/data/models';
+import {
+  bufferMinutes,
+  chipMatches,
+  dayOfTrip,
+  distanceLabel,
+  distanceOrigin,
+  leaveBy,
+  nearbySearchUrl,
+  openStatus,
+  panelRows,
+  pickDay,
+  rideApps,
+  takeMePhrase,
+} from '../src/features/travel/travel';
+
+// Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030.
+const days: TripDay[] = ['2030-05-02', '2030-05-01', '2030-05-03'].map((date) => ({ id: `d-${date}`, trip_id: 't1', date, place_id: 'lis', night_covered: true }));
+
+let n = 0;
+function entry(p: Partial<Entry>): Entry {
+  n += 1;
+  return {
+    id: `e${n}`, trip_id: 't1', title: `Entry ${n}`, description: null, type: 'Sites', stage: 'planned',
+    booking_status: 'not_needed', place_id: null, day_id: null, created_via: 'app',
+    start_at: null, end_at: null, start_time_zone: null, end_time_zone: null,
+    address: null, address_lookup: null, local_address: null, local_name: null, phone: null, website: null, email: null,
+    reserve_url: null, notes: null, source: null, source_url: null, checked_at: null,
+    pin_status: 'verified', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null, breakfast_of: null,
+    custom_metadata: {}, created_at: '', updated_at: '', archived_at: null,
+    stay: null, transport: null, booking: null, payments: [], deadlines: [],
+    ...p,
+  };
+}
+
+describe('which day the map shows', () => {
+  it('is today during the trip, the first day before it and the last day after', () => {
+    expect(pickDay(days, '2030-05-02')?.date).toBe('2030-05-02');
+    expect(pickDay(days, '2030-04-01')?.date).toBe('2030-05-01');
+    expect(pickDay(days, '2030-06-01')?.date).toBe('2030-05-03');
+    expect(pickDay([], '2030-05-02')).toBeNull();
+  });
+  it('says which day of the trip it is', () => {
+    expect(dayOfTrip(days, days[0])).toBe('Day 2 of 3');
+  });
+});
+
+describe('open now', () => {
+  const hours = (periods: { day: number; open: string; close: string }[]) => ({ periods, source: 'google' as const, at: '' });
+  // Friday = 5.
+  const lunchDinner = hours([
+    { day: 5, open: '10:00', close: '14:00' },
+    { day: 5, open: '17:00', close: '22:00' },
+  ]);
+  it('reads the current opening', () => {
+    expect(openStatus(lunchDinner, 5, '09:00')).toBe('Opens 10:00');
+    expect(openStatus(lunchDinner, 5, '12:00')).toBe('Open until 14:00');
+    expect(openStatus(lunchDinner, 5, '15:00')).toBe('Opens 17:00');
+    expect(openStatus(lunchDinner, 5, '23:00')).toBe('Closed now');
+    expect(openStatus(lunchDinner, 6, '12:00')).toBe('Closed today');
+  });
+  it('handles openings past midnight and unknown hours', () => {
+    const late = hours([{ day: 5, open: '18:00', close: '02:00' }]);
+    expect(openStatus(late, 5, '23:30')).toBe('Open until 02:00');
+    expect(openStatus(late, 6, '01:00')).toBe('Open until 02:00');
+    expect(openStatus(hours([{ day: 5, open: '00:00', close: '24:00' }]), 5, '03:00')).toBe('Open 24 hours');
+    expect(openStatus(null, 5, '12:00')).toBeNull();
+    expect(openStatus({ periods: null, source: 'google', at: '' }, 5, '12:00')).toBeNull();
+  });
+});
+
+describe('leave by', () => {
+  it('is the start less the travel time and the buffer', () => {
+    expect(leaveBy('12:30', 12, 5)).toBe('12:13');
+    expect(leaveBy('09:00', 30.2, 120)).toBe('06:29');
+    expect(leaveBy('00:10', 20, 5)).toBeNull();
+  });
+  it('keeps more time in hand for flights and trains', () => {
+    expect(bufferMinutes(entry({ transport: { transport_mode: 'flight' } as Entry['transport'] }))).toBe(120);
+    expect(bufferMinutes(entry({ transport: { transport_mode: 'train' } as Entry['transport'] }))).toBe(20);
+    expect(bufferMinutes(entry({ type: 'Restaurants' }))).toBe(5);
+  });
+});
+
+describe('distances', () => {
+  const hotel = { lat: 38.71, lng: -9.14 };
+  it('measures from you in the place, else from tonight\'s hotel', () => {
+    expect(distanceOrigin({ lat: 38.72, lng: -9.13 }, hotel, null)).toEqual({ at: { lat: 38.72, lng: -9.13 }, fromHotel: false });
+    expect(distanceOrigin({ lat: 43.65, lng: -79.38 }, hotel, null)).toEqual({ at: hotel, fromHotel: true });
+    expect(distanceOrigin(null, hotel, null)).toEqual({ at: hotel, fromHotel: true });
+  });
+  it('reads distances simply', () => {
+    expect(distanceLabel(318)).toBe('320 m');
+    expect(distanceLabel(1234)).toBe('1.2 km');
+    expect(distanceLabel(14_400)).toBe('14 km');
+    expect(distanceLabel(null)).toBe('');
+  });
+});
+
+describe('the panel', () => {
+  // Lisbon is UTC+1 in May.
+  const day = days[1]; // May 1
+  const at = (lat: number, lng: number) => ({ latitude: lat, longitude: lng });
+  const lunch = entry({ title: 'Lunch', type: 'Restaurants', booking_status: 'booked', start_at: '2030-05-01T11:30:00Z', start_time_zone: 'Europe/Lisbon', ...at(38.711, -9.14) });
+  const museum = entry({ title: 'Museum', start_at: '2030-05-01T14:00:00Z', start_time_zone: 'Europe/Lisbon', ...at(38.72, -9.14) });
+  const hotel = entry({
+    title: 'Hotel',
+    type: 'Stay',
+    ...at(38.71, -9.14),
+    stay: { check_in_day: '2030-05-01', check_in_time: null, nights: 2, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null, breakfast_included: false },
+  });
+  const cafe = entry({ title: 'Café', type: 'Cafés and treats', stage: 'idea', place_id: 'lis', ...at(38.7105, -9.14) });
+  const shop = entry({ title: 'Shop', type: 'Shopping', stage: 'shortlisted', place_id: 'lis', ...at(38.75, -9.14) });
+  const elsewhere = entry({ title: 'Porto bar', stage: 'idea', place_id: 'opo' });
+  const all = [lunch, museum, hotel, cafe, shop, elsewhere];
+  const origin = { lat: 38.71, lng: -9.14 };
+
+  it('puts the next timed entry first, then the hotel, then the rest nearest first', () => {
+    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'all' });
+    expect(rows.map((r) => [r.entry.title, r.role])).toEqual([
+      ['Lunch', 'next'],
+      ['Hotel', 'hotel'],
+      ['Café', 'near'],
+      ['Museum', 'near'],
+      ['Shop', 'near'],
+    ]);
+    expect(rows[0]).toMatchObject({ time: '12:30', fixed: true });
+    expect(rows[3]).toMatchObject({ time: '15:00', fixed: false });
+  });
+
+  it('moves on to the next entry once one has started', () => {
+    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '13:00', chip: 'all' });
+    expect(rows[0].entry.title).toBe('Museum');
+  });
+
+  it('on another day, starts with that day\'s first entry', () => {
+    const rows = panelRows({ day, entries: all, origin, isToday: false, nowTime: '23:00', chip: 'all' });
+    expect(rows[0].entry.title).toBe('Lunch');
+  });
+
+  it('filters with the chips', () => {
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'cafes' }).map((r) => r.entry.title)).toEqual(['Café']);
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'food' }).map((r) => r.entry.title)).toEqual(['Lunch']);
+    expect(chipMatches('sights', museum)).toBe(true);
+    expect(chipMatches('shops', shop)).toBe(true);
+  });
+});
+
+describe('getting there', () => {
+  it('offers ride apps that work in the country', () => {
+    const to = { lat: 10.77, lng: 106.7, name: 'Hotel' };
+    expect(rideApps('Vietnam', to).map((r) => r.name)).toEqual(['Grab']);
+    expect(rideApps('Taiwan', to).map((r) => r.name)).toEqual(['Uber']);
+    expect(rideApps('China', to)).toEqual([]);
+  });
+  it('has the driver phrase in the local language', () => {
+    expect(takeMePhrase('vi')).toEqual({ text: 'Xin vui lòng đưa tôi đến', voice: 'vi-VN' });
+    expect(takeMePhrase('zh-TW')?.voice).toBe('zh-TW');
+    expect(takeMePhrase('zh-CN')?.voice).toBe('zh-CN');
+    expect(takeMePhrase('xx')).toBeNull();
+    expect(takeMePhrase(null)).toBeNull();
+  });
+  it('searches for medical help, cash and washrooms near you', () => {
+    expect(nearbySearchUrl('cash', { lat: 10.7769, lng: 106.7009 })).toBe('https://www.google.com/maps/search/?api=1&query=ATM%20near%2010.77690%2C106.70090');
+  });
+});
