@@ -219,14 +219,37 @@ export function rideApps(country: string | null | undefined, to: LatLng & { name
   return [uber];
 }
 
+export type Dest = { query: string; placeId?: string | null; lat?: number; lng?: number };
+export type TravelMode = 'walking' | 'transit' | 'driving';
+
 /** Google Maps directions in the Google Maps app if installed, else the web link the system opens. */
-export function directionsLinks(dest: { query: string; placeId?: string | null; lat?: number; lng?: number }, mode: 'walking' | 'transit' | 'driving'): { app: string; web: string } {
+export function directionsLinks(dest: Dest, mode: TravelMode): { app: string; web: string } {
   const q = encodeURIComponent;
   const target = dest.lat != null && dest.lng != null ? `${dest.lat},${dest.lng}` : dest.query;
   return {
     app: `comgooglemaps://?daddr=${q(target)}&directionsmode=${mode}`,
     web: `https://www.google.com/maps/dir/?api=1&destination=${q(dest.query)}${dest.placeId ? `&destination_place_id=${q(dest.placeId)}` : ''}&travelmode=${mode}`,
   };
+}
+
+/** Get me there (doc 14 §4): Google Maps, Apple Maps or Waze. Waze has no transit, so it drives. */
+export function directionsApps(dest: Dest, mode: TravelMode): { name: string; app: string; web: string }[] {
+  const q = encodeURIComponent;
+  const hasPin = dest.lat != null && dest.lng != null;
+  const target = hasPin ? `${dest.lat},${dest.lng}` : dest.query;
+  const flag = { walking: 'w', transit: 'r', driving: 'd' }[mode];
+  const apple = `maps.apple.com/?daddr=${q(target)}&dirflg=${flag}`;
+  const waze = hasPin ? `ll=${q(target)}&navigate=yes` : `q=${q(dest.query)}&navigate=yes`;
+  return [
+    { name: 'Google Maps', ...directionsLinks(dest, mode) },
+    { name: 'Apple Maps', app: `maps://${apple.slice('maps.apple.com/'.length)}`, web: `https://${apple}` },
+    { name: 'Waze', app: `waze://?${waze}`, web: `https://waze.com/ul?${waze}` },
+  ];
+}
+
+/** The way to go when no travel time is known yet: walk up to 1.5 km, else transit. */
+export function modeForDistance(metres: number | null): TravelMode {
+  return metres != null && metres <= 1500 ? 'walking' : 'transit';
 }
 
 /** "Please take me to" in the local language, for the driver card and its spoken version. */

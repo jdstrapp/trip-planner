@@ -12,16 +12,12 @@ import { formatTime, type TimeFormat } from '@/domain/time';
 import { mapTarget, telUrl } from '@/features/entries/facts';
 import { DriverCard, type DriverText } from './DriverCard';
 import { t } from './theme';
-import { bufferMinutes, directionsLinks, distanceLabel, leaveBy, rideApps, takeMePhrase, type LatLng, type PanelRow } from './travel';
+import { chooseGetThere, directions } from './getThere';
+import { bufferMinutes, distanceLabel, leaveBy, modeForDistance, rideApps, takeMePhrase, type LatLng, type PanelRow } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
 
 const MODE_WORD = { walk: 'walk', transit: 'take transit', drive: 'drive' } as const;
 const GMODE = { walk: 'walking', transit: 'transit', drive: 'driving' } as const;
-
-async function open(app: string, web: string) {
-  if (await Linking.canOpenURL(app).catch(() => false)) return Linking.openURL(app);
-  return Linking.openURL(web);
-}
 
 export function EntryView({
   row,
@@ -54,18 +50,6 @@ export function EntryView({
   const booking = e.booking_status === 'booked' || e.booking_status === 'to_book' ? BOOKING_LABEL[e.booking_status] : null;
   const confirmation = e.booking?.confirmation_number ?? null;
 
-  const go = (mode: 'walk' | 'transit' | 'drive') => {
-    const l = directionsLinks({ query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng }, GMODE[mode]);
-    void open(l.app, l.web);
-  };
-  const ride = () => {
-    const apps = pin ? rideApps(country, { ...pin, name: e.title }) : [];
-    const options = [...apps.map((a) => `Open ${a.name}`), 'Copy the address', 'Cancel'];
-    ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: options.length - 1, title: 'Ride' }, (i) => {
-      if (i < apps.length) void Linking.openURL(apps[i].url);
-      else if (i === apps.length) void Clipboard.setStringAsync(e.local_address || target.query);
-    });
-  };
   const askTheWay = () =>
     setDriver({
       phrase: takeMePhrase(language),
@@ -74,6 +58,24 @@ export function EntryView({
       english: [e.title, e.address_lookup?.google || e.address].filter(Boolean).join('\n'),
       phone: e.phone,
     });
+  const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
+  const copyText = e.local_address || e.address_lookup?.google || e.address || target.query;
+  const go = (mode: 'walk' | 'transit' | 'drive') => void directions(dest, GMODE[mode]);
+  const getThere = () =>
+    chooseGetThere({ dest, mode: usual ? GMODE[usual.mode] : modeForDistance(row.metres), name: e.title, country, copyText, onAskTheWay: askTheWay });
+  const ride = () => {
+    const apps = pin ? rideApps(country, { ...pin, name: e.title }) : [];
+    // No ride app works here (or the place has no pin): show a driver the address instead.
+    const options = [...apps.map((a) => `Open ${a.name}`), 'Ask the way (show a driver)', 'Copy the address', 'Cancel'];
+    ActionSheetIOS.showActionSheetWithOptions(
+      { options, cancelButtonIndex: options.length - 1, title: apps.length ? 'Ride' : 'No ride app for this country: show a driver or a taxi the address' },
+      (i) => {
+        if (i < apps.length) void Linking.openURL(apps[i].url);
+        else if (i === apps.length) askTheWay();
+        else if (i === apps.length + 1) void Clipboard.setStringAsync(copyText);
+      },
+    );
+  };
 
   const modeBtn = (mode: 'walk' | 'transit' | 'drive', label: string) => {
     const leg = times.data?.[mode];
@@ -114,9 +116,14 @@ export function EntryView({
       </View>
       {!pin ? <Text style={styles.note}>Not on the map yet: directions search by the address.</Text> : null}
 
-      <Pressable accessibilityRole="button" onPress={askTheWay} style={styles.ask}>
-        <Text style={styles.askText}>Ask the way</Text>
-      </Pressable>
+      <View style={styles.modes}>
+        <Pressable accessibilityRole="button" onPress={getThere} style={[styles.ask, { flex: 1 }]}>
+          <Text style={styles.askText}>Get me there</Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={askTheWay} style={[styles.ask, styles.askQuiet, { flex: 1 }]}>
+          <Text style={[styles.askText, { color: t.ink }]}>Ask the way</Text>
+        </Pressable>
+      </View>
 
       {booking || confirmation ? (
         <View style={styles.box}>
@@ -141,7 +148,7 @@ export function EntryView({
             <Text style={styles.linkText}>Website</Text>
           </Pressable>
         ) : null}
-        <Pressable accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(target.query)} style={styles.link}>
+        <Pressable accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(copyText)} style={styles.link}>
           <Text style={styles.linkText}>Copy address</Text>
         </Pressable>
       </View>
@@ -166,6 +173,7 @@ const styles = StyleSheet.create({
   note: { color: t.mute, fontSize: 13 },
   ask: { minHeight: 48, borderRadius: 24, backgroundColor: t.blue, alignItems: 'center', justifyContent: 'center' },
   askText: { color: t.onBlue, fontSize: 16, fontWeight: '800' },
+  askQuiet: { backgroundColor: t.chip, borderWidth: 1, borderColor: t.border },
   box: { borderRadius: 14, backgroundColor: t.chip, padding: 12, gap: 4 },
   boxHead: { color: t.mute, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
   boxText: { color: t.ink, fontSize: 15, lineHeight: 21 },

@@ -13,6 +13,8 @@ import {
   panelRows,
   pickDay,
   rideApps,
+  directionsApps,
+  modeForDistance,
   takeMePhrase,
   fitPoints,
 } from '../src/features/travel/travel';
@@ -155,6 +157,19 @@ describe('getting there', () => {
     expect(rideApps('Vietnam', to).map((r) => r.name)).toEqual(['Grab']);
     expect(rideApps('Taiwan', to).map((r) => r.name)).toEqual(['Uber']);
     expect(rideApps('China', to)).toEqual([]);
+  });
+  it('opens Google Maps, Apple Maps or Waze on the place, in the right mode', () => {
+    const apps = directionsApps({ query: '93 Front St E, Toronto', lat: 43.6487, lng: -79.3716 }, 'walking');
+    expect(apps.map((a) => a.name)).toEqual(['Google Maps', 'Apple Maps', 'Waze']);
+    expect(apps[1].app).toBe('maps://?daddr=43.6487%2C-79.3716&dirflg=w');
+    expect(apps[1].web).toBe('https://maps.apple.com/?daddr=43.6487%2C-79.3716&dirflg=w');
+    expect(apps[2].web).toBe('https://waze.com/ul?ll=43.6487%2C-79.3716&navigate=yes');
+    expect(directionsApps({ query: 'Little Italy, Toronto' }, 'transit')[2].app).toBe('waze://?q=Little%20Italy%2C%20Toronto&navigate=yes');
+  });
+  it('walks up to 1.5 km, else takes transit', () => {
+    expect(modeForDistance(1200)).toBe('walking');
+    expect(modeForDistance(1600)).toBe('transit');
+    expect(modeForDistance(null)).toBe('transit');
   });
   it('has the driver phrase in the local language', () => {
     expect(takeMePhrase('vi')).toEqual({ text: 'Xin vui lòng đưa tôi đến', voice: 'vi-VN' });

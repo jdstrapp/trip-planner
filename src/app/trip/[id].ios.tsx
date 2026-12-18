@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActionSheetIOS, ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SymbolView } from 'expo-symbols';
 
 import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
 import type { TripDay } from '@/data/models';
@@ -17,10 +18,11 @@ import { localLanguage } from '@/domain/localLanguage';
 import { durationText, metresBetween } from '@/domain/route';
 import { deviceTimeZone, formatTime, utcToLocal } from '@/domain/time';
 import { draftToPayload, newDraft } from '@/features/entries/draft';
-import { stayForNight } from '@/features/entries/facts';
+import { mapTarget, stayForNight } from '@/features/entries/facts';
 import { tripContexts } from '@/features/trip/tripContexts';
 import { DayListView } from '@/features/travel/DayListView';
 import { EntryView } from '@/features/travel/EntryView';
+import { chooseGetThere } from '@/features/travel/getThere';
 import type { MapMark } from '@/features/travel/mapTypes';
 import { Sheet, useSheetHeights, type SheetLevel } from '@/features/travel/Sheet';
 import { t } from '@/features/travel/theme';
@@ -29,10 +31,10 @@ import {
   CHIPS,
   countryOf,
   dayOfTrip,
-  directionsLinks,
   distanceLabel,
   distanceOrigin,
   hoursOf,
+  modeForDistance,
   NEARBY,
   nearbySearchUrl,
   openStatus,
@@ -231,7 +233,7 @@ export default function TripIos() {
 
       <Sheet level={level} onLevel={setLevel}>
         {dropped ? (
-          <DroppedView at={dropped} origin={origin.at} saving={save.isPending} onSave={saveDropped} onClose={() => setDropped(null)} />
+          <DroppedView at={dropped} origin={origin.at} country={country} saving={save.isPending} onSave={saveDropped} onClose={() => setDropped(null)} />
         ) : row ? (
           <EntryView
             key={row.entry.id}
@@ -274,9 +276,19 @@ export default function TripIos() {
               {rows.map((r) => {
                 const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
                 const tag = r.role === 'next' ? 'NEXT' : r.role === 'hotel' ? 'HOTEL' : null;
+                const pin = pinOf(r.entry);
+                const target = mapTarget(r.entry);
+                const getThere = () =>
+                  chooseGetThere({
+                    dest: { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng },
+                    mode: modeForDistance(r.metres),
+                    name: r.entry.title,
+                    country,
+                    copyText: r.entry.local_address || r.entry.address_lookup?.google || r.entry.address || target.query,
+                  });
                 return (
+                  <View key={r.entry.id} style={styles.rowWrap}>
                   <Pressable
-                    key={r.entry.id}
                     accessibilityRole="button"
                     onPress={() => {
                       setSelected(r.entry.id);
@@ -286,7 +298,12 @@ export default function TripIos() {
                   >
                     <View style={styles.rowTime}>
                       {tag ? <Text style={[styles.tag, r.role === 'next' ? styles.tagNext : styles.tagHotel]}>{tag}</Text> : null}
-                      {r.time ? <Text style={styles.time}>{`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}</Text> : null}
+                      {r.time ? (
+                        <View style={styles.timeLine}>
+                          {r.fixed ? <SymbolView name="lock.fill" size={11} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
+                          <Text style={styles.time}>{`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}</Text>
+                        </View>
+                      ) : null}
                     </View>
                     <View style={styles.rowText}>
                       <Text style={styles.name} numberOfLines={1}>
@@ -298,6 +315,15 @@ export default function TripIos() {
                     </View>
                     <Text style={styles.dist}>{distanceLabel(r.metres)}</Text>
                   </Pressable>
+                  {r.entry.website ? (
+                    <Pressable accessibilityRole="link" accessibilityLabel={`${r.entry.title}: website`} onPress={() => void Linking.openURL(r.entry.website!)} style={styles.rowBtn} hitSlop={4}>
+                      <SymbolView name="safari" size={20} tintColor={t.sub} />
+                    </Pressable>
+                  ) : null}
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${r.entry.title}: directions`} onPress={getThere} style={styles.rowBtn} hitSlop={4}>
+                    <SymbolView name="arrow.triangle.turn.up.right.diamond.fill" size={22} tintColor={t.blue} />
+                  </Pressable>
+                  </View>
                 );
               })}
             </ScrollView>
@@ -319,16 +345,18 @@ export default function TripIos() {
 }
 
 /** A dropped pin (mockup screen 6): how far, how long, directions, and Save as idea. */
-function DroppedView({ at, origin, saving, onSave, onClose }: { at: LatLng; origin: LatLng | null; saving: boolean; onSave: () => void; onClose: () => void }) {
+function DroppedView({ at, origin, country, saving, onSave, onClose }: { at: LatLng; origin: LatLng | null; country: string | null; saving: boolean; onSave: () => void; onClose: () => void }) {
   const times = useTravelTimes(origin, at);
   const usual = usualMode(times.data);
   const coords = `${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}`;
-  const go = async () => {
-    const mode = usual?.mode === 'drive' ? 'driving' : usual?.mode === 'transit' ? 'transit' : 'walking';
-    const l = directionsLinks({ query: coords, lat: at.lat, lng: at.lng }, mode);
-    if (await Linking.canOpenURL(l.app).catch(() => false)) return Linking.openURL(l.app);
-    return Linking.openURL(l.web);
-  };
+  const go = () =>
+    chooseGetThere({
+      dest: { query: coords, lat: at.lat, lng: at.lng },
+      mode: usual?.mode === 'drive' ? 'driving' : usual?.mode === 'transit' ? 'transit' : usual ? 'walking' : modeForDistance(origin ? metresBetween(origin, at) : null),
+      name: 'Dropped pin',
+      country,
+      copyText: coords,
+    });
   return (
     <View style={{ gap: 10 }}>
       <Pressable accessibilityRole="button" onPress={onClose} hitSlop={10} style={{ alignSelf: 'flex-start' }}>
@@ -344,7 +372,7 @@ function DroppedView({ at, origin, saving, onSave, onClose }: { at: LatLng; orig
         <Pressable accessibilityRole="button" onPress={onSave} disabled={saving} style={[styles.primary, { flex: 1 }]}>
           <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Save as idea'}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={() => void go()} style={[styles.chipBtn, styles.bigBtn]}>
+        <Pressable accessibilityRole="button" onPress={go} style={[styles.chipBtn, styles.bigBtn]}>
           <Text style={styles.chipText}>Directions</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(coords)} style={[styles.chipBtn, styles.bigBtn]}>
@@ -373,7 +401,10 @@ const styles = StyleSheet.create({
   chipTextOn: { color: t.onBlue },
   bigBtn: { minHeight: 48, borderRadius: 24 },
   note: { color: t.mute, fontSize: 13, paddingVertical: 6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  rowWrap: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  row: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56 },
+  rowBtn: { width: 40, height: 44, alignItems: 'center', justifyContent: 'center' },
+  timeLine: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   rowPressed: { backgroundColor: t.line },
   rowTime: { width: 62, gap: 2 },
   tag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },

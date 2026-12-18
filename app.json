@@ -12,6 +12,14 @@
       "bundleIdentifier": "io.github.jdstrapp.tripplanner",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "comgooglemaps",
+          "waze",
+          "grab",
+          "uber"
+        ]
       }
     },
     "android": {
