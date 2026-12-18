@@ -1,7 +1,7 @@
 // The directions box (V3.2, change request 31): opened by a row's Directions button or a dropped
 // pin. The place, its closing time (amber when it closes within an hour of arriving, red when
 // closed by then), Walk, Transit, Car and Ride with icons and times, Ask the way, copy the
-// address, and the other maps apps. Opening a maps or ride app never books anything.
+// address. The maps app is the one chosen in Settings (owner, Dec 18, 2026). Opening a maps or ride app never books anything.
 import * as Clipboard from 'expo-clipboard';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useState } from 'react';
@@ -57,8 +57,8 @@ export function DirectionsBox({
   const closing = isToday ? closingAlert(target.hours, weekday, nowTime, usual?.minutes ?? null) : null;
   const dayHours = !isToday ? hoursText(target.hours, weekday) : null;
   const rides = pin ? rideApps(country, { ...pin, name: target.name }) : [];
-  const go = (g: 'walking' | 'transit' | 'driving', app: DirectionsApp = settings.directionsApp) => {
-    const a = directionsApps(dest, g)[APP_INDEX[app]];
+  const go = (g: 'walking' | 'transit' | 'driving') => {
+    const a = directionsApps(dest, g)[APP_INDEX[settings.directionsApp]];
     void openApp(a.app, a.web);
     onClose();
   };
@@ -68,7 +68,6 @@ export function DirectionsBox({
       onClose();
     } else if (target.driver) setDriver(target.driver);
   };
-  const others = (Object.keys(APP_NAMES) as DirectionsApp[]).filter((a) => a !== settings.directionsApp);
   const tile = (icon: string, label: string, time: string, onPress: () => void, on: boolean, key: string) => (
     <Pressable key={key} accessibilityRole="button" accessibilityLabel={`${label}${time ? `, ${time}` : ''}`} onPress={onPress} style={[styles.tile, on && styles.tileOn]}>
       <SymbolView name={icon as SFSymbol} size={20} tintColor={on ? t.blue : t.ink} />
@@ -131,11 +130,6 @@ export function DirectionsBox({
           >
             <Text style={styles.smallText}>Copy address</Text>
           </Pressable>
-          {others.map((a) => (
-            <Pressable key={a} accessibilityRole="button" onPress={() => go(usual ? MODES.find((m) => m.mode === usual.mode)!.g : 'walking', a)} style={styles.small}>
-              <Text style={styles.smallText}>{APP_NAMES[a]}</Text>
-            </Pressable>
-          ))}
         </View>
       </View>
       <DriverCard card={driver} onClose={() => setDriver(null)} />
