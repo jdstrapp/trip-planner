@@ -14,6 +14,7 @@ import {
   pickDay,
   rideApps,
   takeMePhrase,
+  fitPoints,
 } from '../src/features/travel/travel';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030.
@@ -160,9 +161,24 @@ describe('getting there', () => {
     expect(takeMePhrase('zh-TW')?.voice).toBe('zh-TW');
     expect(takeMePhrase('zh-CN')?.voice).toBe('zh-CN');
     expect(takeMePhrase('xx')).toBeNull();
-    expect(takeMePhrase(null)).toBeNull();
+    expect(takeMePhrase(null)).toEqual({ text: 'Please take me to', voice: 'en-US' });
   });
   it('searches for medical help, cash and washrooms near you', () => {
     expect(nearbySearchUrl('cash', { lat: 10.7769, lng: 106.7009 })).toBe('https://www.google.com/maps/search/?api=1&query=ATM%20near%2010.77690%2C106.70090');
+  });
+});
+
+describe('fitPoints', () => {
+  const hotel = { lat: 43.69, lng: -79.39 };
+  const cn = { lat: 43.6426, lng: -79.3871 };
+  const airport = { lat: 43.6777, lng: -79.6248 };
+  const taipei = { lat: 25.03, lng: 121.56 };
+  it('drops a far-off pin so the map stays on the city', () => {
+    expect(fitPoints([hotel, cn, taipei], hotel)).toEqual([hotel, cn]);
+    expect(fitPoints([cn, airport, taipei], null)).toEqual([cn, airport]);
+  });
+  it('keeps everything when nothing is near, and a single pin as it is', () => {
+    expect(fitPoints([taipei, cn], { lat: 0, lng: 0 })).toEqual([taipei, cn]);
+    expect(fitPoints([cn], hotel)).toEqual([cn]);
   });
 });

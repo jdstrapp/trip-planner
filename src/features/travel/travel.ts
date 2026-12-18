@@ -77,6 +77,18 @@ export function distanceOrigin(you: LatLng | null, hotel: LatLng | null, placeCe
   return { at: you, fromHotel: false };
 }
 
+/**
+ * The pins the map frames: those within 25 km of tonight's hotel (else of the middle pin), so one
+ * far-off pin (an airport, a wrong address) does not zoom the map out to a whole country.
+ */
+export function fitPoints(points: LatLng[], hotel: LatLng | null, km = 25): LatLng[] {
+  if (points.length < 2) return points;
+  const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+  const ref = hotel ?? { lat: mid(points.map((p) => p.lat)), lng: mid(points.map((p) => p.lng)) };
+  const near = points.filter((p) => metresBetween(ref, p) <= km * 1000);
+  return near.length ? near : points;
+}
+
 /** The middle of the day's pins, to tell whether you are in that place. */
 export function centreOf(points: LatLng[]): LatLng | null {
   if (!points.length) return null;
@@ -231,11 +243,15 @@ const TAKE_ME: Record<string, { text: string; voice: string }> = {
   pt: { text: 'Pode levar-me a', voice: 'pt-PT' },
   it: { text: 'Mi può portare a', voice: 'it-IT' },
   de: { text: 'Bitte bringen Sie mich zu', voice: 'de-DE' },
+  en: { text: 'Please take me to', voice: 'en-US' },
 };
 
-/** The phrase and voice for a language, or null when we have none (show the address only). */
+/**
+ * The phrase and voice for a language; English where addresses are in English (no local language),
+ * or null when we have no phrase for it (show the address only).
+ */
 export function takeMePhrase(language: string | null): { text: string; voice: string } | null {
-  if (!language) return null;
+  if (!language) return TAKE_ME.en;
   return TAKE_ME[language] ?? TAKE_ME[language.split('-')[0]] ?? null;
 }
 

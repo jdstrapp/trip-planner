@@ -7,6 +7,7 @@ import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 
 import type { TravelMapProps } from './mapTypes';
 import { t } from './theme';
+import { fitPoints } from './travel';
 
 // Dark map without businesses, like the website's map style (business places hidden).
 const DARK = [
@@ -25,19 +26,30 @@ const DARK = [
 export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, onSelect, onDrop }: TravelMapProps) {
   const ref = useRef<MapView>(null);
 
-  // Fit the day's marks when the day changes.
+  // Frame the day's marks when the day or the filter changes. mapPadding already keeps the header
+  // and the panel clear, so the edge padding is only a margin (adding the panel's height again
+  // left no room and sent Google to a whole-continent view). One mark: a street-level view.
   useEffect(() => {
-    const pts = marks.map((m) => ({ latitude: m.at.lat, longitude: m.at.lng }));
+    const pts = fitPoints(
+      marks.map((m) => m.at),
+      marks.find((m) => m.kind === 'hotel')?.at ?? null,
+    ).map((p) => ({ latitude: p.lat, longitude: p.lng }));
     if (!pts.length) return;
-    const id = setTimeout(() => ref.current?.fitToCoordinates(pts, { edgePadding: { top: 120, right: 50, bottom: bottomInset + 40, left: 50 }, animated: false }), 300);
+    const id = setTimeout(() => {
+      if (pts.length === 1) ref.current?.animateCamera({ center: pts[0], zoom: 15 }, { duration: 300 });
+      else ref.current?.fitToCoordinates(pts, { edgePadding: { top: 40, right: 40, bottom: 40, left: 40 }, animated: true });
+    }, 300);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey]);
 
-  // Choosing an entry pans the map to it at the current zoom.
+  // Choosing an entry brings it to the middle, at street level if the map is zoomed far out.
   useEffect(() => {
     const m = marks.find((x) => x.id === selectedId);
-    if (m) ref.current?.animateCamera({ center: { latitude: m.at.lat, longitude: m.at.lng } }, { duration: 300 });
+    if (!m) return;
+    void ref.current?.getCamera().then((c) =>
+      ref.current?.animateCamera({ center: { latitude: m.at.lat, longitude: m.at.lng }, zoom: Math.max(c.zoom ?? 15, 14) }, { duration: 300 }),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 
@@ -58,14 +70,16 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, onS
         const selected = m.id === selectedId;
         return (
           <Marker
-            key={m.id}
+            // A new key redraws the marker when it is chosen (markers are drawn once, for speed).
+            key={`${m.id}-${selected ? 'on' : 'off'}`}
+            zIndex={selected ? 10 : m.kind === 'next' || m.kind === 'hotel' ? 2 : 1}
             coordinate={{ latitude: m.at.lat, longitude: m.at.lng }}
             onPress={() => onSelect(m.id)}
             anchor={{ x: 0.5, y: 0.5 }}
             tracksViewChanges={false}
             accessibilityLabel={m.label}
           >
-            <View style={styles.mark}>
+            <View style={[styles.mark, selected && styles.markOn]}>
               {m.kind === 'hotel' ? (
                 <View style={[styles.hotel, selected && styles.ring]}>
                   <Text style={styles.hotelText}>H</Text>
@@ -81,7 +95,7 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, onS
               ) : (
                 <View style={[styles.dot, selected && styles.ring]} />
               )}
-              <Text style={styles.label} numberOfLines={1}>
+              <Text style={[styles.label, selected && styles.labelOn]} numberOfLines={1}>
                 {m.label}
               </Text>
             </View>
@@ -97,7 +111,9 @@ export function TravelMap({ marks, selectedId, dropped, fitKey, bottomInset, onS
 
 const styles = StyleSheet.create({
   mark: { alignItems: 'center', maxWidth: 140 },
-  ring: { borderColor: t.ink, borderWidth: 3 },
+  markOn: { transform: [{ scale: 1.35 }] },
+  ring: { borderColor: t.blue, borderWidth: 4, shadowColor: t.blue, shadowOpacity: 0.9, shadowRadius: 8, shadowOffset: { width: 0, height: 0 } },
+  labelOn: { color: t.blue, fontSize: 12, fontWeight: '800', backgroundColor: t.panel, paddingHorizontal: 5, borderRadius: 6, overflow: 'hidden' },
   hotel: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#1F8A8A', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
   hotelText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
   next: { width: 28, height: 28, borderRadius: 14, backgroundColor: t.amber, alignItems: 'center', justifyContent: 'center' },
