@@ -20,7 +20,8 @@
           "grab",
           "uber"
         ]
-      }
+      },
+      "userInterfaceStyle": "automatic"
     },
     "android": {
       "adaptiveIcon": {
