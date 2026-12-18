@@ -31,28 +31,47 @@ export { pinOf };
 /** Local start of an entry (journeys: departure), as { date, time }. */
 export function localStart(e: Entry): { date: string; time: string; zone: string } | null {
   const t = e.transport;
-  if (t?.departure_at && t.departure_time_zone) return { ...utcToLocal(t.departure_at, t.departure_time_zone), zone: t.departure_time_zone };
-  if (e.start_at && e.start_time_zone) return { ...utcToLocal(e.start_at, e.start_time_zone), zone: e.start_time_zone };
+  if (t?.departure_at && t.departure_time_zone)
+    return {
+      ...utcToLocal(t.departure_at, t.departure_time_zone),
+      zone: t.departure_time_zone,
+    };
+  if (e.start_at && e.start_time_zone)
+    return {
+      ...utcToLocal(e.start_at, e.start_time_zone),
+      zone: e.start_time_zone,
+    };
   return null;
 }
 
 /** Filter chips under the panel (mockup): the trip's own entries. */
-export type Chip = 'all' | 'food' | 'cafes' | 'sights' | 'shops';
+/** One Food chip for restaurants and cafés (owner, Dec 18, 2026). */
+export type Chip = 'all' | 'food' | 'sights' | 'shops';
 export const CHIPS: { value: Chip; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'food', label: 'Food' },
-  { value: 'cafes', label: 'Cafés' },
   { value: 'sights', label: 'Sights' },
   { value: 'shops', label: 'Shops' },
 ];
 
 export function chipMatches(chip: Chip, e: Entry): boolean {
   if (chip === 'all') return true;
-  if (chip === 'food') return e.type === 'Restaurants';
-  if (chip === 'cafes') return e.type === 'Cafés and treats';
   const g = mapGroup(e.type);
+  if (chip === 'food') return g === 'eat';
   if (chip === 'sights') return g === 'see';
   return g === 'shop';
+}
+
+/** The empty list's message for a filter: "No food saved for this day". */
+export function emptyMessage(chip: Chip, searching: boolean): string {
+  if (searching) return 'Nothing matches.';
+  const what = {
+    all: 'Nothing',
+    food: 'No food',
+    sights: 'No sights',
+    shops: 'No shops',
+  }[chip];
+  return `${what} saved for this day.`;
 }
 
 /** Quick searches for things not in the trip: they open Google Maps near you. */
@@ -84,7 +103,10 @@ export function distanceOrigin(you: LatLng | null, hotel: LatLng | null, placeCe
 export function fitPoints(points: LatLng[], hotel: LatLng | null, km = 25): LatLng[] {
   if (points.length < 2) return points;
   const mid = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
-  const ref = hotel ?? { lat: mid(points.map((p) => p.lat)), lng: mid(points.map((p) => p.lng)) };
+  const ref = hotel ?? {
+    lat: mid(points.map((p) => p.lat)),
+    lng: mid(points.map((p) => p.lng)),
+  };
   const near = points.filter((p) => metresBetween(ref, p) <= km * 1000);
   return near.length ? near : points;
 }
@@ -92,7 +114,10 @@ export function fitPoints(points: LatLng[], hotel: LatLng | null, km = 25): LatL
 /** The middle of the day's pins, to tell whether you are in that place. */
 export function centreOf(points: LatLng[]): LatLng | null {
   if (!points.length) return null;
-  return { lat: points.reduce((s, p) => s + p.lat, 0) / points.length, lng: points.reduce((s, p) => s + p.lng, 0) / points.length };
+  return {
+    lat: points.reduce((s, p) => s + p.lat, 0) / points.length,
+    lng: points.reduce((s, p) => s + p.lng, 0) / points.length,
+  };
 }
 
 const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -152,14 +177,7 @@ export type PanelRow = {
  * day's place, nearest first. "Next" is the first Planned timed entry on the day that has not
  * started (on today only; on another day, the day's first).
  */
-export function panelRows(opts: {
-  day: TripDay;
-  entries: Entry[];
-  origin: LatLng | null;
-  isToday: boolean;
-  nowTime: string;
-  chip: Chip;
-}): PanelRow[] {
+export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng | null; isToday: boolean; nowTime: string; chip: Chip }): PanelRow[] {
   const { day, origin, isToday, nowTime, chip } = opts;
   const live = opts.entries.filter((e) => !e.archived_at && !e.parent_entry_id);
   const dist = (e: Entry) => {
@@ -170,27 +188,23 @@ export function panelRows(opts: {
     const s = localStart(e);
     return s && s.date === day.date ? s.time : null;
   };
-  const row = (entry: Entry, role: PanelRow['role']): PanelRow => ({ entry, role, time: startOn(entry), fixed: timeFixed(entry), metres: dist(entry) });
+  const row = (entry: Entry, role: PanelRow['role']): PanelRow => ({
+    entry,
+    role,
+    time: startOn(entry),
+    fixed: timeFixed(entry),
+    metres: dist(entry),
+  });
 
-  const timed = live
-    .filter((e) => !e.stay && isPlanned(e) && datedOnDay(day, e) && startOn(e))
-    .sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
+  const timed = live.filter((e) => !e.stay && isPlanned(e) && datedOnDay(day, e) && startOn(e)).sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
   const next = timed.find((e) => !isToday || startOn(e)! >= nowTime) ?? null;
   const hotel = stayForNight(live, day.date);
 
   const seen = new Set<string>([next?.id, hotel?.id].filter(Boolean) as string[]);
   const atPlace = live.filter(
-    (e) =>
-      !seen.has(e.id) &&
-      !e.stay &&
-      !e.transport &&
-      !e.breakfast_of &&
-      (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) &&
-      chipMatches(chip, e),
+    (e) => !seen.has(e.id) && !e.stay && !e.transport && !e.breakfast_of && (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) && chipMatches(chip, e),
   );
-  const rest = atPlace
-    .map((e) => row(e, 'near'))
-    .sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title));
+  const rest = atPlace.map((e) => row(e, 'near')).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title));
 
   const out: PanelRow[] = [];
   if (next && chipMatches(chip, next)) out.push(row(next, 'next'));
@@ -223,7 +237,12 @@ export function rideApps(country: string | null | undefined, to: LatLng & { name
   return [uber];
 }
 
-export type Dest = { query: string; placeId?: string | null; lat?: number; lng?: number };
+export type Dest = {
+  query: string;
+  placeId?: string | null;
+  lat?: number;
+  lng?: number;
+};
 export type TravelMode = 'walking' | 'transit' | 'driving';
 
 /** Google Maps directions in the Google Maps app if installed, else the web link the system opens. */
@@ -246,8 +265,16 @@ export function directionsApps(dest: Dest, mode: TravelMode): { name: string; ap
   const waze = hasPin ? `ll=${q(target)}&navigate=yes` : `q=${q(dest.query)}&navigate=yes`;
   return [
     { name: 'Google Maps', ...directionsLinks(dest, mode) },
-    { name: 'Apple Maps', app: `maps://${apple.slice('maps.apple.com/'.length)}`, web: `https://${apple}` },
-    { name: 'Waze', app: `waze://?${waze}`, web: `https://waze.com/ul?${waze}` },
+    {
+      name: 'Apple Maps',
+      app: `maps://${apple.slice('maps.apple.com/'.length)}`,
+      web: `https://${apple}`,
+    },
+    {
+      name: 'Waze',
+      app: `waze://?${waze}`,
+      web: `https://waze.com/ul?${waze}`,
+    },
   ];
 }
 
@@ -293,7 +320,11 @@ export function bookingList(entries: Entry[]): { entry: Entry; date: string | nu
     .filter((e) => !e.archived_at && e.booking_status === 'booked')
     .map((entry) => {
       const s = localStart(entry);
-      return { entry, date: s?.date ?? entry.stay?.check_in_day ?? null, time: s?.time ?? null };
+      return {
+        entry,
+        date: s?.date ?? entry.stay?.check_in_day ?? null,
+        time: s?.time ?? null,
+      };
     })
     .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || (a.time ?? '').localeCompare(b.time ?? '') || a.entry.title.localeCompare(b.entry.title));
 }

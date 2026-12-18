@@ -6,7 +6,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { t } from './theme';
 
-export type DriverText = { phrase: { text: string; voice: string } | null; name: string; address: string; english: string; phone: string | null };
+export type DriverText = {
+  phrase: { text: string; voice: string } | null;
+  name: string;
+  address: string;
+  english: string;
+  phone: string | null;
+};
 
 export function DriverCard({ card, onClose }: { card: DriverText | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
@@ -19,7 +25,15 @@ export function DriverCard({ card, onClose }: { card: DriverText | null; onClose
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View style={[styles.page, { paddingTop: insets.top + 8, paddingBottom: insets.bottom + 12 }]}>
-        <Pressable accessibilityRole="button" onPress={() => { void Speech.stop(); onClose(); }} style={styles.close} hitSlop={10}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => {
+            void Speech.stop();
+            onClose();
+          }}
+          style={styles.close}
+          hitSlop={10}
+        >
           <Text style={styles.closeText}>Done</Text>
         </Pressable>
         <ScrollView contentContainerStyle={styles.body}>
@@ -62,7 +76,14 @@ const styles = StyleSheet.create({
   address: { fontSize: 30, color: '#000', lineHeight: 38 },
   english: { fontSize: 17, color: '#555' },
   row: { flexDirection: 'row', gap: 12 },
-  btn: { flex: 1, minHeight: 52, borderRadius: 26, backgroundColor: t.blue, alignItems: 'center', justifyContent: 'center' },
+  btn: {
+    flex: 1,
+    minHeight: 52,
+    borderRadius: 26,
+    backgroundColor: t.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   btnText: { fontSize: 18, fontWeight: '700', color: t.onBlue },
   btnQuiet: { backgroundColor: '#E8EEF5' },
   btnQuietText: { color: '#0A3A66' },

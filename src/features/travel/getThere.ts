@@ -20,15 +20,32 @@ export function directions(dest: Dest, mode: TravelMode, app: DirectionsApp = 'g
 /** The full choice: maps apps, the ride apps for the country, and copy the address. */
 export function chooseGetThere(opts: { dest: Dest; mode: TravelMode; name: string; country: string | null; copyText: string; onAskTheWay?: () => void }) {
   const maps = directionsApps(opts.dest, opts.mode);
-  const rides = opts.dest.lat != null && opts.dest.lng != null ? rideApps(opts.country, { lat: opts.dest.lat, lng: opts.dest.lng, name: opts.name }) : [];
+  const rides =
+    opts.dest.lat != null && opts.dest.lng != null
+      ? rideApps(opts.country, {
+          lat: opts.dest.lat,
+          lng: opts.dest.lng,
+          name: opts.name,
+        })
+      : [];
   const actions: { label: string; run: () => unknown }[] = [
     ...maps.map((m) => ({ label: m.name, run: () => openApp(m.app, m.web) })),
-    ...rides.map((r) => ({ label: `Ride with ${r.name}`, run: () => Linking.openURL(r.url) })),
+    ...rides.map((r) => ({
+      label: `Ride with ${r.name}`,
+      run: () => Linking.openURL(r.url),
+    })),
     ...(opts.onAskTheWay ? [{ label: 'Ask the way (show a driver)', run: opts.onAskTheWay }] : []),
-    { label: 'Copy the address', run: () => Clipboard.setStringAsync(opts.copyText) },
+    {
+      label: 'Copy the address',
+      run: () => Clipboard.setStringAsync(opts.copyText),
+    },
   ];
   ActionSheetIOS.showActionSheetWithOptions(
-    { title: `Get me there: ${opts.name}`, options: [...actions.map((a) => a.label), 'Cancel'], cancelButtonIndex: actions.length },
+    {
+      title: `Get me there: ${opts.name}`,
+      options: [...actions.map((a) => a.label), 'Cancel'],
+      cancelButtonIndex: actions.length,
+    },
     (i) => {
       if (i < actions.length) void actions[i].run();
     },

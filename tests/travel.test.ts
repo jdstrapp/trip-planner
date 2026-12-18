@@ -13,6 +13,7 @@ import {
   panelRows,
   pickDay,
   rideApps,
+  emptyMessage,
   directionsApps,
   modeForDistance,
   takeMePhrase,
@@ -26,14 +27,47 @@ let n = 0;
 function entry(p: Partial<Entry>): Entry {
   n += 1;
   return {
-    id: `e${n}`, trip_id: 't1', title: `Entry ${n}`, description: null, type: 'Sites', stage: 'planned',
-    booking_status: 'not_needed', place_id: null, day_id: null, created_via: 'app',
-    start_at: null, end_at: null, start_time_zone: null, end_time_zone: null,
-    address: null, address_lookup: null, local_address: null, local_name: null, phone: null, website: null, email: null,
-    reserve_url: null, notes: null, source: null, source_url: null, checked_at: null,
-    pin_status: 'verified', latitude: null, longitude: null, ai_fields: {}, parent_entry_id: null, breakfast_of: null,
-    custom_metadata: {}, created_at: '', updated_at: '', archived_at: null,
-    stay: null, transport: null, booking: null, payments: [], deadlines: [],
+    id: `e${n}`,
+    trip_id: 't1',
+    title: `Entry ${n}`,
+    description: null,
+    type: 'Sites',
+    stage: 'planned',
+    booking_status: 'not_needed',
+    place_id: null,
+    day_id: null,
+    created_via: 'app',
+    start_at: null,
+    end_at: null,
+    start_time_zone: null,
+    end_time_zone: null,
+    address: null,
+    address_lookup: null,
+    local_address: null,
+    local_name: null,
+    phone: null,
+    website: null,
+    email: null,
+    reserve_url: null,
+    notes: null,
+    source: null,
+    source_url: null,
+    checked_at: null,
+    pin_status: 'verified',
+    latitude: null,
+    longitude: null,
+    ai_fields: {},
+    parent_entry_id: null,
+    breakfast_of: null,
+    custom_metadata: {},
+    created_at: '',
+    updated_at: '',
+    archived_at: null,
+    stay: null,
+    transport: null,
+    booking: null,
+    payments: [],
+    deadlines: [],
     ...p,
   };
 }
@@ -89,7 +123,7 @@ describe('leave by', () => {
 
 describe('distances', () => {
   const hotel = { lat: 38.71, lng: -9.14 };
-  it('measures from you in the place, else from tonight\'s hotel', () => {
+  it("measures from you in the place, else from tonight's hotel", () => {
     expect(distanceOrigin({ lat: 38.72, lng: -9.13 }, hotel, null)).toEqual({ at: { lat: 38.72, lng: -9.13 }, fromHotel: false });
     expect(distanceOrigin({ lat: 43.65, lng: -79.38 }, hotel, null)).toEqual({ at: hotel, fromHotel: true });
     expect(distanceOrigin(null, hotel, null)).toEqual({ at: hotel, fromHotel: true });
@@ -112,7 +146,16 @@ describe('the panel', () => {
     title: 'Hotel',
     type: 'Stay',
     ...at(38.71, -9.14),
-    stay: { check_in_day: '2030-05-01', check_in_time: null, nights: 2, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null, breakfast_included: false },
+    stay: {
+      check_in_day: '2030-05-01',
+      check_in_time: null,
+      nights: 2,
+      check_out_time: null,
+      accommodation_name: null,
+      place_name: 'Lisbon',
+      country: null,
+      breakfast_included: false,
+    },
   });
   const cafe = entry({ title: 'Café', type: 'Cafés and treats', stage: 'idea', place_id: 'lis', ...at(38.7105, -9.14) });
   const shop = entry({ title: 'Shop', type: 'Shopping', stage: 'shortlisted', place_id: 'lis', ...at(38.75, -9.14) });
@@ -138,14 +181,16 @@ describe('the panel', () => {
     expect(rows[0].entry.title).toBe('Museum');
   });
 
-  it('on another day, starts with that day\'s first entry', () => {
+  it("on another day, starts with that day's first entry", () => {
     const rows = panelRows({ day, entries: all, origin, isToday: false, nowTime: '23:00', chip: 'all' });
     expect(rows[0].entry.title).toBe('Lunch');
   });
 
   it('filters with the chips', () => {
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'cafes' }).map((r) => r.entry.title)).toEqual(['Café']);
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'food' }).map((r) => r.entry.title)).toEqual(['Lunch']);
+    // One Food chip for restaurants and cafés (owner, Dec 18, 2026).
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'food' }).map((r) => r.entry.title)).toEqual(['Lunch', 'Café']);
+    expect(emptyMessage('food', false)).toBe('No food saved for this day.');
+    expect(emptyMessage('all', true)).toBe('Nothing matches.');
     expect(chipMatches('sights', museum)).toBe(true);
     expect(chipMatches('shops', shop)).toBe(true);
   });

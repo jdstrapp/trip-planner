@@ -21,7 +21,10 @@ export function startOfflineCopy(client: QueryClient): () => void {
       const { queries } = restoreCopy(copy, new Date());
       for (const q of queries) {
         // Live data already on screen wins; the copy counts as old so it reloads when online.
-        if (client.getQueryData(q.key) === undefined) client.setQueryData(q.key, q.data, { updatedAt: new Date(copy.savedAt).getTime() });
+        if (client.getQueryData(q.key) === undefined)
+          client.setQueryData(q.key, q.data, {
+            updatedAt: new Date(copy.savedAt).getTime(),
+          });
       }
     })
     .catch(() => undefined);

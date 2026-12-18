@@ -29,7 +29,15 @@ export function MenuPage({ visible, title, onClose, children }: { visible: boole
             <Text style={styles.doneText}>Done</Text>
           </Pressable>
         </View>
-        <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 30, gap: 12 }}>{children}</ScrollView>
+        <ScrollView
+          contentContainerStyle={{
+            padding: 16,
+            paddingBottom: insets.bottom + 30,
+            gap: 12,
+          }}
+        >
+          {children}
+        </ScrollView>
       </View>
     </Modal>
   );
@@ -53,7 +61,19 @@ function Call({ label, phone }: { label: string; phone: string }) {
 }
 
 /** Menu > All bookings: every Booked entry with its confirmation number (tap to copy). */
-export function BookingsView({ visible, entries, format, onClose, onOpen }: { visible: boolean; entries: Entry[]; format: TimeFormat; onClose: () => void; onOpen: (e: Entry) => void }) {
+export function BookingsView({
+  visible,
+  entries,
+  format,
+  onClose,
+  onOpen,
+}: {
+  visible: boolean;
+  entries: Entry[];
+  format: TimeFormat;
+  onClose: () => void;
+  onOpen: (e: Entry) => void;
+}) {
   const list = bookingList(entries);
   return (
     <MenuPage visible={visible} title="All bookings" onClose={onClose}>
@@ -69,7 +89,13 @@ export function BookingsView({ visible, entries, format, onClose, onOpen }: { vi
               <Pressable accessibilityRole="button" accessibilityHint="Show it on the map" onPress={() => onOpen(e)}>
                 <Text style={styles.title}>{e.title}</Text>
                 <Text style={styles.sub}>
-                  {[time ? formatTime(time, format) : null, e.stay ? `${e.stay.nights} ${e.stay.nights === 1 ? 'night' : 'nights'}` : null, t2?.provider_number, t2?.seats ? `Seat ${t2.seats}` : null, b?.booked_through]
+                  {[
+                    time ? formatTime(time, format) : null,
+                    e.stay ? `${e.stay.nights} ${e.stay.nights === 1 ? 'night' : 'nights'}` : null,
+                    t2?.provider_number,
+                    t2?.seats ? `Seat ${t2.seats}` : null,
+                    b?.booked_through,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </Text>
@@ -152,7 +178,11 @@ export function EmergencyView({ visible, country, hotel, onClose }: { visible: b
         <Card>
           <Head>TONIGHT&apos;S HOTEL</Head>
           <Text style={styles.title}>{hotel.title}</Text>
-          {hotel.local_name || hotel.local_address ? <Text style={styles.big} selectable>{[hotel.local_name, hotel.local_address].filter(Boolean).join('\n')}</Text> : null}
+          {hotel.local_name || hotel.local_address ? (
+            <Text style={styles.big} selectable>
+              {[hotel.local_name, hotel.local_address].filter(Boolean).join('\n')}
+            </Text>
+          ) : null}
           <Text style={styles.local} selectable>
             {hotel.address_lookup?.google || hotel.address || ''}
           </Text>
@@ -169,7 +199,23 @@ export function EmergencyView({ visible, country, hotel, onClose }: { visible: b
 }
 
 /** Menu > Trip days: choose the day the map shows. */
-export function TripDaysView({ visible, days, places, today, current, onPick, onClose }: { visible: boolean; days: TripDay[]; places: Place[]; today: string; current: string | null; onPick: (d: TripDay) => void; onClose: () => void }) {
+export function TripDaysView({
+  visible,
+  days,
+  places,
+  today,
+  current,
+  onPick,
+  onClose,
+}: {
+  visible: boolean;
+  days: TripDay[];
+  places: Place[];
+  today: string;
+  current: string | null;
+  onPick: (d: TripDay) => void;
+  onClose: () => void;
+}) {
   return (
     <MenuPage visible={visible} title="Trip days" onClose={onClose}>
       {days.map((d) => {
@@ -192,7 +238,13 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
   return (
     <View style={styles.row}>
       {options.map((o) => (
-        <Pressable key={o.value} accessibilityRole="button" accessibilityState={{ selected: value === o.value }} onPress={() => onChange(o.value)} style={[styles.chip, value === o.value && styles.chipOn]}>
+        <Pressable
+          key={o.value}
+          accessibilityRole="button"
+          accessibilityState={{ selected: value === o.value }}
+          onPress={() => onChange(o.value)}
+          style={[styles.chip, value === o.value && styles.chipOn]}
+        >
           <Text style={[styles.chipText, value === o.value && styles.chipTextOn]}>{o.label}</Text>
         </Pressable>
       ))}
@@ -201,22 +253,54 @@ function Choice<T extends string>({ value, options, onChange }: { value: T; opti
 }
 
 /** Menu > Settings: directions app, units, and the offline copy. */
-export function SettingsView({ visible, settings, onChange, onRefresh, onClose }: { visible: boolean; settings: TravelSettings; onChange: (p: Partial<TravelSettings>) => void; onRefresh: () => void; onClose: () => void }) {
+export function SettingsView({
+  visible,
+  settings,
+  onChange,
+  onRefresh,
+  onClose,
+}: {
+  visible: boolean;
+  settings: TravelSettings;
+  onChange: (p: Partial<TravelSettings>) => void;
+  onRefresh: () => void;
+  onClose: () => void;
+}) {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   useEffect(() => {
     if (visible) void offlineSavedAt().then(setSavedAt);
   }, [visible]);
-  const fmt = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const fmt = (iso: string) =>
+    new Date(iso).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
   return (
     <MenuPage visible={visible} title="Settings" onClose={onClose}>
       <Card>
         <Head>DIRECTIONS APP</Head>
-        <Choice<DirectionsApp> value={settings.directionsApp} onChange={(v) => onChange({ directionsApp: v })} options={(Object.keys(APP_NAMES) as DirectionsApp[]).map((k) => ({ value: k, label: APP_NAMES[k] }))} />
+        <Choice<DirectionsApp>
+          value={settings.directionsApp}
+          onChange={(v) => onChange({ directionsApp: v })}
+          options={(Object.keys(APP_NAMES) as DirectionsApp[]).map((k) => ({
+            value: k,
+            label: APP_NAMES[k],
+          }))}
+        />
         <Text style={styles.note}>Walk, Transit and Car open this app. Waze has no transit or walking: it drives.</Text>
       </Card>
       <Card>
         <Head>DISTANCES</Head>
-        <Choice value={settings.units} onChange={(v) => onChange({ units: v })} options={[{ value: 'km', label: 'Kilometres' }, { value: 'mi', label: 'Miles' }]} />
+        <Choice
+          value={settings.units}
+          onChange={(v) => onChange({ units: v })}
+          options={[
+            { value: 'km', label: 'Kilometres' },
+            { value: 'mi', label: 'Miles' },
+          ]}
+        />
       </Card>
       <Card>
         <Head>OFFLINE COPY</Head>
@@ -242,11 +326,25 @@ export function SettingsView({ visible, settings, onChange, onRefresh, onClose }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: t.bg },
-  bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 48, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    minHeight: 48,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: t.line,
+  },
   barTitle: { flex: 1, color: t.ink, fontSize: 18, fontWeight: '800' },
   done: { minHeight: 44, justifyContent: 'center' },
   doneText: { color: t.blue, fontSize: 17, fontWeight: '600' },
-  card: { backgroundColor: t.panel, borderRadius: 16, padding: 14, gap: 8, borderWidth: 1, borderColor: t.line },
+  card: {
+    backgroundColor: t.panel,
+    borderRadius: 16,
+    padding: 14,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: t.line,
+  },
   head: { color: t.mute, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   title: { color: t.ink, fontSize: 17, fontWeight: '700' },
   sub: { color: t.sub, fontSize: 14, lineHeight: 20 },
@@ -254,15 +352,45 @@ const styles = StyleSheet.create({
   big: { color: t.ink, fontSize: 22, fontWeight: '700', lineHeight: 29 },
   note: { color: t.mute, fontSize: 13, lineHeight: 18 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  call: { minHeight: 52, minWidth: 96, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14, backgroundColor: t.chip, justifyContent: 'center' },
+  call: {
+    minHeight: 52,
+    minWidth: 96,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: t.chip,
+    justifyContent: 'center',
+  },
   callLabel: { color: t.sub, fontSize: 12, fontWeight: '600' },
   callNumber: { color: t.blue, fontSize: 18, fontWeight: '800' },
   conf: { backgroundColor: t.chip, borderRadius: 12, padding: 10 },
-  confLabel: { color: t.mute, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
-  confNumber: { color: t.ink, fontSize: 24, fontWeight: '800', letterSpacing: 1 },
-  dayRow: { backgroundColor: t.panel, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: t.line },
+  confLabel: {
+    color: t.mute,
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  confNumber: {
+    color: t.ink,
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: 1,
+  },
+  dayRow: {
+    backgroundColor: t.panel,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: t.line,
+  },
   dayOn: { borderColor: t.blue, borderWidth: 2 },
-  chip: { minHeight: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: t.chip, justifyContent: 'center' },
+  chip: {
+    minHeight: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    backgroundColor: t.chip,
+    justifyContent: 'center',
+  },
   chipOn: { backgroundColor: t.blue },
   chipText: { color: t.ink, fontSize: 14, fontWeight: '600' },
   chipTextOn: { color: t.onBlue },

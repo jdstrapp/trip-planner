@@ -3,8 +3,17 @@
 // Dec 18, 2026: Vietnam, Taiwan and Singapore emergency pages and "Embassies, consulates and
 // offices". Insurance is left out for now (owner, Dec 18, 2026). Add a country here before a trip.
 
-export type Office = { name: string; address: string; phone: string; email: string };
-export type CountryEmergency = { numbers: { label: string; number: string }[]; offices: Office[]; ewrcLocal?: string };
+export type Office = {
+  name: string;
+  address: string;
+  phone: string;
+  email: string;
+};
+export type CountryEmergency = {
+  numbers: { label: string; number: string }[];
+  offices: Office[];
+  ewrcLocal?: string;
+};
 
 const COUNTRIES: Record<string, CountryEmergency> = {
   vietnam: {
@@ -65,7 +74,10 @@ const COUNTRIES: Record<string, CountryEmergency> = {
 };
 
 /** Canada's Emergency Watch and Response Centre, Ottawa: 24/7, collect calls accepted. */
-export const EWRC = { phone: '+1 613 996 8885', email: 'sos@international.gc.ca' };
+export const EWRC = {
+  phone: '+1 613 996 8885',
+  email: 'sos@international.gc.ca',
+};
 
 export function emergencyFor(country: string | null | undefined): CountryEmergency | null {
   const c = (country ?? '').trim().toLowerCase();

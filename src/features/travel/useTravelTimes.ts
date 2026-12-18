@@ -5,7 +5,11 @@ import { useQuery } from '@tanstack/react-query';
 import { travelLeg, type Leg } from '@/data/maps';
 import type { LatLng } from './travel';
 
-export type TravelTimes = { walk: Leg | null; transit: Leg | null; drive: Leg | null };
+export type TravelTimes = {
+  walk: Leg | null;
+  transit: Leg | null;
+  drive: Leg | null;
+};
 
 const round = (p: LatLng) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
 

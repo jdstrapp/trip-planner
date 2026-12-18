@@ -16,6 +16,8 @@ export type TravelMapProps = {
   /** Fit these when the day changes. */
   fitKey: string;
   bottomInset: number;
+  /** Room kept clear at the top for the search bar. */
+  topInset?: number;
   onSelect: (id: string) => void;
   onDrop: (at: LatLng) => void;
 };

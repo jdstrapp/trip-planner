@@ -1,34 +1,17 @@
 // The panel under the map (mockup): three heights, changed by dragging or tapping the handle.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import {
-  Animated,
-  PanResponder,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native";
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Animated, PanResponder, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { t } from "./theme";
+import { t } from './theme';
 
 export type SheetLevel = 0 | 1 | 2;
 
 export function useSheetHeights(): [number, number, number] {
   const { height } = useWindowDimensions();
-  return [172, Math.round(height * 0.45), Math.round(height - 150)];
+  return [212, Math.round(height * 0.45), Math.round(height - 175)];
 }
 
-export function Sheet({
-  level,
-  onLevel,
-  children,
-  footer,
-}: {
-  level: SheetLevel;
-  onLevel: (l: SheetLevel) => void;
-  children: ReactNode;
-  footer?: ReactNode;
-}) {
+export function Sheet({ level, onLevel, children, footer }: { level: SheetLevel; onLevel: (l: SheetLevel) => void; children: ReactNode; footer?: ReactNode }) {
   const heights = useSheetHeights();
   const [h] = useState(() => new Animated.Value(heights[level]));
 
@@ -59,21 +42,30 @@ export function Sheet({
             heights.forEach((v, i) => {
               if (Math.abs(v - target) < Math.abs(heights[best] - target)) best = i as SheetLevel;
             });
-            if (best === level) Animated.spring(h, { toValue: heights[best], useNativeDriver: false, bounciness: 0 }).start();
+            if (best === level)
+              Animated.spring(h, {
+                toValue: heights[best],
+                useNativeDriver: false,
+                bounciness: 0,
+              }).start();
             onLevel(best);
           });
         },
       }),
     [heights, level, onLevel, h],
   );
-  const height = h.interpolate({ inputRange: [heights[0] - 40, heights[2] + 20], outputRange: [heights[0] - 40, heights[2] + 20], extrapolate: 'clamp' });
+  const height = h.interpolate({
+    inputRange: [heights[0] - 40, heights[2] + 20],
+    outputRange: [heights[0] - 40, heights[2] + 20],
+    extrapolate: 'clamp',
+  });
 
   return (
     <Animated.View style={[styles.sheet, { height }]}>
       <View {...pan.panHandlers}>
         <Pressable
           accessibilityRole="adjustable"
-          accessibilityLabel={level === 2 ? "Lower the list" : "Raise the list"}
+          accessibilityLabel={level === 2 ? 'Lower the list' : 'Raise the list'}
           onPress={() => onLevel(((level + 1) % 3) as SheetLevel)}
           style={styles.handleHit}
         >
@@ -88,7 +80,7 @@ export function Sheet({
 
 const styles = StyleSheet.create({
   sheet: {
-    position: "absolute",
+    position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
@@ -97,9 +89,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 22,
     paddingHorizontal: 16,
     paddingBottom: 26,
-    overflow: "hidden",
+    overflow: 'hidden',
   },
-  handleHit: { height: 24, alignItems: "center", justifyContent: "center" },
-  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: "#4A5568" },
+  handleHit: { height: 24, alignItems: 'center', justifyContent: 'center' },
+  handle: { width: 40, height: 5, borderRadius: 3, backgroundColor: '#4A5568' },
   body: { flex: 1, minHeight: 0 },
 });

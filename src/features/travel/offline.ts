@@ -15,7 +15,11 @@ export function keptOffline(key: readonly unknown[]): boolean {
   return typeof key[0] === 'string' && KEPT.has(key[0]);
 }
 
-export type OfflineCopy = { version: 1; savedAt: string; queries: { key: unknown[]; data: unknown }[] };
+export type OfflineCopy = {
+  version: 1;
+  savedAt: string;
+  queries: { key: unknown[]; data: unknown }[];
+};
 
 export function makeCopy(queries: { key: readonly unknown[]; data: unknown }[], now: Date): OfflineCopy {
   return {
