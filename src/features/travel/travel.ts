@@ -8,6 +8,7 @@ import { HOURS_KEY, type OpeningHours, type Period } from '@/domain/hours';
 import { metresBetween } from '@/domain/route';
 import { timeFixed } from '@/domain/timing';
 import { utcToLocal } from '@/domain/time';
+import { addDays } from '@/domain/dates';
 import { stayForNight } from '@/features/entries/facts';
 
 export type LatLng = { lat: number; lng: number };
@@ -79,16 +80,23 @@ export function emptyMessage(chips: readonly Chip[], searching: boolean): string
 export const MODE_ICON = { walk: 'figure.walk', transit: 'tram.fill', drive: 'car.fill', ride: 'car.side.fill' } as const;
 export type TravelChoice = keyof typeof MODE_ICON;
 
-/** Quick searches for things not in the trip: they open Google Maps near you. */
+/** Quick searches for things not in the trip: they open Google Maps near you. Medical offers a
+ * choice of three, each its own search, as one search for all three finds mostly pharmacies
+ * (change request 52). */
+export type NearbySearch = { label: string; query: string; icon: string };
 export type NearbyKind = 'medical' | 'cash' | 'washroom';
-export const NEARBY: { value: NearbyKind; label: string; query: string; icon: string }[] = [
-  { value: 'medical', label: 'Medical', query: 'pharmacy hospital clinic', icon: 'cross.case.fill' },
+export const MEDICAL: NearbySearch[] = [
+  { label: 'Hospital', query: 'hospital', icon: 'cross.fill' },
+  { label: 'Clinic', query: 'medical clinic', icon: 'stethoscope' },
+  { label: 'Pharmacy', query: 'pharmacy', icon: 'pills.fill' },
+];
+export const NEARBY: (NearbySearch & { value: NearbyKind; choices?: NearbySearch[] })[] = [
+  { value: 'medical', label: 'Medical', query: 'hospital', icon: 'cross.case.fill', choices: MEDICAL },
   { value: 'cash', label: 'Cash', query: 'ATM', icon: 'banknote.fill' },
   { value: 'washroom', label: 'Washroom', query: 'public toilet', icon: 'toilet.fill' },
 ];
 
-export function nearbySearchUrl(kind: NearbyKind, near: LatLng | null): string {
-  const q = NEARBY.find((n) => n.value === kind)!.query;
+export function nearbySearchUrl(q: string, near: LatLng | null): string {
   const where = near ? ` near ${near.lat.toFixed(5)},${near.lng.toFixed(5)}` : ' near me';
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q + where)}`;
 }
@@ -170,20 +178,55 @@ export function leaveBy(start: string, travelMinutes: number, buffer: number): s
 /** One row of the panel. */
 export type PanelRow = {
   entry: Entry;
-  role: 'next' | 'hotel' | 'near';
+  role: 'journey' | 'hotel' | 'next' | 'near';
+  /** top: always shown (journeys, hotel); starred: Shortlisted, Planned, Done; other: Ideas. */
+  group: 'top' | 'starred' | 'other';
   /** Local start time on the shown day, if any. */
   time: string | null;
   fixed: boolean;
   metres: number | null;
 };
 
+/** Journeys that put their station at the top of the list (change request 53). */
+const TOP_MODES = ['flight', 'train', 'ferry'];
+
+/** The day's flights, trains and ferries, by departure time on that day. */
+export function dayJourneys(day: TripDay, entries: Entry[]): { entry: Entry; time: string }[] {
+  return entries
+    .filter((e) => !e.archived_at && !e.parent_entry_id && isPlanned(e) && e.transport && TOP_MODES.includes(e.transport.transport_mode))
+    .map((entry) => ({ entry, s: localStart(entry) }))
+    .filter((x): x is { entry: Entry; s: { date: string; time: string; zone: string } } => !!x.s && x.s.date === day.date)
+    .map((x) => ({ entry: x.entry, time: x.s.time }))
+    .sort((a, b) => a.time.localeCompare(b.time));
+}
+
 /**
- * The panel's list (mockup): the next timed entry, tonight's hotel, then everything else at the
- * day's place, nearest first. "Next" is the first Planned timed entry on the day that has not
- * started (on today only; on another day, the day's first).
+ * The hotel the list shows (change request 53): tonight's, except on a day with a flight, train or
+ * ferry, when it is this morning's hotel until the first one leaves, then tonight's. A later day
+ * shows the morning's hotel, an earlier one tonight's.
  */
-export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng | null; isToday: boolean; nowTime: string; chips: readonly Chip[] }): PanelRow[] {
+export function dayHotel(entries: Entry[], day: TripDay, today: string, nowTime: string): Entry | null {
+  const live = entries.filter((e) => !e.archived_at);
+  const tonight = stayForNight(live, day.date);
+  const morning = stayForNight(live, addDays(day.date, -1));
+  const first = dayJourneys(day, live)[0];
+  if (!first || !morning || !tonight || morning.id === tonight.id) return tonight ?? morning;
+  const beforeLeaving = day.date > today || (day.date === today && nowTime < first.time);
+  return beforeLeaving ? morning : tonight;
+}
+
+/** Starred: the star is on for Shortlisted, Planned and Done (change set B). */
+export const isStarred = (e: Entry) => e.stage !== 'idea';
+
+/**
+ * The panel's list (change requests 47, 50 and 53): first, always, the day's flights, trains and
+ * ferries and the hotel; then what the chips allow: the next timed entry, the other starred entries
+ * nearest first, then the rest nearest first. "Next" is the first Planned timed entry on the day
+ * that has not started (on today only; on another day, the day's first).
+ */
+export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng | null; isToday: boolean; nowTime: string; chips: readonly Chip[]; today?: string }): PanelRow[] {
   const { day, origin, isToday, nowTime, chips } = opts;
+  const today = opts.today ?? (isToday ? day.date : '0000-00-00');
   const live = opts.entries.filter((e) => !e.archived_at && !e.parent_entry_id);
   const dist = (e: Entry) => {
     const p = pinOf(e);
@@ -193,28 +236,39 @@ export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng
     const s = localStart(e);
     return s && s.date === day.date ? s.time : null;
   };
-  const row = (entry: Entry, role: PanelRow['role']): PanelRow => ({
+  const row = (entry: Entry, role: PanelRow['role'], group: PanelRow['group']): PanelRow => ({
     entry,
     role,
+    group,
     time: startOn(entry),
     fixed: timeFixed(entry),
     metres: dist(entry),
   });
+  const nearest = (a: PanelRow, b: PanelRow) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title);
 
-  const timed = live.filter((e) => !e.stay && isPlanned(e) && datedOnDay(day, e) && startOn(e)).sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
+  const journeys = dayJourneys(day, live).map((j) => row(j.entry, 'journey', 'top'));
+  const hotel = dayHotel(live, day, today, nowTime);
+  const topIds = new Set(journeys.map((j) => j.entry.id));
+  const timed = live.filter((e) => !e.stay && !topIds.has(e.id) && isPlanned(e) && datedOnDay(day, e) && startOn(e)).sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
   const next = timed.find((e) => !isToday || startOn(e)! >= nowTime) ?? null;
-  const hotel = stayForNight(live, day.date);
 
   const seen = new Set<string>([next?.id, hotel?.id].filter(Boolean) as string[]);
   const atPlace = live.filter(
     (e) => !seen.has(e.id) && !e.stay && !e.transport && !e.breakfast_of && (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) && chipMatches(chips, e),
   );
-  const rest = atPlace.map((e) => row(e, 'near')).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title));
+  const starred = atPlace
+    .filter(isStarred)
+    .map((e) => row(e, 'near', 'starred'))
+    .sort(nearest);
+  const other = atPlace
+    .filter((e) => !isStarred(e))
+    .map((e) => row(e, 'near', 'other'))
+    .sort(nearest);
 
-  const out: PanelRow[] = [];
-  if (next && chipMatches(chips, next)) out.push(row(next, 'next'));
-  if (hotel && chips.length === 0) out.push(row(hotel, 'hotel'));
-  return [...out, ...rest];
+  const out: PanelRow[] = [...journeys];
+  if (hotel) out.push(row(hotel, 'hotel', 'top'));
+  if (next && chipMatches(chips, next)) out.push(row(next, 'next', 'starred'));
+  return [...out, ...starred, ...other];
 }
 
 /** "320 m", "1.2 km", "14 km"; in miles "0.2 mi", "1.4 mi", "12 mi". */

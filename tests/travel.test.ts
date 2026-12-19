@@ -24,6 +24,10 @@ import {
   spokenAddress,
   toggleChip,
   tripMatches,
+  dayHotel,
+  dayJourneys,
+  MEDICAL,
+  NEARBY,
 } from '../src/features/travel/travel';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030.
@@ -169,32 +173,37 @@ describe('the panel', () => {
   const all = [lunch, museum, hotel, cafe, shop, elsewhere];
   const origin = { lat: 38.71, lng: -9.14 };
 
-  it('puts the next timed entry first, then the hotel, then the rest nearest first', () => {
+  it('puts the hotel first, then the next timed entry, the starred nearest first, then the rest (change requests 47 and 50)', () => {
     const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: [] });
-    expect(rows.map((r) => [r.entry.title, r.role])).toEqual([
-      ['Lunch', 'next'],
-      ['Hotel', 'hotel'],
-      ['Café', 'near'],
-      ['Museum', 'near'],
-      ['Shop', 'near'],
+    expect(rows.map((r) => [r.entry.title, r.role, r.group])).toEqual([
+      ['Hotel', 'hotel', 'top'],
+      ['Lunch', 'next', 'starred'],
+      ['Museum', 'near', 'starred'],
+      ['Shop', 'near', 'starred'],
+      ['Café', 'near', 'other'],
     ]);
-    expect(rows[0]).toMatchObject({ time: '12:30', fixed: true });
-    expect(rows[3]).toMatchObject({ time: '15:00', fixed: false });
+    expect(rows[1]).toMatchObject({ time: '12:30', fixed: true });
+    expect(rows[2]).toMatchObject({ time: '15:00', fixed: false });
+  });
+
+  it('keeps the hotel whatever the chips (change request 47)', () => {
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['shops'] }).map((r) => r.entry.title)).toEqual(['Hotel', 'Shop']);
   });
 
   it('moves on to the next entry once one has started', () => {
     const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '13:00', chips: [] });
-    expect(rows[0].entry.title).toBe('Museum');
+    expect(rows[1]).toMatchObject({ role: 'next' });
+    expect(rows[1].entry.title).toBe('Museum');
   });
 
   it("on another day, starts with that day's first entry", () => {
     const rows = panelRows({ day, entries: all, origin, isToday: false, nowTime: '23:00', chips: [] });
-    expect(rows[0].entry.title).toBe('Lunch');
+    expect(rows[1].entry.title).toBe('Lunch');
   });
 
   it('filters with the chips', () => {
     // One Food chip for restaurants and cafés (owner, Dec 18, 2026).
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['food'] }).map((r) => r.entry.title)).toEqual(['Lunch', 'Café']);
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['food'] }).map((r) => r.entry.title)).toEqual(['Hotel', 'Lunch', 'Café']);
     expect(emptyMessage(['food'], false)).toBe('No food saved for this day.');
     expect(emptyMessage(['food', 'sights'], false)).toBe('No food or sights saved for this day.');
     expect(emptyMessage([], false)).toBe('Nothing saved for this day.');
@@ -246,7 +255,12 @@ describe('getting there', () => {
     expect(takeMePhrase(null)).toEqual({ text: 'Please take me to', voice: 'en-US' });
   });
   it('searches for medical help, cash and washrooms near you', () => {
-    expect(nearbySearchUrl('cash', { lat: 10.7769, lng: 106.7009 })).toBe('https://www.google.com/maps/search/?api=1&query=ATM%20near%2010.77690%2C106.70090');
+    expect(nearbySearchUrl('ATM', { lat: 10.7769, lng: 106.7009 })).toBe('https://www.google.com/maps/search/?api=1&query=ATM%20near%2010.77690%2C106.70090');
+  });
+  it('offers Hospital, Clinic and Pharmacy as separate searches (change request 52)', () => {
+    expect(NEARBY.find((x) => x.value === 'medical')?.choices).toBe(MEDICAL);
+    expect(MEDICAL.map((m) => m.label)).toEqual(['Hospital', 'Clinic', 'Pharmacy']);
+    expect(MEDICAL.map((m) => m.query)).toEqual(['hospital', 'medical clinic', 'pharmacy']);
   });
 });
 
@@ -304,5 +318,50 @@ describe('spokenAddress (change request 44)', () => {
   it('speaks an address it cannot read whole', () => {
     expect(spokenAddress('Somewhere Lane, Smalltown')).toBe('Somewhere Lane, Smalltown');
     expect(spokenAddress('')).toBe('');
+  });
+});
+
+describe('a travel day (change request 53)', () => {
+  const day = days[0]; // May 2, Lisbon (UTC+1)
+  const stay = (title: string, checkIn: string, nights: number) =>
+    entry({
+      title,
+      type: 'Stay',
+      latitude: 38.71,
+      longitude: -9.14,
+      stay: { check_in_day: checkIn, check_in_time: null, nights, check_out_time: null, accommodation_name: null, place_name: 'Lisbon', country: null, breakfast_included: false },
+    });
+  const lisbon = stay('Lisbon hotel', '2030-05-01', 1);
+  const porto = stay('Porto hotel', '2030-05-02', 1);
+  const journey = (title: string, mode: string, utc: string) =>
+    entry({
+      title,
+      type: 'Getting around',
+      transport: { transport_mode: mode, departure_at: utc, departure_time_zone: 'Europe/Lisbon' } as Entry['transport'],
+    });
+  const train = journey('Train to Porto', 'train', '2030-05-02T17:00:00Z'); // 18:00 local
+  const flight = journey('Flight', 'flight', '2030-05-02T08:00:00Z'); // 09:00 local
+  const ride = journey('Ride', 'ride', '2030-05-02T07:00:00Z');
+  const all = [lisbon, porto, train, flight, ride];
+
+  it('lists the flights, trains and ferries first, by time; rides are not among them', () => {
+    expect(dayJourneys(day, all).map((j) => [j.entry.title, j.time])).toEqual([
+      ['Flight', '09:00'],
+      ['Train to Porto', '18:00'],
+    ]);
+    const rows = panelRows({ day, entries: all, origin: null, isToday: true, nowTime: '07:00', chips: ['food'], today: day.date });
+    expect(rows.slice(0, 3).map((r) => [r.entry.title, r.group])).toEqual([
+      ['Flight', 'top'],
+      ['Train to Porto', 'top'],
+      ['Lisbon hotel', 'top'],
+    ]);
+  });
+
+  it("shows this morning's hotel until the first departure, then tonight's", () => {
+    expect(dayHotel(all, day, day.date, '08:59')?.title).toBe('Lisbon hotel');
+    expect(dayHotel(all, day, day.date, '09:00')?.title).toBe('Porto hotel');
+    expect(dayHotel(all, day, '2030-05-01', '23:00')?.title).toBe('Lisbon hotel');
+    expect(dayHotel(all, day, '2030-05-03', '08:00')?.title).toBe('Porto hotel');
+    expect(dayHotel([lisbon, porto], day, day.date, '08:00')?.title).toBe('Porto hotel');
   });
 });

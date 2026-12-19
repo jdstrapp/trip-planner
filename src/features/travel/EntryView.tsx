@@ -40,6 +40,9 @@ export function EntryView({
   settings,
   onBack,
   onMode,
+  onStar,
+  onPlan,
+  busy,
 }: {
   row: PanelRow;
   origin: LatLng | null;
@@ -52,6 +55,12 @@ export function EntryView({
   onBack: () => void;
   /** The way of getting there just chosen, remembered for the list's Directions button (change request 41). */
   onMode?: (mode: TravelChoice) => void;
+  /** Star on or off (change request 50); absent when the entry cannot change here. */
+  onStar?: () => void;
+  /** Plan a day and time (change request 49); absent for stays and journeys. */
+  onPlan?: () => void;
+  /** A change is being saved. */
+  busy?: boolean;
 }) {
   const e: Entry = row.entry;
   const pin = e.latitude != null && e.longitude != null && e.pin_status !== 'missing' ? { lat: e.latitude, lng: e.longitude } : null;
@@ -119,7 +128,23 @@ export function EntryView({
         <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
         <Text style={styles.backText}>List</Text>
       </Tap>
-      <Text style={styles.title}>{e.title}</Text>
+      <View style={styles.titleRow}>
+        <Text style={[styles.title, { flex: 1 }]}>{e.title}</Text>
+        {onStar ? (
+          <Tap
+            accessibilityRole="togglebutton"
+            accessibilityLabel="Star"
+            accessibilityState={{ checked: e.stage !== 'idea', disabled: busy || e.stage === 'done' }}
+            accessibilityHint={e.stage === 'done' ? 'Done entries keep their star' : 'Starred places come first on the list'}
+            disabled={busy || e.stage === 'done'}
+            onPress={onStar}
+            hitSlop={6}
+            style={styles.star}
+          >
+            <SymbolView name={e.stage !== 'idea' ? 'star.fill' : 'star'} size={24} tintColor={e.stage !== 'idea' ? t.blue : t.sub} />
+          </Tap>
+        ) : null}
+      </View>
       <View style={styles.metaRow}>
         {e.type ? <Text style={styles.meta}>{e.type} ·</Text> : null}
         {row.time ? (
@@ -161,6 +186,12 @@ export function EntryView({
           <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
           <Text style={styles.smallText}>Ask the way</Text>
         </Tap>
+        {onPlan ? (
+          <Tap accessibilityRole="button" disabled={busy} onPress={onPlan} style={[styles.smallBtn, styles.iconBtn]}>
+            <SymbolView name="calendar.badge.clock" size={16} tintColor={t.ink} />
+            <Text style={styles.smallText}>{row.entry.start_at || row.entry.day_id ? 'Change time' : 'Plan'}</Text>
+          </Tap>
+        ) : null}
         {bookUrl ? (
           <Tap
             accessibilityRole="link"
@@ -207,6 +238,8 @@ export function EntryView({
 }
 
 const styles = StyleSheet.create({
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  star: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   body: { paddingBottom: 30, gap: 10 },
   back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
   backText: { color: t.blue, fontSize: 16, fontWeight: '600' },

@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+
+import type { Entry, TripDay } from '../src/data/models';
+import type { DraftContext } from '../src/features/entries/draft';
+import { canPlan, planPayload, starPayload, unplanPayload } from '../src/features/travel/edits';
+
+// Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030; home is Toronto.
+const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03'].map((date) => ({ id: `d-${date}`, trip_id: 't1', date, place_id: 'lis', night_covered: true }));
+const ctx: DraftContext = { days, tripStart: '2030-05-01', tripEnd: '2030-05-03', defaultZone: 'America/Toronto', zoneOn: () => 'Europe/Lisbon' };
+
+let n = 0;
+function entry(p: Partial<Entry>): Entry {
+  n += 1;
+  return {
+    id: `e${n}`,
+    trip_id: 't1',
+    title: `Entry ${n}`,
+    description: null,
+    type: 'Sites',
+    stage: 'planned',
+    booking_status: 'not_needed',
+    place_id: null,
+    day_id: null,
+    created_via: 'app',
+    start_at: null,
+    end_at: null,
+    start_time_zone: null,
+    end_time_zone: null,
+    address: null,
+    address_lookup: null,
+    local_address: null,
+    local_name: null,
+    phone: null,
+    website: null,
+    email: null,
+    reserve_url: null,
+    notes: null,
+    source: null,
+    source_url: null,
+    checked_at: null,
+    pin_status: 'verified',
+    latitude: null,
+    longitude: null,
+    ai_fields: {},
+    parent_entry_id: null,
+    breakfast_of: null,
+    custom_metadata: {},
+    created_at: '',
+    updated_at: '',
+    archived_at: null,
+    stay: null,
+    transport: null,
+    booking: null,
+    payments: [],
+    deadlines: [],
+    ...p,
+  };
+}
+
+const ok = (r: ReturnType<typeof starPayload>) => {
+  if (!r.ok) throw new Error(JSON.stringify(r.errors));
+  return r.payload;
+};
+
+describe('star on the iPhone (change request 50)', () => {
+  it('starring an Idea makes it Shortlisted; unstarring makes it an Idea', () => {
+    expect(ok(starPayload(entry({ stage: 'idea' }), ctx)).stage).toBe('shortlisted');
+    expect(ok(starPayload(entry({ stage: 'shortlisted' }), ctx)).stage).toBe('idea');
+  });
+  it('a Done entry keeps its star', () => {
+    expect(ok(starPayload(entry({ stage: 'done' }), ctx)).stage).toBe('done');
+  });
+});
+
+describe('plan a time on the iPhone (change request 49)', () => {
+  it('a day and local time make it Planned, in the place time zone', () => {
+    const p = ok(planPayload(entry({ stage: 'shortlisted', type: 'Restaurants' }), ctx, '2030-05-02', '19:00'));
+    expect(p.stage).toBe('planned');
+    expect(p.start_time_zone).toBe('Europe/Lisbon');
+    expect(p.start_at).toBe('2030-05-02T18:00:00.000Z'); // 19:00 in Lisbon (UTC+1)
+  });
+  it('a day without a time also makes it Planned', () => {
+    const p = ok(planPayload(entry({ stage: 'idea' }), ctx, '2030-05-03', null));
+    expect(p.stage).toBe('planned');
+    expect(p.start_at).toBeNull();
+    expect(p.day_id).toBe('d-2030-05-03');
+  });
+  it('unplanning removes the date and keeps the star', () => {
+    const planned = ok(planPayload(entry({ stage: 'shortlisted' }), ctx, '2030-05-02', '12:00'));
+    const back = ok(unplanPayload(entry({ ...planned, id: 'x', stage: 'planned' } as Partial<Entry>), ctx));
+    expect(back.stage).toBe('shortlisted');
+    expect(back.start_at).toBeNull();
+    expect(back.day_id).toBeNull();
+  });
+  it('stays and journeys keep their own dates', () => {
+    expect(canPlan(entry({ type: 'Stay', stay: {} as Entry['stay'] }))).toBe(false);
+    expect(canPlan(entry({ type: 'Getting around', transport: {} as Entry['transport'] }))).toBe(false);
+    expect(canPlan(entry({ type: 'Restaurants' }))).toBe(true);
+  });
+});

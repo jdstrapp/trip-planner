@@ -1,11 +1,13 @@
 // Menu screens on the iPhone (V3.2, doc 14 §5 to §7): All bookings, Emergency card, Trip days and
 // Settings. All of them work from the offline copy, so they open without a signal.
+import * as Application from 'expo-application';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Entry, Place, TripDay } from '@/data/models';
+import type { Entry, Place, PlaceGuide, TripDay } from '@/data/models';
+import { GUIDE_SECTIONS } from '@/features/plan/guideFields';
 import { formatDate } from '@/domain/dates';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { EWRC, emergencyFor, telLink } from './emergency';
@@ -320,6 +322,87 @@ export function SettingsView({
         >
           <Text style={[styles.chipText, styles.chipTextOn]}>Update now</Text>
         </Tap>
+      </Card>
+    </MenuPage>
+  );
+}
+
+/**
+ * Menu > Guide (change request 51): the seven Guide sections for the place of the day shown, with a
+ * choice of the trip's other places at the top. Read only; kept in the offline copy.
+ */
+export function GuideView({
+  visible,
+  places,
+  guides,
+  placeKey,
+  onClose,
+}: {
+  visible: boolean;
+  places: Place[];
+  guides: PlaceGuide[];
+  placeKey: string | null;
+  onClose: () => void;
+}) {
+  // A place visited twice (Hanoi) has one Guide: list each place once, in trip order.
+  const unique = places
+    .slice()
+    .sort((a, b) => a.sort_order - b.sort_order)
+    .filter((p, i, all) => all.findIndex((x) => x.place_key === p.place_key) === i);
+  // The place picked here; back to the day's place each time the Guide closes.
+  const [picked, setPicked] = useState<string | null>(null);
+  const close = () => {
+    setPicked(null);
+    onClose();
+  };
+  const key = picked ?? placeKey ?? unique[0]?.place_key ?? null;
+  const place = unique.find((p) => p.place_key === key) ?? null;
+  const guide = guides.find((g) => g.place_key === key) ?? null;
+  const sections = GUIDE_SECTIONS.filter((s) => guide?.[s.key]);
+  return (
+    <MenuPage visible={visible} title={place ? `Guide · ${place.name}` : 'Guide'} onClose={close}>
+      {unique.length > 1 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+          {unique.map((p) => {
+            const on = p.place_key === key;
+            return (
+              <Tap
+                key={p.place_key}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                onPress={() => setPicked(p.place_key)}
+                style={[styles.chip, on && styles.chipOn]}
+              >
+                <Text style={[styles.chipText, on && styles.chipTextOn]}>{p.name}</Text>
+              </Tap>
+            );
+          })}
+        </ScrollView>
+      ) : null}
+      {sections.length === 0 ? <Text style={styles.note}>No Guide for {place?.name ?? 'this place'} yet. Ask Claude to fill it, or write it on the website.</Text> : null}
+      {sections.map((s) => (
+        <Card key={s.key}>
+          <Head>{s.title.toUpperCase()}</Head>
+          <Text style={styles.local} selectable>
+            {guide![s.key]}
+          </Text>
+          {guide!.sources?.[s.key] ? <Text style={styles.note}>Source: {guide!.sources[s.key]}</Text> : null}
+        </Card>
+      ))}
+    </MenuPage>
+  );
+}
+
+/** Menu > About (change request 46): the version and build number, read from the installed app. */
+export function AboutView({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const version = Application.nativeApplicationVersion ?? '?';
+  const build = Application.nativeBuildVersion ?? '?';
+  return (
+    <MenuPage visible={visible} title="About" onClose={onClose}>
+      <Card>
+        <Text style={styles.title}>{Application.applicationName ?? 'Trip Planner'}</Text>
+        <Text style={styles.big} selectable>{`Version ${version} (${build})`}</Text>
+        <Text style={styles.note}>The number in brackets is the build, as TestFlight shows it.</Text>
       </Card>
     </MenuPage>
   );

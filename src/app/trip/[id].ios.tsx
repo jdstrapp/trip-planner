@@ -1,14 +1,15 @@
 // iPhone trip (V3.1 and V3.2, doc 14 and the iPhone mockup): a map of the day with a panel under
-// it, or the whole trip as an Itinerary (Map | Itinerary at the top, with the search and the Menu).
-// The panel lists what is next, tonight's hotel and the rest of the day's place, nearest first;
-// tap one for its details and the ways to get there. Long-press the map to drop a pin and save it
-// as an idea. Everything else is read only.
+// it, or the whole trip as an Itinerary (chosen in the ☰ menu, beside the search).
+// The panel lists the day's flights, trains and ferries and the hotel, then what is next, the
+// starred places and the rest, nearest first; tap one for its details and the ways to get there.
+// Long-press the map to drop a pin and save it as an idea. The only other changes the phone makes
+// are Star, Plan a time and Unplan (change requests 49 and 50), which need a connection.
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActionSheetIOS, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 
@@ -21,13 +22,16 @@ import { timeFixed } from '@/domain/timing';
 import { durationText, metresBetween } from '@/domain/route';
 import { deviceTimeZone, formatTime, utcToLocal } from '@/domain/time';
 import { draftToPayload, newDraft } from '@/features/entries/draft';
-import { mapTarget, stayForNight } from '@/features/entries/facts';
+import { mapTarget } from '@/features/entries/facts';
 import { tripContexts } from '@/features/trip/tripContexts';
 import { DayLine } from '@/features/travel/DayLine';
 import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
-import { EmergencyView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { PlanView } from '@/features/travel/PlanView';
+import { canPlan, planPayload, starPayload, unplanPayload } from '@/features/travel/edits';
+import type { DraftResult } from '@/features/entries/draft';
 import { TripMenu, type TripMenuItem } from '@/features/travel/TripMenu';
 import { Tap } from '@/features/travel/Tap';
 import { goDirect } from '@/features/travel/getThere';
@@ -43,11 +47,13 @@ import {
   centreOf,
   CHIPS,
   countryOf,
+  dayHotel,
   dayOfTrip,
   distanceLabel,
   distanceOrigin,
   emptyMessage,
   hoursOf,
+  isStarred,
   localStart,
   NEARBY,
   nearbySearchUrl,
@@ -118,7 +124,8 @@ export default function TripIos() {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
   const [box, setBox] = useState<BoxTarget | null>(null);
-  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings'>(null);
+  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about'>(null);
+  const [planFor, setPlanFor] = useState<Entry | null>(null);
   const [settings, setSettings] = useTravelSettings();
   const qc = useQueryClient();
   const view = settings.view;
@@ -134,7 +141,8 @@ export default function TripIos() {
   const place = places.find((p) => p.id === day?.place_id) ?? null;
   const country = place?.country ?? countryOf(places, day?.place_id ?? null);
   const language = localLanguage(country);
-  const hotel = day ? stayForNight(live, day.date) : null;
+  // This morning's hotel until the day's first flight, train or ferry leaves (change request 53).
+  const hotel = day ? dayHotel(live, day, today, now.time) : null;
   const hotelPin = hotel ? pinOf(hotel) : null;
   const dayPins = live
     .filter((e) => day && e.place_id === day.place_id)
@@ -150,10 +158,12 @@ export default function TripIos() {
         isToday,
         nowTime: now.time,
         chips,
+        today,
       })
     : [];
   const q = search.trim().toLowerCase();
-  const rows = q ? allRows.filter((r) => r.entry.title.toLowerCase().includes(q) || (r.entry.local_name ?? '').toLowerCase().includes(q)) : allRows;
+  // The journeys and the hotel stay at the top whatever the search (change requests 47 and 53).
+  const rows = q ? allRows.filter((r) => r.group === 'top' || r.entry.title.toLowerCase().includes(q) || (r.entry.local_name ?? '').toLowerCase().includes(q)) : allRows;
   // The search covers the whole trip (change request 43): matches on other days show below.
   const elsewhere = tripMatches(live, q).filter((m) => !rows.some((r) => r.entry.id === m.entry.id));
 
@@ -189,6 +199,7 @@ export default function TripIos() {
       ? {
           entry: chosen,
           role: 'near',
+          group: isStarred(chosen) ? 'starred' : 'other',
           time: chosenStart && chosenStart.date === day?.date ? chosenStart.time : null,
           fixed: timeFixed(chosen),
           metres: origin.at && chosenPin ? metresBetween(origin.at, chosenPin) : null,
@@ -227,13 +238,28 @@ export default function TripIos() {
       ? { id: 'view', label: 'Itinerary', icon: 'list.bullet', run: () => setSettings({ view: 'itinerary' }) }
       : { id: 'view', label: 'Map', icon: 'map', run: () => setSettings({ view: 'map' }) },
     { id: 'tripdays', label: 'Trip days', icon: 'calendar', run: () => setScreen('tripdays') },
+    { id: 'guide', label: 'Guide', icon: 'book', run: () => setScreen('guide') },
     { id: 'emergency', label: 'Emergency', icon: 'staroflife.fill', run: () => setScreen('emergency') },
     { id: 'settings', label: 'Settings', icon: 'gearshape', run: () => setScreen('settings') },
+    { id: 'about', label: 'About', icon: 'info.circle', run: () => setScreen('about') },
     { id: 'trips', label: 'Trips', icon: 'suitcase', run: () => router.replace('/trips') },
   ];
   const refresh = () => {
     for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile']]) void qc.invalidateQueries({ queryKey: key });
   };
+  // Star, Plan and Unplan (change requests 49 and 50), with the website's rules.
+  const context = () => tripContexts(trip.data!.trip, trip.data!.days, trip.data!.places, guides.data ?? []).ctx;
+  const change = (r: DraftResult, after?: () => void) => {
+    if (offline) return Alert.alert('No connection', 'Changes need a connection. Try again when you are online.');
+    if (!r.ok) return Alert.alert('Could not save', Object.values(r.errors).join('\n'));
+    save.mutate(r.payload, {
+      onSuccess: () => after?.(),
+      onError: (err) => Alert.alert('Could not save', err.message),
+    });
+  };
+  const planStart = planFor ? (localStart(planFor)?.date ?? days.find((d) => d.id === planFor.day_id)?.date ?? day?.date ?? null) : null;
+  const planTime = planFor ? (localStart(planFor)?.time ?? null) : null;
+  const searchNear = (query: string) => void Linking.openURL(nearbySearchUrl(query, you));
   const saveDropped = () => {
     if (!dropped || !trip.data || !day) return;
     const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data ?? []);
@@ -371,6 +397,9 @@ export default function TripIos() {
                 settings={settings}
                 onBack={() => setSelected(null)}
                 onMode={(m) => setSettings({ lastMode: m })}
+                onStar={() => change(starPayload(row.entry, context()))}
+                onPlan={canPlan(row.entry) ? () => setPlanFor(row.entry) : undefined}
+                busy={save.isPending}
               />
             </View>
           ) : (
@@ -396,8 +425,16 @@ export default function TripIos() {
                   <Tap
                     key={n.value}
                     accessibilityRole="link"
-                    accessibilityLabel={`${n.label} near you, in Google Maps`}
-                    onPress={() => void Linking.openURL(nearbySearchUrl(n.value, you))}
+                    accessibilityLabel={n.choices ? `${n.label}: hospital, clinic or pharmacy near you` : `${n.label} near you, in Google Maps`}
+                    onPress={() => {
+                      const choices = n.choices;
+                      if (!choices) return searchNear(n.query);
+                      // Medical: Hospital, Clinic or Pharmacy, each its own search (change request 52).
+                      const options = [...choices.map((c) => c.label), 'Cancel'];
+                      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: choices.length, title: 'Near you, in Google Maps' }, (i) => {
+                        if (i < choices.length) searchNear(choices[i].query);
+                      });
+                    }}
                     hitSlop={5}
                     style={[styles.chipBtn, styles.chipNear, styles.chipIcon]}
                   >
@@ -411,9 +448,10 @@ export default function TripIos() {
               <View style={styles.fill} {...listSwipe}>
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
                   {rows.length === 0 ? <Text style={styles.note}>{emptyMessage(chips, !!search.trim())}</Text> : null}
-                  {rows.map((r) => {
+                  {rows.map((r, i) => {
+                    const lastTop = r.group === 'top' && rows[i + 1] && rows[i + 1].group !== 'top';
                     const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
-                    const tag = r.role === 'next' ? 'NEXT' : r.role === 'hotel' ? 'HOTEL' : null;
+                    const tag = r.role === 'next' ? 'NEXT' : r.role === 'hotel' ? 'HOTEL' : r.role === 'journey' ? (r.entry.transport?.transport_mode ?? '').toUpperCase() : null;
                     const pin = pinOf(r.entry);
                     const target = mapTarget(r.entry);
                     const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
@@ -432,7 +470,7 @@ export default function TripIos() {
                       if (!settings.lastMode || !goDirect(dest, settings.lastMode, settings.directionsApp, rideUrl)) openBox();
                     };
                     return (
-                      <View key={r.entry.id} style={styles.rowWrap}>
+                      <View key={r.entry.id} style={[styles.rowWrap, lastTop && styles.topLine]}>
                         <Tap
                           accessibilityRole="button"
                           onPress={() => {
@@ -451,9 +489,12 @@ export default function TripIos() {
                             ) : null}
                           </View>
                           <View style={styles.rowText}>
-                            <Text style={styles.name} numberOfLines={1}>
-                              {r.entry.title}
-                            </Text>
+                            <View style={styles.nameLine}>
+                              {r.group === 'starred' ? <SymbolView name="star.fill" size={12} tintColor={t.blue} accessibilityLabel="Starred" /> : null}
+                              <Text style={[styles.name, { flexShrink: 1 }]} numberOfLines={1}>
+                                {r.entry.title}
+                              </Text>
+                            </View>
                             <Text style={styles.sub} numberOfLines={1}>
                               {[r.entry.type, status].filter(Boolean).join(' · ')}
                             </Text>
@@ -517,12 +558,12 @@ export default function TripIos() {
             value={search}
             onChangeText={setSearch}
             onFocus={() => view === 'map' && setLevel(2)}
-            placeholder={`Search ${trip.data.trip.name}`}
+            placeholder="Search all entries"
             placeholderTextColor={t.mute}
             style={styles.search}
             clearButtonMode="always"
             returnKeyType="search"
-            accessibilityLabel="Search your trip"
+            accessibilityLabel="Search all entries of this trip"
           />
           <TripMenu items={menuItems}>
             <View accessible accessibilityRole="button" accessibilityLabel="Menu" style={styles.menuBtn}>
@@ -548,6 +589,22 @@ export default function TripIos() {
       />
       <TripDaysView visible={screen === 'tripdays'} days={days} places={places} today={today} current={day?.id ?? null} onPick={pickDay2} onClose={() => setScreen(null)} />
       <EmergencyView visible={screen === 'emergency'} country={country} hotel={hotel} onClose={() => setScreen(null)} />
+      <GuideView visible={screen === 'guide'} places={places} guides={guides.data ?? []} placeKey={place?.place_key ?? null} onClose={() => setScreen(null)} />
+      <AboutView visible={screen === 'about'} onClose={() => setScreen(null)} />
+      <PlanView
+        key={planFor?.id ?? 'none'}
+        visible={!!planFor}
+        title={planFor?.title ?? ''}
+        days={days}
+        places={places}
+        date={planStart}
+        time={planTime}
+        planned={!!(planFor && (planFor.start_at || planFor.day_id))}
+        saving={save.isPending}
+        onSave={(date, time) => planFor && change(planPayload(planFor, context(), date, time), () => setPlanFor(null))}
+        onUnplan={() => planFor && change(unplanPayload(planFor, context()), () => setPlanFor(null))}
+        onClose={() => setPlanFor(null)}
+      />
       <SettingsView visible={screen === 'settings'} settings={settings} onChange={setSettings} onRefresh={refresh} onClose={() => setScreen(null)} />
     </View>
   );
@@ -685,6 +742,8 @@ const styles = StyleSheet.create({
   chipTextOn: { color: t.onBlue },
   bigBtn: { minHeight: 48, borderRadius: 24 },
   note: { color: t.mute, fontSize: 13, paddingVertical: 6 },
+  topLine: { borderBottomWidth: 2, borderBottomColor: t.border },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   rowWrap: {
     flexDirection: 'row',
     alignItems: 'center',
