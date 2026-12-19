@@ -257,6 +257,12 @@ describe('getting there', () => {
   it('searches for medical help, cash and washrooms near you', () => {
     expect(nearbySearchUrl('ATM', { lat: 10.7769, lng: 106.7009 })).toBe('https://www.google.com/maps/search/?api=1&query=ATM%20near%2010.77690%2C106.70090');
   });
+  it('opens cycling directions for Bike (change request 54)', () => {
+    const [google, apple] = directionsApps({ query: 'Ben Thanh Market', lat: 10.772, lng: 106.698 }, 'bicycling');
+    expect(google.app).toContain('directionsmode=bicycling');
+    expect(google.web).toContain('travelmode=bicycling');
+    expect(apple.app).toContain('dirflg=w');
+  });
   it('offers Hospital, Clinic and Pharmacy as separate searches (change request 52)', () => {
     expect(NEARBY.find((x) => x.value === 'medical')?.choices).toBe(MEDICAL);
     expect(MEDICAL.map((m) => m.label)).toEqual(['Hospital', 'Clinic', 'Pharmacy']);

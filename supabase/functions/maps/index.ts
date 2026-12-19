@@ -24,6 +24,10 @@ import {
   localFrom,
   localUrl,
   parseRequest,
+  PHOTO_FIELDS,
+  photoFrom,
+  photoMediaUrl,
+  photoRefsFrom,
   pinFromDetails,
   pinFromGeocode,
   refreshedIdFrom,
@@ -68,6 +72,11 @@ const handle = pipeline([withSupabase({ auth: 'user' })], async (req: Request) =
       }
       case 'hours':
         return json({ hours: hoursFrom(await google(`${GOOGLE.details}${encodeURIComponent(r.placeId)}`, {}, HOURS_FIELDS)) });
+      case 'photos': {
+        const refs = photoRefsFrom(await google(`${GOOGLE.details}${encodeURIComponent(r.placeId)}`, {}, PHOTO_FIELDS));
+        const photos = await Promise.all(refs.map(async (ref) => photoFrom(ref, await google(photoMediaUrl(ref.name)).catch(() => null))));
+        return json({ photos: photos.filter(Boolean) });
+      }
       case 'local':
         return json({ local: localFrom(await google(localUrl(r), {}, LOCAL_FIELDS)) });
       case 'refreshId':

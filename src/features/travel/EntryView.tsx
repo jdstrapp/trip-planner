@@ -17,6 +17,7 @@ import { directions } from './getThere';
 import { bufferMinutes, distanceLabel, leaveBy, MODE_ICON, rideApps, shortDuration, type LatLng, type PanelRow, type TravelChoice } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
 import { Tap } from './Tap';
+import { PhotoRow } from './PhotoRow';
 
 const MODE_WORD = {
   walk: 'walk',
@@ -25,6 +26,7 @@ const MODE_WORD = {
 } as const;
 const GMODE = {
   walk: 'walking',
+  bike: 'bicycling',
   transit: 'transit',
   drive: 'driving',
 } as const;
@@ -82,7 +84,7 @@ export function EntryView({
     lng: pin?.lng,
   };
   const copyText = e.local_address || e.address_lookup?.google || e.address || target.query;
-  const go = (mode: 'walk' | 'transit' | 'drive') => {
+  const go = (mode: 'walk' | 'bike' | 'transit' | 'drive') => {
     onMode?.(mode);
     void directions(dest, GMODE[mode], settings.directionsApp);
   };
@@ -107,7 +109,7 @@ export function EntryView({
     );
   };
 
-  const modeBtn = (mode: 'walk' | 'transit' | 'drive', label: string) => {
+  const modeBtn = (mode: 'walk' | 'bike' | 'transit' | 'drive', label: string) => {
     const leg = times.data?.[mode];
     return (
       <Tap key={mode} accessibilityRole="button" accessibilityLabel={`Directions: ${label}`} onPress={() => go(mode)} style={[styles.mode, usual?.mode === mode && styles.modeOn]}>
@@ -158,6 +160,7 @@ export function EntryView({
         ) : null}
         <Text style={styles.meta}>{distanceLabel(row.metres, settings.units) + (row.metres != null && fromHotel ? ' from your hotel' : '')}</Text>
       </View>
+      <PhotoRow entry={e} setting={settings.googlePhotos} />
       {e.local_name || e.local_address ? <Text style={styles.local}>{[e.local_name, e.local_address].filter(Boolean).join(' · ')}</Text> : null}
       {leave ? (
         <Text style={styles.leave}>
@@ -167,6 +170,7 @@ export function EntryView({
 
       <View style={styles.modes}>
         {modeBtn('walk', 'Walk')}
+        {modeBtn('bike', 'Bike')}
         {modeBtn('transit', 'Transit')}
         {modeBtn('drive', 'Car')}
         <Tap accessibilityRole="button" onPress={ride} style={styles.mode}>
@@ -249,7 +253,7 @@ const styles = StyleSheet.create({
   iconBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   local: { color: t.ink, fontSize: 16 },
   leave: { color: t.amber, fontSize: 16, fontWeight: '700' },
-  modes: { flexDirection: 'row', gap: 8 },
+  modes: { flexDirection: 'row', gap: 6 },
   mode: {
     flex: 1,
     minHeight: 64,

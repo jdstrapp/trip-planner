@@ -77,7 +77,7 @@ export function emptyMessage(chips: readonly Chip[], searching: boolean): string
 }
 
 /** One icon for each way of getting there, used everywhere in the app (change request 42). */
-export const MODE_ICON = { walk: 'figure.walk', transit: 'tram.fill', drive: 'car.fill', ride: 'car.side.fill' } as const;
+export const MODE_ICON = { walk: 'figure.walk', bike: 'bicycle', transit: 'tram.fill', drive: 'car.fill', ride: 'car.side.fill' } as const;
 export type TravelChoice = keyof typeof MODE_ICON;
 
 /** Quick searches for things not in the trip: they open Google Maps near you. Medical offers a
@@ -302,7 +302,7 @@ export type Dest = {
   lat?: number;
   lng?: number;
 };
-export type TravelMode = 'walking' | 'transit' | 'driving';
+export type TravelMode = 'walking' | 'bicycling' | 'transit' | 'driving';
 
 /** Google Maps directions in the Google Maps app if installed, else the web link the system opens. */
 export function directionsLinks(dest: Dest, mode: TravelMode): { app: string; web: string } {
@@ -319,7 +319,8 @@ export function directionsApps(dest: Dest, mode: TravelMode): { name: string; ap
   const q = encodeURIComponent;
   const hasPin = dest.lat != null && dest.lng != null;
   const target = hasPin ? `${dest.lat},${dest.lng}` : dest.query;
-  const flag = { walking: 'w', transit: 'r', driving: 'd' }[mode];
+  // Apple Maps has no cycling link, so Bike walks there; Waze always drives.
+  const flag = { walking: 'w', bicycling: 'w', transit: 'r', driving: 'd' }[mode];
   const apple = `maps.apple.com/?daddr=${q(target)}&dirflg=${flag}`;
   const waze = hasPin ? `ll=${q(target)}&navigate=yes` : `q=${q(dest.query)}&navigate=yes`;
   return [

@@ -1,5 +1,6 @@
 // Travel times from where you are (or tonight's hotel) to one place, by walk, transit and car
 // (Google Routes, through the app's own maps service; no key in the app). A ride takes the car time.
+// Bike (change request 54) is null where Google has no cycling times.
 import { useQuery } from '@tanstack/react-query';
 
 import { travelLeg, type Leg } from '@/data/maps';
@@ -9,6 +10,7 @@ export type TravelTimes = {
   walk: Leg | null;
   transit: Leg | null;
   drive: Leg | null;
+  bike: Leg | null;
 };
 
 const round = (p: LatLng) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`;
@@ -20,12 +22,13 @@ export function useTravelTimes(from: LatLng | null, to: LatLng | null) {
     enabled: !!from && !!to,
     staleTime: 10 * 60_000,
     queryFn: async (): Promise<TravelTimes> => {
-      const [walk, transit, drive] = await Promise.all([
+      const [walk, transit, drive, bike] = await Promise.all([
         travelLeg(from!, to!, 'walk').catch(() => null),
         travelLeg(from!, to!, 'transit').catch(() => null),
         travelLeg(from!, to!, 'drive').catch(() => null),
+        travelLeg(from!, to!, 'bike').catch(() => null),
       ]);
-      return { walk, transit, drive };
+      return { walk, transit, drive, bike };
     },
   });
 }

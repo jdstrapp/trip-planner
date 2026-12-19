@@ -23,13 +23,16 @@ export type Found = Pin & { placeId: string; name: string };
 /** Narrow a search to airports or stations (the ends of flights and trains). */
 export type FindKind = 'airport' | 'train_station';
 /** How a leg is travelled. Ride uses driving time (a taxi or ride app). */
-export type LegMode = 'walk' | 'transit' | 'ride' | 'drive';
+/** bike: the iPhone's Bike button (change request 54). Google has cycling times only in some countries. */
+export type LegMode = 'walk' | 'transit' | 'ride' | 'drive' | 'bike';
 export type Leg = { mode: LegMode; minutes: number; meters: number; polyline: string | null };
 
 export type MapsRequest =
   | { action: 'autocomplete'; input: string; sessionToken: string; near?: LatLng | null }
   | { action: 'details'; placeId: string; sessionToken: string }
   | { action: 'hours'; placeId: string }
+  /** Up to four of Google's photos of a place, for the iPhone's entry details (change request 55). */
+  | { action: 'photos'; placeId: string }
   /** A place's name and address in a local language (owner, Dec 13, 2026). */
   | { action: 'local'; placeId: string; language: string }
   /** A stored place ID checked again after 12 months (Google's advice; IDs-only lookup is free). */
@@ -44,7 +47,7 @@ const latLng = (v: unknown): LatLng | null =>
   isObj(v) && typeof v.lat === 'number' && typeof v.lng === 'number' && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180
     ? { lat: v.lat, lng: v.lng }
     : null;
-const MODES: LegMode[] = ['walk', 'transit', 'ride', 'drive'];
+const MODES: LegMode[] = ['walk', 'transit', 'ride', 'drive', 'bike'];
 
 /** Checks a request body; returns the request or an error message. */
 export function parseRequest(body: unknown): MapsRequest | string {
@@ -61,10 +64,11 @@ export function parseRequest(body: unknown): MapsRequest | string {
       if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId) || !token) return 'details needs placeId and sessionToken.';
       return { action: 'details', placeId, sessionToken: token };
     }
-    case 'hours': {
+    case 'hours':
+    case 'photos': {
       const placeId = str(body.placeId, 300);
-      if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId)) return 'hours needs placeId.';
-      return { action: 'hours', placeId };
+      if (!placeId || !/^[A-Za-z0-9_-]+$/.test(placeId)) return `${body.action} needs placeId.`;
+      return { action: body.action, placeId };
     }
     case 'local': {
       const placeId = str(body.placeId, 300);
@@ -129,6 +133,33 @@ export function localFrom(json: unknown): { name: string | null; address: string
 
 /** Opening hours (change N): one field, asked only for types that keep hours. */
 export const HOURS_FIELDS = 'regularOpeningHours';
+export const PHOTO_FIELDS = 'photos';
+
+export type PhotoRef = { name: string; credit: string | null; creditUrl: string | null };
+export type Photo = { uri: string; credit: string | null; creditUrl: string | null };
+
+/** The first photos of a place (at most four), with the photographer Google asks apps to show. */
+export function photoRefsFrom(json: unknown, max = 4): PhotoRef[] {
+  const list = isObj(json) && Array.isArray(json.photos) ? json.photos : [];
+  const out: PhotoRef[] = [];
+  for (const p of list) {
+    if (!isObj(p) || typeof p.name !== 'string' || !/^places\/[A-Za-z0-9_-]+\/photos\/[A-Za-z0-9_-]+$/.test(p.name)) continue;
+    const a = Array.isArray(p.authorAttributions) && isObj(p.authorAttributions[0]) ? p.authorAttributions[0] : null;
+    const credit = a && typeof a.displayName === 'string' ? a.displayName : null;
+    const creditUrl = a && typeof a.uri === 'string' && a.uri.startsWith('https://') ? a.uri : null;
+    out.push({ name: p.name, credit, creditUrl });
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/** The photo's media address: Google answers with a short-lived image link that carries no key. */
+export const photoMediaUrl = (name: string) => `https://places.googleapis.com/v1/${name}/media?maxWidthPx=800&skipHttpRedirect=true`;
+
+export function photoFrom(ref: PhotoRef, json: unknown): Photo | null {
+  const uri = isObj(json) && typeof json.photoUri === 'string' && json.photoUri.startsWith('https://') ? json.photoUri : null;
+  return uri ? { uri, credit: ref.credit, creditUrl: ref.creditUrl } : null;
+}
 
 /** Google's weekly hours, passed on as Google gives them (the app converts them). */
 export function hoursFrom(json: unknown): unknown {
@@ -167,7 +198,7 @@ export function geocodeUrl(r: Extract<MapsRequest, { action: 'geocode' }>, key: 
   return `${GOOGLE.geocode}?${p}`;
 }
 
-const TRAVEL_MODE: Record<LegMode, string> = { walk: 'WALK', transit: 'TRANSIT', ride: 'DRIVE', drive: 'DRIVE' };
+const TRAVEL_MODE: Record<LegMode, string> = { walk: 'WALK', transit: 'TRANSIT', ride: 'DRIVE', drive: 'DRIVE', bike: 'BICYCLE' };
 export const ROUTE_FIELDS = 'routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline';
 
 export function routeBody(r: Extract<MapsRequest, { action: 'route' }>, now = new Date()) {

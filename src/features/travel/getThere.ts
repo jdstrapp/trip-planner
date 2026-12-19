@@ -3,7 +3,7 @@
 import { Linking } from 'react-native';
 
 import type { DirectionsApp } from './settings';
-import { directionsApps, type Dest, type TravelMode } from './travel';
+import { directionsApps, type Dest, type TravelChoice, type TravelMode } from './travel';
 
 export async function openApp(app: string, web: string) {
   if (await Linking.canOpenURL(app).catch(() => false)) return Linking.openURL(app);
@@ -16,11 +16,11 @@ export function directions(dest: Dest, mode: TravelMode, app: DirectionsApp = 'g
   return openApp(g.app, g.web);
 }
 
-const GMODE = { walk: 'walking', transit: 'transit', drive: 'driving' } as const;
+const GMODE = { walk: 'walking', bike: 'bicycling', transit: 'transit', drive: 'driving' } as const;
 
 /** Straight to the way of getting there chosen last (change request 41). Ride opens the ride app;
  * with no ride app for this country it cannot, and the caller opens the directions box instead. */
-export function goDirect(dest: Dest, mode: 'walk' | 'transit' | 'drive' | 'ride', app: DirectionsApp, rideUrl: string | null): boolean {
+export function goDirect(dest: Dest, mode: TravelChoice, app: DirectionsApp, rideUrl: string | null): boolean {
   if (mode === 'ride') {
     if (!rideUrl) return false;
     void Linking.openURL(rideUrl);

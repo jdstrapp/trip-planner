@@ -37,6 +37,9 @@ describe('maps function: requests', () => {
     expect(routeBody({ ...base, mode: 'ride', departAt: '2030-02-01T02:00:00Z' }, now)).toMatchObject({ travelMode: 'DRIVE', departureTime: '2030-02-01T02:00:00Z' });
     expect(routeBody({ ...base, mode: 'transit', departAt: '2029-12-01T02:00:00Z' }, now)).not.toHaveProperty('departureTime');
     expect(routeBody({ ...base, mode: 'walk', departAt: '2030-02-01T02:00:00Z' }, now)).not.toHaveProperty('departureTime');
+    // Bike (change request 54): Google's cycling mode, no departure time.
+    expect(routeBody({ ...base, mode: 'bike', departAt: '2030-02-01T02:00:00Z' }, now)).toEqual(expect.objectContaining({ travelMode: 'BICYCLE' }));
+    expect(routeBody({ ...base, mode: 'bike', departAt: '2030-02-01T02:00:00Z' }, now)).not.toHaveProperty('departureTime');
   });
 
   it('allows only the app\'s own sites in the browser', () => {

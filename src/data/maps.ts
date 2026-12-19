@@ -12,7 +12,8 @@ export type Suggestion = { placeId: string; text: string; main: string; secondar
 /** A place found by a text search: a pin plus the place's own name. */
 export type Found = Pin & { placeId: string; name: string };
 export type FindKind = 'airport' | 'train_station';
-export type LegMode = 'walk' | 'transit' | 'ride' | 'drive';
+/** bike: the iPhone's Bike button only (change request 54). */
+export type LegMode = 'walk' | 'transit' | 'ride' | 'drive' | 'bike';
 export type Leg = { mode: LegMode; minutes: number; meters: number; polyline: string | null };
 
 async function callMaps<T>(body: Record<string, unknown>): Promise<T> {
@@ -38,6 +39,10 @@ export const suggestPlaces = (input: string, sessionToken: string, near?: LatLng
 
 export const pinForPlace = (placeId: string, sessionToken: string) =>
   callMaps<{ pin: Pin | null }>({ action: 'details', placeId, sessionToken }).then((r) => r.pin);
+
+/** Up to four of Google's photos of a place, with the photographer to credit (change request 55). */
+export type PlacePhoto = { uri: string; credit: string | null; creditUrl: string | null };
+export const placePhotos = (placeId: string) => callMaps<{ photos: PlacePhoto[] }>({ action: 'photos', placeId }).then((r) => r.photos);
 
 export const pinForAddress = (address: string, near?: LatLng | null) =>
   callMaps<{ pin: Pin | null }>({ action: 'geocode', address, near: near ?? null }).then((r) => r.pin);

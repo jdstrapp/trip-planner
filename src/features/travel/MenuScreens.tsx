@@ -306,6 +306,21 @@ export function SettingsView({
         />
       </Card>
       <Card>
+        <Head>GOOGLE PHOTOS</Head>
+        <Choice
+          value={settings.googlePhotos}
+          onChange={(v) => onChange({ googlePhotos: v })}
+          options={[
+            { value: 'wifi', label: 'On Wi-Fi' },
+            { value: 'always', label: 'Always' },
+            { value: 'off', label: 'Off' },
+          ]}
+        />
+        <Text style={styles.note}>
+          Free Wikimedia photos always show when online. Google photos fill in for places Wikimedia lacks, such as restaurants; each one is billed to the Google Maps account.
+        </Text>
+      </Card>
+      <Card>
         <Head>OFFLINE COPY</Head>
         <Text style={styles.sub}>
           {savedAt

@@ -2,6 +2,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
+import type { TravelChoice } from './travel';
+
 export type DirectionsApp = 'google' | 'apple' | 'waze';
 export type Units = 'km' | 'mi';
 /** view: the last of Map or Itinerary shown (change request 24). */
@@ -10,7 +12,9 @@ export type TravelSettings = {
   units: Units;
   view: 'map' | 'itinerary';
   /** The way of getting there chosen last: the list's Directions button goes straight to it (change request 41). */
-  lastMode: 'walk' | 'transit' | 'drive' | 'ride' | null;
+  lastMode: TravelChoice | null;
+  /** Google's place photos on the entry details (change request 55): only on Wi-Fi (default), always, or never. */
+  googlePhotos: 'wifi' | 'always' | 'off';
 };
 
 export const DEFAULT_SETTINGS: TravelSettings = {
@@ -18,6 +22,7 @@ export const DEFAULT_SETTINGS: TravelSettings = {
   units: 'km',
   view: 'map',
   lastMode: null,
+  googlePhotos: 'wifi',
 };
 export const APP_NAMES: Record<DirectionsApp, string> = {
   google: 'Google Maps',
