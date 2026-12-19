@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { googlePhotos, matchingArticle, nearbyPhotosFit, sameName, wikiPhotosFrom } from '../src/features/travel/photos';
+import { fileUrl, imageFileFrom, itemFrom, photoNames } from '../src/features/trips/tripPhoto';
 import { parseRequest, photoFrom, photoMediaUrl, photoRefsFrom } from '../supabase/functions/maps/logic';
 
 describe('Wikimedia photos (change request 55)', () => {
@@ -84,5 +85,25 @@ describe('Google photos through the maps service (change request 55)', () => {
     });
     expect(photoFrom(refs[0], {})).toBeNull();
     expect(googlePhotos([{ uri: 'https://x', credit: null, creditUrl: null }])[0].credit).toBe('Photo: Google · Google');
+  });
+});
+
+describe('the trip picture (change request 56)', () => {
+  it('tries the trip name, then the places in order, once each and not In flight', () => {
+    const places = [
+      { id: 'b', name: 'Taipei', sort_order: 2 },
+      { id: 'a', name: 'In flight', sort_order: 1 },
+      { id: 'c', name: 'Hanoi', sort_order: 3 },
+      { id: 'd', name: 'Hanoi', sort_order: 5 },
+    ];
+    expect(photoNames({ name: 'Vietnam', places })).toEqual(['Vietnam', 'Taipei', 'Hanoi']);
+  });
+  it('reads the article, its Wikidata image and skips disambiguation pages', () => {
+    expect(itemFrom({ query: { pages: [{ pageprops: { wikibase_item: 'Q172' } }] } })).toBe('Q172');
+    expect(itemFrom({ query: { pages: [{ missing: true }] } })).toBeNull();
+    expect(itemFrom({ query: { pages: [{ pageprops: { wikibase_item: 'Q1', disambiguation: '' } }] } })).toBeNull();
+    expect(imageFileFrom({ claims: { P18: [{ mainsnak: { datavalue: { value: 'Toronto skyline.jpg' } } }] } })).toBe('Toronto skyline.jpg');
+    expect(imageFileFrom({ claims: {} })).toBeNull();
+    expect(fileUrl('Toronto skyline.jpg')).toContain('titles=File%3AToronto%20skyline.jpg');
   });
 });

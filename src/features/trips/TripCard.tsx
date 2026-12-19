@@ -4,6 +4,7 @@ import { Badge, Button } from '@/components/ui';
 import type { TripWithPlaces } from '@/data/models';
 import { lengthAndCountdown, timingLabel, tripStatus } from '@/domain/trips';
 import { colors, font, space } from '@/theme/tokens';
+import { TripPhoto } from './TripPhoto';
 
 export function TripCard({
   trip,
@@ -23,6 +24,7 @@ export function TripCard({
   const places = trip.places.map((p) => p.name);
   return (
     <View style={styles.card}>
+      <TripPhoto trip={trip} creditColor={colors.mute} />
       <View style={styles.head}>
         <Pressable
           accessibilityRole="link"

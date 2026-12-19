@@ -12,6 +12,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { space } from '@/theme/tokens';
 import { t as c } from '@/features/travel/theme';
 import { Tap } from '@/features/travel/Tap';
+import { TripPhoto } from '@/features/trips/TripPhoto';
 
 /** iPhone Trips (V3.0, read only): upcoming trips first, then past. Planning stays on the web. */
 export default function TripsIos() {
@@ -36,6 +37,7 @@ export default function TripsIos() {
       onPress={() => router.push({ pathname: '/trip/[id]', params: { id: t.id } })}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
+      <TripPhoto trip={t} height={150} creditColor={c.mute} />
       <Text style={styles.name}>{t.name}</Text>
       <Text style={styles.sub}>
         {[t.exact_start_date && t.exact_end_date ? formatDateRange(t.exact_start_date, t.exact_end_date) : null, t.places.map((p) => p.name).join(', ')]
@@ -91,6 +93,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: c.line,
     justifyContent: 'center',
+    gap: 4,
   },
   pressed: { backgroundColor: c.chip },
   name: { fontSize: 17, fontWeight: '600', color: c.ink },

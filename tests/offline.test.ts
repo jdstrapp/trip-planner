@@ -30,6 +30,7 @@ describe('offline copy', () => {
     // Wikimedia photo lists are kept; Google's photos never (change request 55).
     expect(keptOffline(['wikiphotos', 'e1'])).toBe(true);
     expect(keptOffline(['gphotos', 'e1', 'wifi'])).toBe(false);
+    expect(keptOffline(['tripphoto', 't1', 'Toronto'])).toBe(true);
     const copy = makeCopy(
       [
         { key: ['trips'], data: [] },
