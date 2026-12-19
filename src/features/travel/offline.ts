@@ -9,8 +9,9 @@ import { HOURS_KEY } from '@/domain/hours';
 export const GOOGLE_DAYS = 30;
 const DAY_MS = 86_400_000;
 
-/** The queries the offline copy keeps: the owner's profile, trips, each trip, its entries and guides. */
-const KEPT = new Set(['profile', 'trips', 'trip', 'entries', 'guides']);
+/** The queries the offline copy keeps: the owner's profile, trips, each trip, its entries and guides,
+ * and the lists of Wikimedia photos (free to keep; owner, Dec 19, 2026). Google's photos are never kept. */
+const KEPT = new Set(['profile', 'trips', 'trip', 'entries', 'guides', 'wikiphotos']);
 export function keptOffline(key: readonly unknown[]): boolean {
   return typeof key[0] === 'string' && KEPT.has(key[0]);
 }

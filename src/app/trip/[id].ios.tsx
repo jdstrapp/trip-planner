@@ -70,6 +70,7 @@ import {
 } from '@/features/travel/travel';
 import { TravelMap } from '@/features/travel/TravelMap';
 import { usualMode, useTravelTimes } from '@/features/travel/useTravelTimes';
+import { useTripPhotosOffline } from '@/features/travel/usePhotos';
 
 /** Where you are, while the screen is open (only with permission; never stored). */
 function useYou(): LatLng | null {
@@ -116,6 +117,8 @@ export default function TripIos() {
   const you = useYou();
   const now = useNow();
   const heights = useSheetHeights();
+  // On Wi-Fi, the trip's Wikimedia photos go into the offline copy in the background (change request 55).
+  useTripPhotosOffline(entries.data);
 
   const [dayId, setDayId] = useState<string | null>(null);
   const [level, setLevel] = useState<SheetLevel>(1);

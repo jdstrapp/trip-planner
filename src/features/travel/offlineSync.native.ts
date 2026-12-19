@@ -2,6 +2,7 @@
 // when the app opens, the copy is put on screen at once and replaced by live data when the phone
 // is online. Owner data only, and Google's data for under 30 days (offline.ts).
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Image } from 'expo-image';
 import type { QueryClient } from '@tanstack/react-query';
 
 import { keptOffline, makeCopy, restoreCopy, type OfflineCopy } from './offline';
@@ -59,6 +60,7 @@ export function startOfflineCopy(client: QueryClient): () => void {
 export async function clearOfflineCopy(): Promise<void> {
   saved = null;
   await AsyncStorage.removeItem(STORE).catch(() => undefined);
+  await Image.clearDiskCache().catch(() => false);
 }
 
 export async function offlineSavedAt(): Promise<string | null> {
