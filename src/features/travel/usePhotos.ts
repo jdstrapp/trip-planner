@@ -8,27 +8,14 @@ import { Image } from 'expo-image';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
-import { placePhotos } from '@/data/maps';
 import type { Entry } from '@/data/models';
 import { mapTarget } from '@/features/entries/facts';
-import { articlePhotosUrl, commonsNearbyUrl, googlePhotos, matchingArticle, nearbyPhotosFit, WIKI_HEADERS, wikiNearbyUrl, wikiPhotosFrom, type EntryPhoto } from './photos';
+import { googlePlacePhotos, pinOf, wikimediaPhotos } from './photoLookup';
+import type { EntryPhoto } from './photos';
 import type { TravelSettings } from './settings';
 
-const getJson = async (url: string): Promise<unknown> => {
-  const res = await fetch(url, { headers: WIKI_HEADERS });
-  if (!res.ok) throw new Error(String(res.status));
-  return res.json();
-};
-
-const pinOf = (e: Entry) => (e.latitude != null && e.longitude != null && e.pin_status !== 'missing' ? { lat: e.latitude, lng: e.longitude } : null);
-
 async function wikimedia(e: Entry): Promise<EntryPhoto[]> {
-  const pin = pinOf(e);
-  if (!pin) return [];
-  const title = matchingArticle(await getJson(wikiNearbyUrl(pin.lat, pin.lng)), e);
-  let photos: EntryPhoto[] = [];
-  if (title) photos = wikiPhotosFrom(await getJson(articlePhotosUrl(title)));
-  if (!photos.length && nearbyPhotosFit(e)) photos = wikiPhotosFrom(await getJson(commonsNearbyUrl(pin.lat, pin.lng)));
+  const photos = await wikimediaPhotos(e);
   // The images go on the phone's disk, so they show offline.
   if (photos.length)
     await Image.prefetch(
@@ -43,7 +30,7 @@ const onWifi = async () => (await Network.getNetworkStateAsync().catch(() => nul
 async function google(placeId: string | null, setting: TravelSettings['googlePhotos']): Promise<EntryPhoto[]> {
   if (!placeId || setting === 'off') return [];
   if (setting === 'wifi' && !(await onWifi())) return [];
-  return googlePhotos(await placePhotos(placeId));
+  return googlePlacePhotos(placeId);
 }
 
 /** Kept in the offline copy (offline.ts): the list of an entry's Wikimedia photos. */

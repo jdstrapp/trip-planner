@@ -6,6 +6,7 @@ import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import type { TravelSettings } from './settings';
+import { sidewaysRowTouch } from './swipe';
 import { t } from './theme';
 import { Tap } from './Tap';
 import { usePhotos } from './usePhotos';
@@ -14,6 +15,8 @@ export function PhotoRow({ entry, setting }: { entry: Entry; setting: TravelSett
   const photos = usePhotos(entry, setting);
   if (!photos.length) return null;
   return (
+    // The row keeps its own sideways swipe; the entry's back swipe works elsewhere (58).
+    <View {...sidewaysRowTouch}>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityLabel={`${photos.length} photos of ${entry.title}`}>
       {photos.map((p) => (
         <View key={p.uri} style={styles.card}>
@@ -26,6 +29,7 @@ export function PhotoRow({ entry, setting }: { entry: Entry; setting: TravelSett
         </View>
       ))}
     </ScrollView>
+    </View>
   );
 }
 

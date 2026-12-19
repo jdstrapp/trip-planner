@@ -38,6 +38,7 @@ import {
   type EntryDraft,
 } from './draft';
 import { AddressEditor } from './AddressEditor';
+import { EntryPhotos } from './EntryPhotos';
 import { directionsOrigin, directionsUrl, mapTarget, money, telUrl } from './facts';
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
@@ -623,6 +624,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           {onPopOut && entry ? <IconButton label="Open the details in their own window" icon="open" onPress={onPopOut} /> : null}
           <IconButton label="Close details" icon="close" onPress={onClose} />
         </View>
+
+        {/* Photos of the place (change request 57) */}
+        {entry ? <EntryPhotos entry={entry} /> : null}
 
         {/* 2. Star · Reservation · Archive */}
         <View style={styles.controls}>

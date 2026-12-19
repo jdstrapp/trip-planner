@@ -94,6 +94,17 @@ export function AccountMenu({ light }: { light?: boolean } = {}) {
                   onChange={(v) => save({ home_currency: v })}
                 />
               </Pref>
+              <Pref label="Google photos" hint="Shown on entries after the free Wikimedia photos. Each Google photo is billed to the Google Maps account.">
+                <MenuChip
+                  label="Google photos"
+                  value={p.ui_preferences?.google_photos === 'off' ? 'off' : 'on'}
+                  options={[
+                    { value: 'on', label: 'On' },
+                    { value: 'off', label: 'Off' },
+                  ]}
+                  onChange={(v) => save({ ui_preferences: { ...p.ui_preferences, google_photos: v } as UiPreferences })}
+                />
+              </Pref>
               <Pref label="Claude">
                 <ConnectedApps />
               </Pref>

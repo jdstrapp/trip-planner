@@ -15,7 +15,13 @@ export type Profile = {
   ui_preferences: UiPreferences;
 };
 
-export type UiPreferences = { breakfast_time?: string; lunch_time?: string; dinner_time?: string } & Record<string, unknown>;
+export type UiPreferences = {
+  breakfast_time?: string;
+  lunch_time?: string;
+  dinner_time?: string;
+  /** The website's Google photos on entries (change request 57): on unless turned off. */
+  google_photos?: 'on' | 'off';
+} & Record<string, unknown>;
 
 /** Start of generated breakfasts when the owner has not chosen one. */
 export const DEFAULT_BREAKFAST_TIME = '07:00';

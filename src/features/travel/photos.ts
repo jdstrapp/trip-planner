@@ -18,7 +18,7 @@ export type EntryPhoto = {
 const API = 'format=json&formatversion=2&origin=*';
 const enc = encodeURIComponent;
 /** Wikimedia asks apps to say who they are; nothing personal. */
-export const WIKI_HEADERS = { 'Api-User-Agent': 'TripPlanner/1.0 (iPhone app)' };
+export const WIKI_HEADERS = { 'Api-User-Agent': 'TripPlanner/1.0 (trip planning app)' };
 
 export const wikiNearbyUrl = (lat: number, lng: number) =>
   `https://en.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat.toFixed(6)}%7C${lng.toFixed(6)}&gsradius=300&gslimit=15&${API}`;
