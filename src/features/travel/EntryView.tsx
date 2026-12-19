@@ -14,7 +14,7 @@ import { DriverCard, driverTextFor, type DriverText } from './DriverCard';
 import type { TravelSettings } from './settings';
 import { t } from './theme';
 import { directions } from './getThere';
-import { bufferMinutes, distanceLabel, leaveBy, rideApps, shortDuration, type LatLng, type PanelRow } from './travel';
+import { bufferMinutes, distanceLabel, leaveBy, MODE_ICON, rideApps, shortDuration, type LatLng, type PanelRow, type TravelChoice } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
 import { Tap } from './Tap';
 
@@ -39,6 +39,7 @@ export function EntryView({
   format,
   settings,
   onBack,
+  onMode,
 }: {
   row: PanelRow;
   origin: LatLng | null;
@@ -49,6 +50,8 @@ export function EntryView({
   format: TimeFormat;
   settings: TravelSettings;
   onBack: () => void;
+  /** The way of getting there just chosen, remembered for the list's Directions button (change request 41). */
+  onMode?: (mode: TravelChoice) => void;
 }) {
   const e: Entry = row.entry;
   const pin = e.latitude != null && e.longitude != null && e.pin_status !== 'missing' ? { lat: e.latitude, lng: e.longitude } : null;
@@ -70,10 +73,14 @@ export function EntryView({
     lng: pin?.lng,
   };
   const copyText = e.local_address || e.address_lookup?.google || e.address || target.query;
-  const go = (mode: 'walk' | 'transit' | 'drive') => void directions(dest, GMODE[mode], settings.directionsApp);
+  const go = (mode: 'walk' | 'transit' | 'drive') => {
+    onMode?.(mode);
+    void directions(dest, GMODE[mode], settings.directionsApp);
+  };
   // To book: its booking link, else its website (opening it books nothing).
   const bookUrl = e.booking_status === 'to_book' ? e.reserve_url || e.website || null : null;
   const ride = () => {
+    onMode?.('ride');
     const apps = pin ? rideApps(country, { ...pin, name: e.title }) : [];
     // No ride app works here (or the place has no pin): show a driver the address instead.
     const options = [...apps.map((a) => `Open ${a.name}`), 'Ask the way (show a driver)', 'Copy the address', 'Cancel'];
@@ -95,6 +102,7 @@ export function EntryView({
     const leg = times.data?.[mode];
     return (
       <Tap key={mode} accessibilityRole="button" accessibilityLabel={`Directions: ${label}`} onPress={() => go(mode)} style={[styles.mode, usual?.mode === mode && styles.modeOn]}>
+        <SymbolView name={MODE_ICON[mode]} size={18} tintColor={usual?.mode === mode ? t.blue : t.ink} />
         <Text style={styles.modeLabel} maxFontSizeMultiplier={1.6}>
           {label}
         </Text>
@@ -137,6 +145,7 @@ export function EntryView({
         {modeBtn('transit', 'Transit')}
         {modeBtn('drive', 'Car')}
         <Tap accessibilityRole="button" onPress={ride} style={styles.mode}>
+          <SymbolView name={MODE_ICON.ride} size={18} tintColor={t.ink} />
           <Text style={styles.modeLabel} maxFontSizeMultiplier={1.6}>
             Ride
           </Text>
@@ -210,9 +219,10 @@ const styles = StyleSheet.create({
   modes: { flexDirection: 'row', gap: 8 },
   mode: {
     flex: 1,
-    minHeight: 44,
+    minHeight: 64,
     borderRadius: 12,
-    paddingVertical: 4,
+    paddingVertical: 6,
+    gap: 2,
     backgroundColor: t.chip,
     alignItems: 'center',
     justifyContent: 'center',

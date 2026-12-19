@@ -23,6 +23,7 @@ export function ItineraryView({
   search,
   topInset,
   bottomInset,
+  undated = [],
   onOpen,
 }: {
   days: ItineraryDay[];
@@ -31,6 +32,8 @@ export function ItineraryView({
   search: string;
   topInset: number;
   bottomInset: number;
+  /** Booked entries with no date yet: a last section, shown only when there are some (change request 40). */
+  undated?: Entry[];
   onOpen: (e: Entry, date: string) => void;
 }) {
   const list = useRef<SectionList<Item, { title: string; date: string; data: Item[] }>>(null);
@@ -45,6 +48,10 @@ export function ItineraryView({
       };
     })
     .filter((s) => s.data.length);
+  const loose: ItineraryRow[] = undated
+    .filter((e) => !q || e.title.toLowerCase().includes(q) || (e.local_name ?? '').toLowerCase().includes(q))
+    .map((entry) => ({ key: `${entry.id}-undated`, entry, kind: 'event', time: null, zone: null, arrive: null, fixed: false, booked: true }));
+  if (loose.length) sections.push({ title: 'Booked, no date yet', date: '', data: loose });
   const start = q
     ? 0
     : itineraryStart(

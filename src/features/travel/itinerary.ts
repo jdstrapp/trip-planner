@@ -101,7 +101,8 @@ export function typeSymbol(e: Entry): string {
   if (mode === 'train') return 'tram.fill';
   if (mode === 'bus') return 'bus.fill';
   if (mode === 'ferry') return 'ferry.fill';
-  if (mode === 'ride' || mode === 'rental_car') return 'car.fill';
+  if (mode === 'ride') return 'car.side.fill';
+  if (mode === 'rental_car') return 'car.fill';
   switch (e.type) {
     case 'Stay':
       return 'bed.double.fill';

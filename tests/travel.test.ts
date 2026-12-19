@@ -21,6 +21,9 @@ import {
   takeMePhrase,
   fitPoints,
   shortDuration,
+  spokenAddress,
+  toggleChip,
+  tripMatches,
 } from '../src/features/travel/travel';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030.
@@ -167,7 +170,7 @@ describe('the panel', () => {
   const origin = { lat: 38.71, lng: -9.14 };
 
   it('puts the next timed entry first, then the hotel, then the rest nearest first', () => {
-    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'all' });
+    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: [] });
     expect(rows.map((r) => [r.entry.title, r.role])).toEqual([
       ['Lunch', 'next'],
       ['Hotel', 'hotel'],
@@ -180,22 +183,38 @@ describe('the panel', () => {
   });
 
   it('moves on to the next entry once one has started', () => {
-    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '13:00', chip: 'all' });
+    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '13:00', chips: [] });
     expect(rows[0].entry.title).toBe('Museum');
   });
 
   it("on another day, starts with that day's first entry", () => {
-    const rows = panelRows({ day, entries: all, origin, isToday: false, nowTime: '23:00', chip: 'all' });
+    const rows = panelRows({ day, entries: all, origin, isToday: false, nowTime: '23:00', chips: [] });
     expect(rows[0].entry.title).toBe('Lunch');
   });
 
   it('filters with the chips', () => {
     // One Food chip for restaurants and cafés (owner, Dec 18, 2026).
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chip: 'food' }).map((r) => r.entry.title)).toEqual(['Lunch', 'Café']);
-    expect(emptyMessage('food', false)).toBe('No food saved for this day.');
-    expect(emptyMessage('all', true)).toBe('Nothing matches.');
-    expect(chipMatches('sights', museum)).toBe(true);
-    expect(chipMatches('shops', shop)).toBe(true);
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['food'] }).map((r) => r.entry.title)).toEqual(['Lunch', 'Café']);
+    expect(emptyMessage(['food'], false)).toBe('No food saved for this day.');
+    expect(emptyMessage(['food', 'sights'], false)).toBe('No food or sights saved for this day.');
+    expect(emptyMessage([], false)).toBe('Nothing saved for this day.');
+    expect(emptyMessage([], true)).toBe('Nothing matches.');
+    expect(chipMatches(['sights'], museum)).toBe(true);
+    expect(chipMatches(['shops'], shop)).toBe(true);
+    expect(chipMatches(['food'], shop)).toBe(false);
+  });
+
+  it('searches the whole trip (change request 43)', () => {
+    expect(tripMatches(all, 'lunch').map((m) => m.entry.title)).toEqual(['Lunch']);
+    expect(tripMatches(all, '   ')).toEqual([]);
+  });
+
+  it('turns chips on and off; none on shows everything (change request 38)', () => {
+    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['food', 'sights'] }).length).toBeGreaterThanOrEqual(2);
+    expect(chipMatches([], shop)).toBe(true);
+    expect(toggleChip([], 'sights')).toEqual(['sights']);
+    expect(toggleChip(['sights'], 'food')).toEqual(['food', 'sights']);
+    expect(toggleChip(['food', 'sights'], 'food')).toEqual(['sights']);
   });
 });
 
@@ -269,5 +288,21 @@ describe('shortDuration', () => {
     expect(shortDuration(198)).toBe('3h 18m');
     expect(shortDuration(120)).toBe('2h');
     expect(shortDuration(0)).toBe('0m');
+  });
+});
+
+describe('spokenAddress (change request 44)', () => {
+  it('stops at the city or town', () => {
+    expect(spokenAddress('290 Bremner Blvd, Toronto, ON M5V 3L9, Canada')).toBe('290 Bremner Blvd, Toronto');
+    expect(spokenAddress('Toronto, ON, Canada')).toBe('Toronto');
+    expect(spokenAddress('29 Liễu Giai, Ngọc Khánh, Ba Đình, Hà Nội 100000, Việt Nam')).toBe('29 Liễu Giai, Ngọc Khánh, Ba Đình, Hà Nội');
+    expect(spokenAddress('235 Dong Khoi, Ben Nghe, District 1, Ho Chi Minh City, Vietnam')).toBe('235 Dong Khoi, Ben Nghe, District 1, Ho Chi Minh City');
+    expect(spokenAddress('No. 1, Songzhi Rd, Xinyi District, Taipei City, Taiwan 110')).toBe('No. 1, Songzhi Rd, Xinyi District, Taipei City');
+    expect(spokenAddress('110台北市信義區松智路1號')).toBe('台北市信義區松智路1號');
+    expect(spokenAddress('One George Street, #11-01, Singapore 049145')).toBe('One George Street, #11-01, Singapore');
+  });
+  it('speaks an address it cannot read whole', () => {
+    expect(spokenAddress('Somewhere Lane, Smalltown')).toBe('Somewhere Lane, Smalltown');
+    expect(spokenAddress('')).toBe('');
   });
 });

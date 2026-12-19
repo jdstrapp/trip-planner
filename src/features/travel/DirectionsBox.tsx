@@ -14,16 +14,16 @@ import { openApp } from './getThere';
 import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
 import { useReduceMotion } from './a11y';
 import { t } from './theme';
-import { closingAlert, directionsApps, distanceLabel, hoursText, rideApps, shortDuration, type Dest, type LatLng } from './travel';
+import { closingAlert, MODE_ICON, directionsApps, distanceLabel, hoursText, rideApps, shortDuration, type Dest, type LatLng, type TravelChoice } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
 import { Tap } from './Tap';
 
 export type BoxTarget = { name: string; dest: Dest; hours: OpeningHours | null; copyText: string; driver: DriverText | null; metres: number | null };
 
 const MODES = [
-  { mode: 'walk', label: 'Walk', icon: 'figure.walk', g: 'walking' },
-  { mode: 'transit', label: 'Transit', icon: 'tram.fill', g: 'transit' },
-  { mode: 'drive', label: 'Car', icon: 'car.fill', g: 'driving' },
+  { mode: 'walk', label: 'Walk', icon: MODE_ICON.walk, g: 'walking' },
+  { mode: 'transit', label: 'Transit', icon: MODE_ICON.transit, g: 'transit' },
+  { mode: 'drive', label: 'Car', icon: MODE_ICON.drive, g: 'driving' },
 ] as const;
 
 const APP_INDEX: Record<DirectionsApp, number> = { google: 0, apple: 1, waze: 2 };
@@ -36,6 +36,7 @@ export function DirectionsBox({
   weekday,
   nowTime,
   settings,
+  onMode,
   onClose,
 }: {
   target: BoxTarget | null;
@@ -45,6 +46,8 @@ export function DirectionsBox({
   weekday: number;
   nowTime: string;
   settings: TravelSettings;
+  /** The way of getting there just chosen (change request 41). */
+  onMode?: (mode: TravelChoice) => void;
   onClose: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -75,11 +78,13 @@ export function DirectionsBox({
   const dayHours = !isToday ? hoursText(target.hours, weekday) : null;
   const rides = pin ? rideApps(country, { ...pin, name: target.name }) : [];
   const go = (g: 'walking' | 'transit' | 'driving') => {
+    onMode?.(MODES.find((m) => m.g === g)!.mode);
     const a = directionsApps(dest, g)[APP_INDEX[settings.directionsApp]];
     void openApp(a.app, a.web);
     onClose();
   };
   const ride = () => {
+    onMode?.('ride');
     if (rides[0]) {
       void Linking.openURL(rides[0].url);
       onClose();
@@ -132,7 +137,7 @@ export function DirectionsBox({
             const leg = times.data?.[m.mode];
             return tile(m.icon, m.label, times.isPending && pin ? '…' : leg ? shortDuration(leg.minutes) : '', () => go(m.g), usual?.mode === m.mode, m.mode);
           })}
-          {tile('car.side.fill', rides[0]?.name ?? 'Ride', times.data?.drive ? shortDuration(times.data.drive.minutes) : '', ride, false, 'ride')}
+          {tile(MODE_ICON.ride, rides[0]?.name ?? 'Ride', times.data?.drive ? shortDuration(times.data.drive.minutes) : '', ride, false, 'ride')}
         </View>
         <Text style={styles.note}>Opens {APP_NAMES[settings.directionsApp]}</Text>
         <View style={styles.row}>

@@ -15,3 +15,17 @@ export function directions(dest: Dest, mode: TravelMode, app: DirectionsApp = 'g
   const g = directionsApps(dest, mode)[{ google: 0, apple: 1, waze: 2 }[app]];
   return openApp(g.app, g.web);
 }
+
+const GMODE = { walk: 'walking', transit: 'transit', drive: 'driving' } as const;
+
+/** Straight to the way of getting there chosen last (change request 41). Ride opens the ride app;
+ * with no ride app for this country it cannot, and the caller opens the directions box instead. */
+export function goDirect(dest: Dest, mode: 'walk' | 'transit' | 'drive' | 'ride', app: DirectionsApp, rideUrl: string | null): boolean {
+  if (mode === 'ride') {
+    if (!rideUrl) return false;
+    void Linking.openURL(rideUrl);
+    return true;
+  }
+  void directions(dest, GMODE[mode], app);
+  return true;
+}

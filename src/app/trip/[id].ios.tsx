@@ -7,10 +7,10 @@ import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 
 import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, TripDay } from '@/data/models';
@@ -27,9 +27,11 @@ import { DayLine } from '@/features/travel/DayLine';
 import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
-import { BookingsView, EmergencyView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { EmergencyView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
 import { TripMenu, type TripMenuItem } from '@/features/travel/TripMenu';
 import { Tap } from '@/features/travel/Tap';
+import { goDirect } from '@/features/travel/getThere';
+import { useSideSwipe } from '@/features/travel/swipe';
 import { useTravelSettings } from '@/features/travel/settings';
 import { DirectionsBox, type BoxTarget } from '@/features/travel/DirectionsBox';
 import { driverTextFor } from '@/features/travel/DriverCard';
@@ -37,6 +39,7 @@ import type { MapMark } from '@/features/travel/mapTypes';
 import { Sheet, useSheetHeights, type SheetLevel } from '@/features/travel/Sheet';
 import { t } from '@/features/travel/theme';
 import {
+  bookingList,
   centreOf,
   CHIPS,
   countryOf,
@@ -52,6 +55,9 @@ import {
   panelRows,
   pickDay,
   pinOf,
+  rideApps,
+  toggleChip,
+  tripMatches,
   type Chip,
   type LatLng,
   type PanelRow,
@@ -107,16 +113,16 @@ export default function TripIos() {
 
   const [dayId, setDayId] = useState<string | null>(null);
   const [level, setLevel] = useState<SheetLevel>(1);
-  const [chip, setChip] = useState<Chip>('all');
+  const [chips, setChips] = useState<Chip[]>([]);
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
   const [box, setBox] = useState<BoxTarget | null>(null);
-  const [screen, setScreen] = useState<null | 'tripdays' | 'bookings' | 'emergency' | 'settings'>(null);
+  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings'>(null);
   const [settings, setSettings] = useTravelSettings();
   const qc = useQueryClient();
   const view = settings.view;
-  const topBar = insets.top + 108;
+  const topBar = insets.top + 60;
 
   const days = useMemo(() => [...(trip.data?.days ?? [])].sort((a, b) => a.date.localeCompare(b.date)), [trip.data]);
   const places = trip.data?.places ?? [];
@@ -143,11 +149,13 @@ export default function TripIos() {
         origin: origin.at,
         isToday,
         nowTime: now.time,
-        chip,
+        chips,
       })
     : [];
   const q = search.trim().toLowerCase();
   const rows = q ? allRows.filter((r) => r.entry.title.toLowerCase().includes(q) || (r.entry.local_name ?? '').toLowerCase().includes(q)) : allRows;
+  // The search covers the whole trip (change request 43): matches on other days show below.
+  const elsewhere = tripMatches(live, q).filter((m) => !rows.some((r) => r.entry.id === m.entry.id));
 
   const marks: MapMark[] = (() => {
     let n = 0;
@@ -200,10 +208,11 @@ export default function TripIos() {
     const d = days[dayIndex + by];
     if (d) pickDay2(d);
   };
-  const openFromItinerary = (e: Entry, date: string) => {
-    const d = days.find((x) => x.date === date);
+  /** Show an entry on the map: its day (if it has one), then the entry (Itinerary, search). */
+  const openFromItinerary = (e: Entry, date: string | null) => {
+    const d = date ? days.find((x) => x.date === date) : undefined;
     if (d) setDayId(d.id);
-    setChip('all');
+    setChips([]);
     setSearch('');
     setDropped(null);
     setSelected(e.id);
@@ -211,9 +220,13 @@ export default function TripIos() {
     setSettings({ view: 'map' });
   };
 
+  // The ☰ menu (change requests 40 and 45): Itinerary (or Map) first; All bookings is gone, as the
+  // Itinerary shows every booking.
   const menuItems: TripMenuItem[] = [
+    view === 'map'
+      ? { id: 'view', label: 'Itinerary', icon: 'list.bullet', run: () => setSettings({ view: 'itinerary' }) }
+      : { id: 'view', label: 'Map', icon: 'map', run: () => setSettings({ view: 'map' }) },
     { id: 'tripdays', label: 'Trip days', icon: 'calendar', run: () => setScreen('tripdays') },
-    { id: 'bookings', label: 'All bookings', icon: 'checkmark.seal', run: () => setScreen('bookings') },
     { id: 'emergency', label: 'Emergency', icon: 'staroflife.fill', run: () => setScreen('emergency') },
     { id: 'settings', label: 'Settings', icon: 'gearshape', run: () => setScreen('settings') },
     { id: 'trips', label: 'Trips', icon: 'suitcase', run: () => router.replace('/trips') },
@@ -221,20 +234,6 @@ export default function TripIos() {
   const refresh = () => {
     for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile']]) void qc.invalidateQueries({ queryKey: key });
   };
-  /** Show a booking on the map: its day, then the entry. */
-  const openBooking = (e: Entry) => {
-    const s = localStart(e);
-    const date = s?.date ?? e.stay?.check_in_day ?? null;
-    const d = days.find((x) => x.date === date);
-    if (d) setDayId(d.id);
-    setChip('all');
-    setSearch('');
-    setDropped(null);
-    setSelected(e.id);
-    setLevel(1);
-    setScreen(null);
-  };
-
   const saveDropped = () => {
     if (!dropped || !trip.data || !day) return;
     const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data ?? []);
@@ -260,6 +259,30 @@ export default function TripIos() {
     });
   };
 
+  // Sideways swipes (change request 37): ← next day, → previous day; on an entry → back to the
+  // list; on the Itinerary → back to the map. The iPhone's own back swipe is off for this screen.
+  const goDay = useCallback(
+    (by: number) => {
+      const d = days[dayIndex + by];
+      if (!d) return;
+      setDayId(d.id);
+      setSelected(null);
+      setDropped(null);
+    },
+    [days, dayIndex],
+  );
+  const nextDay = useCallback(() => goDay(1), [goDay]);
+  const prevDay = useCallback(() => goDay(-1), [goDay]);
+  const backToList = useCallback(() => {
+    setSelected(null);
+    setDropped(null);
+  }, []);
+  const backToMap = useCallback(() => setSettings({ view: 'map' }), [setSettings]);
+  const listSwipe = useSideSwipe(nextDay, prevDay);
+  const entrySwipe = useSideSwipe(null, backToList);
+  const itinerarySwipe = useSideSwipe(null, backToMap);
+  const edgeSwipe = useSideSwipe(null, view === 'itinerary' ? backToMap : selected || dropped ? backToList : prevDay);
+
   // Offline (or Supabase unreachable): the copy saved on the phone stays on screen.
   const offline = !!(trip.error || entries.error) && !!trip.data && !!entries.data;
   if (trip.isPending || entries.isPending) {
@@ -283,7 +306,7 @@ export default function TripIos() {
   return (
     <View style={styles.page}>
       {view === 'itinerary' ? (
-        <View style={{ flex: 1, paddingTop: topBar }}>
+        <View style={{ flex: 1, paddingTop: topBar }} {...itinerarySwipe}>
           <ItineraryView
             days={itineraryDays(trip.data.days, live)}
             today={today}
@@ -291,6 +314,9 @@ export default function TripIos() {
             search={search}
             topInset={0}
             bottomInset={insets.bottom}
+            undated={bookingList(live)
+              .filter((b) => !b.date)
+              .map((b) => b.entry)}
             onOpen={openFromItinerary}
           />
         </View>
@@ -301,7 +327,7 @@ export default function TripIos() {
           marks={mapMarks}
           selectedId={selected}
           dropped={dropped}
-          fitKey={`${day?.id}-${chip}`}
+          fitKey={day?.place_id ?? day?.id ?? ''}
           bottomInset={heights[Math.min(level, 1)]}
           onSelect={(mid) => {
             setDropped(null);
@@ -332,33 +358,40 @@ export default function TripIos() {
           {dropped ? (
             <DroppedView at={dropped} origin={origin.at} onDirections={setBox} saving={save.isPending} onSave={saveDropped} onClose={() => setDropped(null)} />
           ) : row ? (
-            <EntryView
-              key={row.entry.id}
-              row={row}
-              origin={origin.at}
-              fromHotel={origin.fromHotel}
-              isToday={isToday}
-              country={country}
-              language={language}
-              format={format}
-              settings={settings}
-              onBack={() => setSelected(null)}
-            />
+            <View style={styles.fill} {...entrySwipe}>
+              <EntryView
+                key={row.entry.id}
+                row={row}
+                origin={origin.at}
+                fromHotel={origin.fromHotel}
+                isToday={isToday}
+                country={country}
+                language={language}
+                format={format}
+                settings={settings}
+                onBack={() => setSelected(null)}
+                onMode={(m) => setSettings({ lastMode: m })}
+              />
+            </View>
           ) : (
             <>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
-                {CHIPS.map((c) => (
-                  <Tap
-                    key={c.value}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: chip === c.value }}
-                    onPress={() => setChip(c.value)}
-                    hitSlop={5}
-                    style={[styles.chipBtn, chip === c.value && styles.chipOn]}
-                  >
-                    <Text style={[styles.chipText, chip === c.value && styles.chipTextOn]}>{c.label}</Text>
-                  </Tap>
-                ))}
+                {CHIPS.map((c) => {
+                  const on = chips.includes(c.value);
+                  return (
+                    <Tap
+                      key={c.value}
+                      accessibilityRole="togglebutton"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => setChips(toggleChip(chips, c.value))}
+                      hitSlop={5}
+                      style={[styles.chipBtn, styles.chipIcon, on && styles.chipOn]}
+                    >
+                      <SymbolView name={(on ? 'checkmark' : c.icon) as SFSymbol} size={13} tintColor={on ? t.onBlue : t.ink} />
+                      <Text style={[styles.chipText, on && styles.chipTextOn]}>{c.label}</Text>
+                    </Tap>
+                  );
+                })}
                 {NEARBY.map((n) => (
                   <Tap
                     key={n.value}
@@ -368,75 +401,111 @@ export default function TripIos() {
                     hitSlop={5}
                     style={[styles.chipBtn, styles.chipNear, styles.chipIcon]}
                   >
+                    <SymbolView name={n.icon as SFSymbol} size={13} tintColor={t.ink} />
                     <Text style={styles.chipText}>{n.label}</Text>
-                    <SymbolView name="arrow.up.right" size={12} tintColor={t.sub} />
+                    <SymbolView name="arrow.up.right" size={11} tintColor={t.sub} />
                   </Tap>
                 ))}
               </ScrollView>
               {origin.fromHotel ? <Text style={styles.note}>You are away from {place?.name ?? 'this place'}: distances are from your hotel.</Text> : null}
-              <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
-                {rows.length === 0 ? <Text style={styles.note}>{emptyMessage(chip, !!search.trim())}</Text> : null}
-                {rows.map((r) => {
-                  const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
-                  const tag = r.role === 'next' ? 'NEXT' : r.role === 'hotel' ? 'HOTEL' : null;
-                  const pin = pinOf(r.entry);
-                  const target = mapTarget(r.entry);
-                  const getThere = () =>
-                    setBox({
-                      name: r.entry.title,
-                      dest: { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng },
-                      hours: hoursOf(r.entry),
-                      copyText: r.entry.local_address || r.entry.address_lookup?.google || r.entry.address || target.query,
-                      driver: driverTextFor(r.entry, language),
-                      metres: r.metres,
-                    });
-                  return (
-                    <View key={r.entry.id} style={styles.rowWrap}>
-                      <Tap
-                        accessibilityRole="button"
-                        onPress={() => {
-                          setSelected(r.entry.id);
-                          setLevel(1);
-                        }}
-                        style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-                      >
-                        <View style={styles.rowTime}>
-                          {tag ? <Text style={[styles.tag, r.role === 'next' ? styles.tagNext : styles.tagHotel]}>{tag}</Text> : null}
-                          {r.time ? (
-                            <View style={styles.timeLine}>
-                              {r.fixed ? <SymbolView name="lock.fill" size={11} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
-                              <Text style={styles.time}>{`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}</Text>
-                            </View>
-                          ) : null}
-                        </View>
-                        <View style={styles.rowText}>
-                          <Text style={styles.name} numberOfLines={1}>
-                            {r.entry.title}
-                          </Text>
-                          <Text style={styles.sub} numberOfLines={1}>
-                            {[r.entry.type, status].filter(Boolean).join(' · ')}
-                          </Text>
-                        </View>
-                        <Text style={styles.dist}>{distanceLabel(r.metres, settings.units)}</Text>
-                      </Tap>
-                      {r.entry.website ? (
+              <View style={styles.fill} {...listSwipe}>
+                <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
+                  {rows.length === 0 ? <Text style={styles.note}>{emptyMessage(chips, !!search.trim())}</Text> : null}
+                  {rows.map((r) => {
+                    const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
+                    const tag = r.role === 'next' ? 'NEXT' : r.role === 'hotel' ? 'HOTEL' : null;
+                    const pin = pinOf(r.entry);
+                    const target = mapTarget(r.entry);
+                    const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
+                    const openBox = () =>
+                      setBox({
+                        name: r.entry.title,
+                        dest,
+                        hours: hoursOf(r.entry),
+                        copyText: r.entry.local_address || r.entry.address_lookup?.google || r.entry.address || target.query,
+                        driver: driverTextFor(r.entry, language),
+                        metres: r.metres,
+                      });
+                    // Straight to the way chosen last (change request 41); the box the first time, or when held.
+                    const getThere = () => {
+                      const rideUrl = pin ? (rideApps(country, { ...pin, name: r.entry.title })[0]?.url ?? null) : null;
+                      if (!settings.lastMode || !goDirect(dest, settings.lastMode, settings.directionsApp, rideUrl)) openBox();
+                    };
+                    return (
+                      <View key={r.entry.id} style={styles.rowWrap}>
                         <Tap
-                          accessibilityRole="link"
-                          accessibilityLabel={`${r.entry.title}: website`}
-                          onPress={() => void Linking.openURL(r.entry.website!)}
+                          accessibilityRole="button"
+                          onPress={() => {
+                            setSelected(r.entry.id);
+                            setLevel(1);
+                          }}
+                          style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+                        >
+                          <View style={styles.rowTime}>
+                            {tag ? <Text style={[styles.tag, r.role === 'next' ? styles.tagNext : styles.tagHotel]}>{tag}</Text> : null}
+                            {r.time ? (
+                              <View style={styles.timeLine}>
+                                {r.fixed ? <SymbolView name="lock.fill" size={11} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
+                                <Text style={styles.time}>{`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}</Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <View style={styles.rowText}>
+                            <Text style={styles.name} numberOfLines={1}>
+                              {r.entry.title}
+                            </Text>
+                            <Text style={styles.sub} numberOfLines={1}>
+                              {[r.entry.type, status].filter(Boolean).join(' · ')}
+                            </Text>
+                          </View>
+                          <Text style={styles.dist}>{distanceLabel(r.metres, settings.units)}</Text>
+                        </Tap>
+                        {r.entry.website ? (
+                          <Tap
+                            accessibilityRole="link"
+                            accessibilityLabel={`${r.entry.title}: website`}
+                            onPress={() => void Linking.openURL(r.entry.website!)}
+                            style={styles.rowBtn}
+                            hitSlop={4}
+                          >
+                            <SymbolView name="safari" size={20} tintColor={t.sub} />
+                          </Tap>
+                        ) : null}
+                        <Tap
+                          accessibilityRole="button"
+                          accessibilityLabel={`${r.entry.title}: directions`}
+                          accessibilityHint="Hold for all the ways of getting there"
+                          onPress={getThere}
+                          onLongPress={openBox}
                           style={styles.rowBtn}
                           hitSlop={4}
                         >
-                          <SymbolView name="safari" size={20} tintColor={t.sub} />
+                          <SymbolView name="arrow.triangle.turn.up.right.diamond.fill" size={22} tintColor={t.blue} />
                         </Tap>
-                      ) : null}
-                      <Tap accessibilityRole="button" accessibilityLabel={`${r.entry.title}: directions`} onPress={getThere} style={styles.rowBtn} hitSlop={4}>
-                        <SymbolView name="arrow.triangle.turn.up.right.diamond.fill" size={22} tintColor={t.blue} />
-                      </Tap>
-                    </View>
-                  );
-                })}
-              </ScrollView>
+                      </View>
+                    );
+                  })}
+                  {elsewhere.length ? <Text style={styles.otherHead}>OTHER DAYS</Text> : null}
+                  {elsewhere.map((m) => (
+                    <Tap
+                      key={m.entry.id}
+                      accessibilityRole="button"
+                      accessibilityHint="Show it on its day"
+                      onPress={() => openFromItinerary(m.entry, m.date)}
+                      style={({ pressed }) => [styles.row, styles.otherRow, pressed && styles.rowPressed]}
+                    >
+                      <View style={styles.rowText}>
+                        <Text style={styles.name} numberOfLines={1}>
+                          {m.entry.title}
+                        </Text>
+                        <Text style={styles.sub} numberOfLines={1}>
+                          {[m.date ? formatDate(m.date, { weekday: true }) : 'No date', m.entry.type].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                    </Tap>
+                  ))}
+                </ScrollView>
+              </View>
             </>
           )}
         </Sheet>
@@ -448,10 +517,10 @@ export default function TripIos() {
             value={search}
             onChangeText={setSearch}
             onFocus={() => view === 'map' && setLevel(2)}
-            placeholder={view === 'map' ? `Search ${place?.name ?? 'this day'}` : `Search ${trip.data.trip.name}`}
+            placeholder={`Search ${trip.data.trip.name}`}
             placeholderTextColor={t.mute}
             style={styles.search}
-            clearButtonMode="while-editing"
+            clearButtonMode="always"
             returnKeyType="search"
             accessibilityLabel="Search your trip"
           />
@@ -461,22 +530,10 @@ export default function TripIos() {
             </View>
           </TripMenu>
         </View>
-        <View style={styles.switch} accessibilityRole="tablist">
-          {(['map', 'itinerary'] as const).map((v) => (
-            <Tap
-              key={v}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: view === v }}
-              onPress={() => setSettings({ view: v })}
-              hitSlop={5}
-              style={[styles.switchBtn, view === v && styles.switchOn]}
-            >
-              <Text style={[styles.switchText, view === v && styles.switchTextOn]}>{v === 'map' ? 'Map' : 'Itinerary'}</Text>
-            </Tap>
-          ))}
-        </View>
         {view === 'itinerary' && offline ? <Text style={styles.offline}>Offline copy</Text> : null}
       </View>
+
+      <View style={[styles.edge, { top: topBar }]} {...edgeSwipe} />
 
       <DirectionsBox
         target={box}
@@ -486,10 +543,10 @@ export default function TripIos() {
         weekday={day ? weekdayOf(day.date) : 0}
         nowTime={now.time}
         settings={settings}
+        onMode={(m) => setSettings({ lastMode: m })}
         onClose={() => setBox(null)}
       />
       <TripDaysView visible={screen === 'tripdays'} days={days} places={places} today={today} current={day?.id ?? null} onPick={pickDay2} onClose={() => setScreen(null)} />
-      <BookingsView visible={screen === 'bookings'} entries={live} format={format} onOpen={openBooking} onClose={() => setScreen(null)} />
       <EmergencyView visible={screen === 'emergency'} country={country} hotel={hotel} onClose={() => setScreen(null)} />
       <SettingsView visible={screen === 'settings'} settings={settings} onChange={setSettings} onRefresh={refresh} onClose={() => setScreen(null)} />
     </View>
@@ -587,30 +644,6 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
   },
-  switch: {
-    flexDirection: 'row',
-    alignSelf: 'center',
-    backgroundColor: t.panel,
-    borderRadius: 18,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: t.line,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  switchBtn: {
-    minWidth: 104,
-    minHeight: 34,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 14,
-  },
-  switchOn: { backgroundColor: t.blue },
-  switchText: { color: t.ink, fontSize: 15, fontWeight: '700' },
-  switchTextOn: { color: t.onBlue },
   offline: {
     color: t.amber,
     fontSize: 12,
@@ -683,6 +716,10 @@ const styles = StyleSheet.create({
   sub: { color: t.sub, fontSize: 13, marginTop: 1 },
   dist: { color: t.sub, fontSize: 13, fontWeight: '600' },
   back: { color: t.blue, fontSize: 16, fontWeight: '600' },
+  fill: { flex: 1 },
+  edge: { position: 'absolute', left: 0, bottom: 0, width: 16 },
+  otherHead: { color: t.mute, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, marginTop: 16, marginBottom: 4 },
+  otherRow: { paddingLeft: 0 },
   backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, alignSelf: 'flex-start' },
   chipIcon: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   title: { color: t.ink, fontSize: 22, fontWeight: '800' },

@@ -44,42 +44,47 @@ export function localStart(e: Entry): { date: string; time: string; zone: string
   return null;
 }
 
-/** Filter chips under the panel (mockup): the trip's own entries. */
-/** One Food chip for restaurants and cafés (owner, Dec 18, 2026). */
-export type Chip = 'all' | 'food' | 'sights' | 'shops';
-export const CHIPS: { value: Chip; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'food', label: 'Food' },
-  { value: 'sights', label: 'Sights' },
-  { value: 'shops', label: 'Shops' },
+/** Filter chips under the panel: the trip's own entries. One Food chip for restaurants and cafés
+ * (owner, Dec 18, 2026). The chips turn on and off; with none on, everything shows (change
+ * request 38, Dec 19, 2026). Icons as in the Itinerary (change request 39). */
+export type Chip = 'food' | 'sights' | 'shops';
+export const CHIPS: { value: Chip; label: string; icon: string }[] = [
+  { value: 'food', label: 'Food', icon: 'fork.knife' },
+  { value: 'sights', label: 'Sights', icon: 'building.columns.fill' },
+  { value: 'shops', label: 'Shops', icon: 'bag.fill' },
 ];
 
-export function chipMatches(chip: Chip, e: Entry): boolean {
-  if (chip === 'all') return true;
+/** Whether an entry shows with these chips on (none on: everything). */
+export function chipMatches(chips: readonly Chip[], e: Entry): boolean {
+  if (chips.length === 0) return true;
   const g = mapGroup(e.type);
-  if (chip === 'food') return g === 'eat';
-  if (chip === 'sights') return g === 'see';
-  return g === 'shop';
+  return chips.some((c) => (c === 'food' ? g === 'eat' : c === 'sights' ? g === 'see' : g === 'shop'));
 }
 
-/** The empty list's message for a filter: "No food saved for this day". */
-export function emptyMessage(chip: Chip, searching: boolean): string {
-  if (searching) return 'Nothing matches.';
-  const what = {
-    all: 'Nothing',
-    food: 'No food',
-    sights: 'No sights',
-    shops: 'No shops',
-  }[chip];
-  return `${what} saved for this day.`;
+/** Turn one chip on or off. */
+export function toggleChip(chips: readonly Chip[], chip: Chip): Chip[] {
+  return chips.includes(chip) ? chips.filter((c) => c !== chip) : CHIPS.map((c) => c.value).filter((c) => c === chip || chips.includes(c));
 }
+
+/** The empty list's message for the chips on: "No food or sights saved for this day". */
+export function emptyMessage(chips: readonly Chip[], searching: boolean): string {
+  if (searching) return 'Nothing matches.';
+  if (chips.length === 0) return 'Nothing saved for this day.';
+  const words = CHIPS.filter((c) => chips.includes(c.value)).map((c) => c.label.toLowerCase());
+  const list = words.length > 1 ? `${words.slice(0, -1).join(', ')} or ${words[words.length - 1]}` : words[0];
+  return `No ${list} saved for this day.`;
+}
+
+/** One icon for each way of getting there, used everywhere in the app (change request 42). */
+export const MODE_ICON = { walk: 'figure.walk', transit: 'tram.fill', drive: 'car.fill', ride: 'car.side.fill' } as const;
+export type TravelChoice = keyof typeof MODE_ICON;
 
 /** Quick searches for things not in the trip: they open Google Maps near you. */
 export type NearbyKind = 'medical' | 'cash' | 'washroom';
-export const NEARBY: { value: NearbyKind; label: string; query: string }[] = [
-  { value: 'medical', label: 'Medical', query: 'pharmacy hospital clinic' },
-  { value: 'cash', label: 'Cash', query: 'ATM' },
-  { value: 'washroom', label: 'Washroom', query: 'public toilet' },
+export const NEARBY: { value: NearbyKind; label: string; query: string; icon: string }[] = [
+  { value: 'medical', label: 'Medical', query: 'pharmacy hospital clinic', icon: 'cross.case.fill' },
+  { value: 'cash', label: 'Cash', query: 'ATM', icon: 'banknote.fill' },
+  { value: 'washroom', label: 'Washroom', query: 'public toilet', icon: 'toilet.fill' },
 ];
 
 export function nearbySearchUrl(kind: NearbyKind, near: LatLng | null): string {
@@ -177,8 +182,8 @@ export type PanelRow = {
  * day's place, nearest first. "Next" is the first Planned timed entry on the day that has not
  * started (on today only; on another day, the day's first).
  */
-export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng | null; isToday: boolean; nowTime: string; chip: Chip }): PanelRow[] {
-  const { day, origin, isToday, nowTime, chip } = opts;
+export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng | null; isToday: boolean; nowTime: string; chips: readonly Chip[] }): PanelRow[] {
+  const { day, origin, isToday, nowTime, chips } = opts;
   const live = opts.entries.filter((e) => !e.archived_at && !e.parent_entry_id);
   const dist = (e: Entry) => {
     const p = pinOf(e);
@@ -202,13 +207,13 @@ export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng
 
   const seen = new Set<string>([next?.id, hotel?.id].filter(Boolean) as string[]);
   const atPlace = live.filter(
-    (e) => !seen.has(e.id) && !e.stay && !e.transport && !e.breakfast_of && (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) && chipMatches(chip, e),
+    (e) => !seen.has(e.id) && !e.stay && !e.transport && !e.breakfast_of && (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) && chipMatches(chips, e),
   );
   const rest = atPlace.map((e) => row(e, 'near')).sort((a, b) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title));
 
   const out: PanelRow[] = [];
-  if (next && chipMatches(chip, next)) out.push(row(next, 'next'));
-  if (hotel && chip === 'all') out.push(row(hotel, 'hotel'));
+  if (next && chipMatches(chips, next)) out.push(row(next, 'next'));
+  if (hotel && chips.length === 0) out.push(row(hotel, 'hotel'));
   return [...out, ...rest];
 }
 
@@ -375,4 +380,77 @@ export function shortDuration(minutes: number): string {
   const m = total % 60;
   if (!h) return `${m}m`;
   return m ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+}
+
+/** Search the whole trip (change request 43): entries whose name, local name or address holds the
+ * words, with their day, earliest first (no day last). */
+export function tripMatches(entries: Entry[], query: string): { entry: Entry; date: string | null }[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return entries
+    .filter((e) => !e.archived_at && !e.parent_entry_id && !e.breakfast_of)
+    .filter((e) => [e.title, e.local_name, e.address, e.local_address].some((v) => (v ?? '').toLowerCase().includes(q)))
+    .map((entry) => ({ entry, date: localStart(entry)?.date ?? entry.stay?.check_in_day ?? null }))
+    .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.entry.title.localeCompare(b.entry.title));
+}
+
+const COUNTRIES = ['canada', 'vietnam', 'viet nam', 'việt nam', 'taiwan', 'taiwan (roc)', 'republic of china', 'singapore'];
+const PROVINCES = [
+  'ab',
+  'bc',
+  'mb',
+  'nb',
+  'nl',
+  'ns',
+  'nt',
+  'nu',
+  'on',
+  'pe',
+  'qc',
+  'sk',
+  'yt',
+  'alberta',
+  'british columbia',
+  'manitoba',
+  'new brunswick',
+  'newfoundland and labrador',
+  'nova scotia',
+  'ontario',
+  'prince edward island',
+  'quebec',
+  'québec',
+  'saskatchewan',
+  'yukon',
+];
+const CA_POSTAL = /^[a-z]\d[a-z] ?\d[a-z]\d$/i;
+
+/** The address Ask the way speaks (change request 44): it stops at the city or town, without
+ * the province or state, postal code or country. Only parts it recognises are dropped, so an
+ * address it cannot read is spoken whole. */
+export function spokenAddress(address: string): string {
+  // One-line Chinese addresses (Taiwan) start with the postal code and maybe the country.
+  const s = address
+    .trim()
+    .replace(/^\d{3,6}\s*(?=\p{Script=Han})/u, '')
+    .replace(/^(台灣|臺灣|中華民國)\s*/u, '');
+  const parts = s
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+  for (;;) {
+    if (parts.length < 2) break;
+    const last = parts[parts.length - 1];
+    const low = last.toLowerCase();
+    const withPostal = low.match(/^(.*?)\s+(\d{3,6}|[a-z]\d[a-z] ?\d[a-z]\d)$/i);
+    if (COUNTRIES.includes(low) && low !== 'singapore') parts.pop();
+    else if (/^\d{3,6}$/.test(low) || CA_POSTAL.test(low) || PROVINCES.includes(low)) parts.pop();
+    else if (withPostal && COUNTRIES.includes(withPostal[1]) && withPostal[1] !== 'singapore') parts.pop();
+    else if (withPostal && PROVINCES.includes(withPostal[1])) parts.pop();
+    else if (withPostal) {
+      // "Hà Nội 100000", "Singapore 049145": the city stays, the postal code goes.
+      parts[parts.length - 1] = last.slice(0, withPostal[1].length);
+      break;
+    } else break;
+  }
+  return parts.join(', ');
 }

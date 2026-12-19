@@ -9,12 +9,15 @@ export type TravelSettings = {
   directionsApp: DirectionsApp;
   units: Units;
   view: 'map' | 'itinerary';
+  /** The way of getting there chosen last: the list's Directions button goes straight to it (change request 41). */
+  lastMode: 'walk' | 'transit' | 'drive' | 'ride' | null;
 };
 
 export const DEFAULT_SETTINGS: TravelSettings = {
   directionsApp: 'google',
   units: 'km',
   view: 'map',
+  lastMode: null,
 };
 export const APP_NAMES: Record<DirectionsApp, string> = {
   google: 'Google Maps',

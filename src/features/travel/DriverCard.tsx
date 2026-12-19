@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Entry } from '@/data/models';
 import { t } from './theme';
-import { takeMePhrase } from './travel';
+import { spokenAddress, takeMePhrase } from './travel';
 import { Tap } from './Tap';
 
 export type DriverText = {
@@ -31,10 +31,18 @@ export function driverTextFor(e: Entry, language: string | null): DriverText {
 export function DriverCard({ card, onClose }: { card: DriverText | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
   if (!card) return null;
-  const spoken = [card.phrase?.text, card.name, card.address].filter(Boolean).join(' ');
+  // The phrase and the name, a pause, then the address up to the city (change request 44).
+  const first = [card.phrase?.text, card.name].filter(Boolean).join(' ');
+  const second = spokenAddress(card.address);
   const say = (rate: number) => {
     void Speech.stop();
-    Speech.speak(spoken, { language: card.phrase?.voice, rate });
+    const voice = { language: card.phrase?.voice, rate };
+    Speech.speak(`${first}.`, {
+      ...voice,
+      onDone: () => {
+        if (second) setTimeout(() => Speech.speak(second, voice), 600);
+      },
+    });
   };
   return (
     <Modal visible animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>

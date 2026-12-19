@@ -77,7 +77,7 @@ function RootNavigator() {
       <Stack.Screen name="auth-callback" options={{ title: 'Signing in · Trip Planner' }} />
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="trips" options={{ title: 'Trips · Trip Planner' }} />
-        <Stack.Screen name="trip/[id]" options={{ title: 'Trip · Trip Planner' }} />
+        <Stack.Screen name="trip/[id]" options={{ title: 'Trip · Trip Planner', gestureEnabled: false }} />
         <Stack.Screen name="window" options={{ title: 'Trip Planner' }} />
         <Stack.Screen name="google-callback" options={{ title: 'Google Calendar · Trip Planner' }} />
       </Stack.Protected>
