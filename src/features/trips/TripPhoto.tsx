@@ -3,7 +3,7 @@ import { Image } from 'expo-image';
 import { Linking, Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import type { TripWithPlaces } from '@/data/models';
-import { useTripPhoto } from './tripPhoto';
+import { useTripPhoto } from './tripPhotoLookup';
 
 export function TripPhoto({ trip, height = 140, creditColor }: { trip: TripWithPlaces; height?: number; creditColor: ColorValue }) {
   const photo = useTripPhoto(trip).data;

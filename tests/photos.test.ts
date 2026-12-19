@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { googlePhotos, matchingArticle, nearbyPhotosFit, sameName, wikiPhotosFrom } from '../src/features/travel/photos';
-import { fileUrl, imageFileFrom, itemFrom, photoNames } from '../src/features/trips/tripPhoto';
+import { fileUrl, imageFileFrom, itemFrom, photoNames } from '../src/features/trips/tripPhotoLookup';
 import { parseRequest, photoFrom, photoMediaUrl, photoRefsFrom } from '../supabase/functions/maps/logic';
 
 describe('Wikimedia photos (change request 55)', () => {
