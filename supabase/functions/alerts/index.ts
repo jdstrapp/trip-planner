@@ -59,6 +59,15 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const CRON_SECRET = Deno.env.get('GCAL_CRON_SECRET') ?? '';
 const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
+// Optional cap on scheduled briefings per trip, e.g. for a test trip: "trip-uuid:5,other-uuid:2".
+// Counts briefings written with Claude; at the cap the trip's scheduled briefings stop.
+const BRIEFING_LIMITS = new Map(
+  (Deno.env.get('BRIEFING_LIMITS') ?? '')
+    .split(',')
+    .map((x) => x.trim().split(':'))
+    .filter(([id, n]) => id && Number(n) >= 0)
+    .map(([id, n]) => [id, Number(n)] as const),
+);
 // Booking details (confirmation numbers) are not readable by the server, as for calendar sync:
 // briefings leave out "Book by" dates; cancellation deadlines and payments still show.
 const ENTRY_SELECT = '*,stay:entry_stays(*),transport:entry_transports(*),payments(*),deadlines:cancellation_deadlines(*)';
@@ -266,6 +275,14 @@ async function briefingsCron(now: Date): Promise<string[]> {
   for (const t of await activeTrips(now)) {
     try {
       const l = await loadTrip(t.id);
+      const limit = BRIEFING_LIMITS.get(t.id);
+      if (limit !== undefined) {
+        const { count } = await admin.from('briefings').select('id', { count: 'exact', head: true }).eq('trip_id', t.id).eq('status', 'ready').not('model', 'is', null);
+        if ((count ?? 0) >= limit) {
+          report.push(`${t.name}: limit of ${limit} reached`);
+          continue;
+        }
+      }
       const due = dueBriefing(l.trip, l.entries, now);
       report.push(`${t.name}: ${due ? `${due.kind} ${due.forDate}` : 'none due'}`);
       if (due) await writeBriefing(l, due);
