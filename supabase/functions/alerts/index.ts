@@ -59,7 +59,9 @@ const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
 const CRON_SECRET = Deno.env.get('GCAL_CRON_SECRET') ?? '';
 const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
-const ENTRY_SELECT = '*,stay:entry_stays(*),transport:entry_transports(*),booking:entry_bookings(*),payments(*),deadlines:cancellation_deadlines(*)';
+// Booking details (confirmation numbers) are not readable by the server, as for calendar sync:
+// briefings leave out "Book by" dates; cancellation deadlines and payments still show.
+const ENTRY_SELECT = '*,stay:entry_stays(*),transport:entry_transports(*),payments(*),deadlines:cancellation_deadlines(*)';
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 const anthropic = ANTHROPIC_KEY ? new Anthropic({ apiKey: ANTHROPIC_KEY }) : null;
@@ -86,7 +88,7 @@ async function loadTrip(tripId: string): Promise<Loaded> {
     admin.from('entries').select(ENTRY_SELECT).eq('trip_id', tripId),
   ]);
   for (const r of [trip, places, days, entries]) if (r.error) throw r.error;
-  const list = (entries.data as any[]).map((e) => ({ ...e, stay: one(e.stay), transport: one(e.transport), booking: one(e.booking), payments: e.payments ?? [], deadlines: e.deadlines ?? [] })) as BEntry[];
+  const list = (entries.data as any[]).map((e) => ({ ...e, stay: one(e.stay), transport: one(e.transport), booking: null, payments: e.payments ?? [], deadlines: e.deadlines ?? [] })) as BEntry[];
   return { trip: trip.data as TripRow, places: places.data as PlaceRow[], days: days.data as DayRow[], entries: list };
 }
 
@@ -259,17 +261,23 @@ async function writeBriefing(l: Loaded, due: DueBriefing, opts: { replace?: bool
   return { id, pushed };
 }
 
-async function briefingsCron(now: Date) {
+async function briefingsCron(now: Date): Promise<string[]> {
+  const report: string[] = [];
   for (const t of await activeTrips(now)) {
     try {
       const l = await loadTrip(t.id);
       const due = dueBriefing(l.trip, l.entries, now);
+      report.push(`${t.name}: ${due ? `${due.kind} ${due.forDate}` : 'none due'}`);
       if (due) await writeBriefing(l, due);
     } catch (e) {
       console.error('briefing failed', t.id, e);
+      report.push(`${t.name}: failed: ${errorText(e)}`);
     }
   }
+  return report;
 }
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e));
 
 /** "Write today's briefing now" (owner): today's daily during the trip window, else this week's. */
 function dueNow(l: Loaded, now: Date): DueBriefing {
@@ -447,10 +455,19 @@ const ownerCall = pipeline([withSupabase({ auth: 'user' })], async (req: Request
 Deno.serve(async (req: Request) => {
   if (req.headers.get('x-alerts-cron') !== null) {
     if (!CRON_SECRET || !sameSecret(req.headers.get('x-alerts-cron'), CRON_SECRET)) return json({ error: 'Not allowed.' }, 401);
-    const body = (await req.json().catch(() => null)) as { action?: string } | null;
-    const now = new Date();
+    const body = (await req.json().catch(() => null)) as { action?: string; at?: string; wait?: boolean } | null;
+    // A check by hand (same secret): "at" runs the briefings as at that time, "wait" answers with the result.
+    const at = body?.at ? new Date(body.at) : null;
+    const now = at && !Number.isNaN(at.getTime()) ? at : new Date();
+    const work: Promise<unknown> = body?.action === 'urgent' ? urgentCron(new Date()) : body?.action === 'briefings' ? briefingsCron(now) : Promise.resolve();
+    if (body?.wait) {
+      try {
+        return json({ ok: true, report: await work });
+      } catch (e) {
+        return json({ ok: false, error: errorText(e) }, 500);
+      }
+    }
     // Answer the schedule at once; the work goes on in the background.
-    const work = body?.action === 'urgent' ? urgentCron(now) : body?.action === 'briefings' ? briefingsCron(now) : Promise.resolve();
     EdgeRuntime.waitUntil(work.catch((e) => console.error('alerts cron failed', body?.action, e)));
     return json({ ok: true });
   }
