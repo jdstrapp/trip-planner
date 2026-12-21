@@ -39,7 +39,13 @@
       "themeColor": "#174A4F"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": false
+        }
+      ]
     ],
     "experiments": {
       "baseUrl": "/trip-planner"

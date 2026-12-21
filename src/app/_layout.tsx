@@ -7,6 +7,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui';
 import { clearSavedLegs } from '@/data/maps';
+import { PushListener } from '@/features/alerts/push';
 import { clearOfflineCopy, startOfflineCopy } from '@/features/travel/offlineSync';
 import { installErrorLog, logError } from '@/lib/errorLog';
 import { postChanged, useWindowMessages } from '@/lib/windows';
@@ -113,6 +114,8 @@ export default function RootLayout() {
         >
           <StatusBar style={Platform.OS === 'ios' ? 'auto' : 'dark'} />
           <WindowSync />
+          {/* iPhone: push addresses and notification taps (V3.3); nothing on the website. */}
+          <PushListener />
           <RootNavigator />
         </AuthProvider>
       </QueryClientProvider>

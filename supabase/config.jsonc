@@ -468,7 +468,10 @@
     "gcal": { "verify_jwt": false },
     // V1.3 exchange rates: the daily schedule carries no user token. The function checks the shared
     // schedule secret, or (withSupabase auth: user) the owner's session.
-    "rates": { "verify_jwt": false }
+    "rates": { "verify_jwt": false },
+    // V3.3 alerts and briefings: the schedules carry no user token. The function checks the shared
+    // schedule secret, or (withSupabase auth: user) the owner's session.
+    "alerts": { "verify_jwt": false }
   },
 
   "edge_runtime": {

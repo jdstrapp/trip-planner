@@ -46,11 +46,11 @@ export function MenuPage({ visible, title, onClose, children }: { visible: boole
   );
 }
 
-function Card({ children }: { children: ReactNode }) {
+export function Card({ children }: { children: ReactNode }) {
   return <View style={styles.card}>{children}</View>;
 }
 
-function Head({ children }: { children: ReactNode }) {
+export function Head({ children }: { children: ReactNode }) {
   return <Text style={styles.head}>{children}</Text>;
 }
 
@@ -237,7 +237,7 @@ export function TripDaysView({
   );
 }
 
-function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
   return (
     <View style={styles.row}>
       {options.map((o) => (
@@ -262,12 +262,15 @@ export function SettingsView({
   onChange,
   onRefresh,
   onClose,
+  extra,
 }: {
   visible: boolean;
   settings: TravelSettings;
   onChange: (p: Partial<TravelSettings>) => void;
   onRefresh: () => void;
   onClose: () => void;
+  /** Push notifications and nearby alerts (V3.3), given by the trip screen. */
+  extra?: ReactNode;
 }) {
   const [savedAt, setSavedAt] = useState<string | null>(null);
   useEffect(() => {
@@ -282,6 +285,7 @@ export function SettingsView({
     });
   return (
     <MenuPage visible={visible} title="Settings" onClose={onClose}>
+      {extra}
       <Card>
         <Head>DIRECTIONS APP</Head>
         <Choice<DirectionsApp>

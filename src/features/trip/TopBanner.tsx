@@ -21,6 +21,8 @@ export function TopBanner({
   onAdd,
   onShare,
   onBudget,
+  onAlerts,
+  alertCount = 0,
   published,
   compact,
 }: {
@@ -35,6 +37,10 @@ export function TopBanner({
   /** Share and export (Phase 6). */
   onShare: () => void;
   onBudget: () => void;
+  /** Briefings and alerts (V3.3). */
+  onAlerts: () => void;
+  /** Current warnings: the bell turns teal. */
+  alertCount?: number;
   /** The trip has a public page: the button turns teal. */
   published: boolean;
   /** Narrow screens: the filter wraps onto its own line. */
@@ -59,6 +65,12 @@ export function TopBanner({
       </View>
       <View style={{ flex: 1 }} />
       <View style={styles.right}>
+        <IconButton
+          label={alertCount ? `Briefings and alerts (${alertCount} current)` : 'Briefings and alerts'}
+          icon="bell"
+          tone={alertCount ? 'accent' : 'neutral'}
+          onPress={onAlerts}
+        />
         <IconButton label="Budget" icon="money" onPress={onBudget} />
         <IconButton label={published ? 'Share and export (published)' : 'Share and export'} icon="globe" tone={published ? 'accent' : 'neutral'} onPress={onShare} />
         <IconButton label={Platform.OS === 'web' ? 'Search (Ctrl K)' : 'Search'} icon="search" onPress={onSearch} />

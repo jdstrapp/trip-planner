@@ -8,6 +8,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   plugins: [
     ...(config.plugins ?? []),
     ['react-native-maps', { iosGoogleMapsApiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_IOS_KEY ?? '' }],
-    ['expo-location', { locationWhenInUsePermission: 'Trip Planner shows where you are on the map and how far your plans are.' }],
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission: 'Trip Planner shows where you are on the map and how far your plans are.',
+        // Nearby alerts (V3.3): iOS region monitoring with the app closed. Location stays on the phone.
+        locationAlwaysAndWhenInUsePermission: 'For nearby alerts, Trip Planner notices when you are close to a place on your trip list, even with the app closed. Your location stays on your phone.',
+        isIosBackgroundLocationEnabled: true,
+      },
+    ],
   ],
 });

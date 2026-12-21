@@ -1,0 +1,463 @@
+// V3.3 alerts and notifications (docs/06 V3.3, docs/14 §8). Three jobs:
+//   * briefings (hourly schedule): writes the weekly or daily briefing that is due, stores it and
+//     sends a push notification. Code writes the plan, deadlines and gaps; Claude Opus 5.5 (owner,
+//     Dec 19, 2026) researches news, weather and advice with web search and writes their wording.
+//     Without ANTHROPIC_API_KEY the briefing still goes out with the code-written sections.
+//   * urgent (every 15 minutes): from 2 days before a trip to its end, reads the official feeds
+//     (USGS earthquakes, GDACS disasters, Canada's travel advice), keeps items that touch a
+//     planned entry by place and date (code), stores them and pushes the ones that matter.
+//   * the owner's own calls: a test notification, and "write today's briefing now".
+// Schedules call it with the shared cron secret (GCAL_CRON_SECRET). Owner calls need their sign-in.
+import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
+import Anthropic from 'npm:@anthropic-ai/sdk@^1.21.0';
+import { pipeline } from 'npm:@supabase/middleware@^1.0.0';
+import { withSupabase } from 'npm:@supabase/server@^1.10.0';
+import { createClient } from 'npm:@supabase/supabase-js@^2.57.0';
+
+import { corsHeaders } from '../maps/logic.ts';
+import { sameSecret } from '../gcal/logic.ts';
+import {
+  addDays,
+  buildDaily,
+  buildWeekly,
+  dayPlan,
+  dueBriefing,
+  headline,
+  wakeZone,
+  wallClock,
+  watchingAlerts,
+  type BEntry,
+  type BriefingBody,
+  type BTrip,
+  type ClaudeDaily,
+  type ClaudeWeekly,
+  type DueBriefing,
+} from '../../../src/domain/briefing.ts';
+import {
+  ADVICE_FEED,
+  adviceChanges,
+  adviceFor,
+  adviceUrl,
+  affected,
+  affectedText,
+  deadTokens,
+  EXPO_PUSH,
+  GDACS_FEED,
+  gdacsItems,
+  homeToday,
+  pushesFor,
+  pushMessages,
+  USGS_FEED,
+  usgsItems,
+  watchPoints,
+  type FeedItem,
+  type PushData,
+} from './logic.ts';
+import { BRIEFING_MODEL, DAILY_SCHEMA, dailyFormatPrompt, dailyResearchPrompt, FORMAT_SYSTEM, localLanguage, WEEKLY_SCHEMA, weeklyFormatPrompt, weeklyResearchPrompt } from './prompts.ts';
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+const CRON_SECRET = Deno.env.get('GCAL_CRON_SECRET') ?? '';
+const ANTHROPIC_KEY = Deno.env.get('ANTHROPIC_API_KEY') ?? '';
+const ENTRY_SELECT = '*,stay:entry_stays(*),transport:entry_transports(*),booking:entry_bookings(*),payments(*),deadlines:cancellation_deadlines(*)';
+
+const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const anthropic = ANTHROPIC_KEY ? new Anthropic({ apiKey: ANTHROPIC_KEY }) : null;
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+class Plain extends Error {}
+
+// ---------------------------------------------------------------------------------------------
+// Loading
+// ---------------------------------------------------------------------------------------------
+
+type TripRow = BTrip & { id: string; owner_id: string; archived_at: string | null };
+type PlaceRow = { id: string; name: string; country: string | null; first_day: string | null; last_day: string | null; sort_order: number };
+type DayRow = { date: string; place_id: string | null };
+type Loaded = { trip: TripRow; places: PlaceRow[]; days: DayRow[]; entries: BEntry[] };
+
+const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
+
+async function loadTrip(tripId: string): Promise<Loaded> {
+  const [trip, places, days, entries] = await Promise.all([
+    admin.from('trips').select('id,owner_id,name,exact_start_date,exact_end_date,home_time_zone,archived_at').eq('id', tripId).single(),
+    admin.from('places').select('id,name,country,first_day,last_day,sort_order').eq('trip_id', tripId).order('sort_order'),
+    admin.from('trip_days').select('date,place_id').eq('trip_id', tripId).order('date'),
+    admin.from('entries').select(ENTRY_SELECT).eq('trip_id', tripId),
+  ]);
+  for (const r of [trip, places, days, entries]) if (r.error) throw r.error;
+  const list = (entries.data as any[]).map((e) => ({ ...e, stay: one(e.stay), transport: one(e.transport), booking: one(e.booking), payments: e.payments ?? [], deadlines: e.deadlines ?? [] })) as BEntry[];
+  return { trip: trip.data as TripRow, places: places.data as PlaceRow[], days: days.data as DayRow[], entries: list };
+}
+
+/** Trips with dates whose briefing or watch window is open (8 weeks before to the day after). */
+async function activeTrips(now: Date): Promise<TripRow[]> {
+  const { data, error } = await admin.from('trips').select('id,owner_id,name,exact_start_date,exact_end_date,home_time_zone,archived_at').is('archived_at', null).not('exact_start_date', 'is', null).not('exact_end_date', 'is', null);
+  if (error) throw error;
+  return (data as TripRow[]).filter((t) => {
+    const today = wallClock(now, t.home_time_zone).date;
+    return today >= addDays(t.exact_start_date!, -57) && today <= addDays(t.exact_end_date!, 1);
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Push notifications
+// ---------------------------------------------------------------------------------------------
+
+async function push(owner: string, title: string, body: string, data: PushData): Promise<number> {
+  const { data: rows, error } = await admin.from('push_devices').select('token').eq('owner_id', owner);
+  if (error) throw error;
+  const tokens = (rows ?? []).map((r: { token: string }) => r.token);
+  if (!tokens.length) return 0;
+  const res = await fetch(EXPO_PUSH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(pushMessages(tokens, title, body, data)),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const out = await res.json().catch(() => null);
+  const dead = deadTokens(tokens, out);
+  if (dead.length) await admin.from('push_devices').delete().in('token', dead);
+  return tokens.length - dead.length;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Claude: research with web search, then the notes as the briefing's JSON
+// ---------------------------------------------------------------------------------------------
+
+const FALLBACK = { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } as const;
+
+/** Notes from web research, with the web addresses Claude cited kept beside each passage. */
+async function research(prompt: string, maxSearches: number): Promise<string> {
+  const messages: any[] = [{ role: 'user', content: prompt }];
+  for (let turn = 0; turn < 4; turn++) {
+    const res: any = await (anthropic as any).beta.messages.create({
+      model: BRIEFING_MODEL,
+      max_tokens: 8000,
+      ...FALLBACK,
+      output_config: { effort: 'medium' },
+      tools: [{ type: 'web_search_20260318', name: 'web_search', max_uses: maxSearches }],
+      messages,
+    });
+    if (res.stop_reason === 'pause_turn') {
+      messages.push({ role: 'assistant', content: res.content });
+      continue;
+    }
+    if (res.stop_reason === 'refusal') throw new Plain('Claude declined the research.');
+    return (res.content as any[])
+      .filter((b) => b.type === 'text')
+      .map((b) => {
+        const cites = (b.citations ?? []).map((c: any) => (c.url ? ` [${c.title ?? 'source'}](${c.url})` : '')).join('');
+        return `${b.text}${cites}`;
+      })
+      .join('')
+      .trim();
+  }
+  throw new Plain('The research did not finish.');
+}
+
+async function format<T>(schema: object, content: string): Promise<T> {
+  const res: any = await (anthropic as any).beta.messages.create({
+    model: BRIEFING_MODEL,
+    max_tokens: 6000,
+    ...FALLBACK,
+    system: FORMAT_SYSTEM,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema } },
+    messages: [{ role: 'user', content }],
+  });
+  if (res.stop_reason !== 'end_turn') throw new Plain(`Formatting stopped (${res.stop_reason}).`);
+  const text = (res.content as any[]).find((b) => b.type === 'text')?.text ?? '';
+  return JSON.parse(text) as T;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Briefings
+// ---------------------------------------------------------------------------------------------
+
+/** The places of a date and the next day, by the trip days (before the trip: its first places). */
+function placesAround(l: Loaded, date: string, during: boolean): PlaceRow[] {
+  const dates = during ? [date, addDays(date, 1)] : [l.trip.exact_start_date!, addDays(l.trip.exact_start_date!, 1)];
+  const ids = [...new Set(l.days.filter((d) => dates.includes(d.date) && d.place_id).map((d) => d.place_id!))];
+  const found = ids.map((id) => l.places.find((p) => p.id === id)).filter((p): p is PlaceRow => !!p);
+  return found.length ? found : l.places.slice(0, 1);
+}
+
+async function writeBriefing(l: Loaded, due: DueBriefing, opts: { replace?: boolean } = {}): Promise<{ id: string; pushed: number } | null> {
+  const { trip } = l;
+  if (opts.replace) await admin.from('briefings').delete().eq('trip_id', trip.id).eq('kind', due.kind).eq('for_date', due.forDate);
+  // One per trip, kind and date: a second run finds the row and stops.
+  const { data: row, error } = await admin
+    .from('briefings')
+    .insert({ trip_id: trip.id, owner_id: trip.owner_id, kind: due.kind, for_date: due.forDate, time_zone: due.zone, title: 'Briefing', status: 'writing' })
+    .select('id')
+    .maybeSingle();
+  if (error) {
+    if ((error as { code?: string }).code === '23505') return null;
+    throw error;
+  }
+  const id = (row as { id: string }).id;
+  let body: BriefingBody;
+  let note: string | null = null;
+  try {
+    if (due.kind === 'daily') {
+      const places = placesAround(l, due.forDate, due.during);
+      const hotel = l.entries.find((e) => !e.archived_at && e.stay && e.stay.check_in_day <= due.forDate && due.forDate < addDays(e.stay.check_in_day, e.stay.nights));
+      let claude: ClaudeDaily | null = null;
+      if (anthropic) {
+        try {
+          const notes = await research(
+            dailyResearchPrompt({
+              date: due.forDate,
+              during: due.during,
+              places: places.map((p) => p.name),
+              countries: [...new Set(places.map((p) => p.country).filter((c): c is string => !!c))],
+              hotel: hotel ? hotel.stay!.accommodation_name || hotel.title : null,
+              hotelPoint: hotel?.latitude != null && hotel.longitude != null ? { lat: hotel.latitude, lng: hotel.longitude } : null,
+              plan: dayPlan(l.entries, due.forDate).map((p) => `${p.time ?? ''} ${p.text}`.trim()),
+            }),
+            8,
+          );
+          claude = await format<ClaudeDaily>(DAILY_SCHEMA, dailyFormatPrompt(notes, localLanguage(places[0]?.country)));
+        } catch (e) {
+          note = e instanceof Plain ? e.message : 'News and weather could not be gathered this time.';
+          console.error('briefing research failed', trip.id, e);
+        }
+      }
+      body = buildDaily({ forDate: due.forDate, place: places[0]?.name ?? null, entries: l.entries, homeZone: trip.home_time_zone, claude });
+    } else {
+      let claude: ClaudeWeekly | null = null;
+      if (anthropic) {
+        try {
+          const notes = await research(
+            weeklyResearchPrompt({ date: due.forDate, tripName: trip.name, start: trip.exact_start_date!, end: trip.exact_end_date!, places: l.places.map((p) => ({ name: p.name, country: p.country, first: p.first_day, last: p.last_day })) }),
+            10,
+          );
+          claude = await format<ClaudeWeekly>(WEEKLY_SCHEMA, weeklyFormatPrompt(notes));
+        } catch (e) {
+          note = e instanceof Plain ? e.message : 'News and weather could not be gathered this time.';
+          console.error('briefing research failed', trip.id, e);
+        }
+      }
+      body = buildWeekly({ forDate: due.forDate, trip, entries: l.entries, claude });
+    }
+  } catch (e) {
+    await admin.from('briefings').update({ status: 'failed', error: 'The briefing could not be written.', updated_at: new Date().toISOString() }).eq('id', id);
+    throw e;
+  }
+  const head = headline(body, trip.name);
+  if (!anthropic) note = 'News, weather and advice are added once the Claude API key is set.';
+  const { error: upd } = await admin
+    .from('briefings')
+    .update({ title: head.title, body: { ...body, note }, status: 'ready', error: null, model: anthropic ? BRIEFING_MODEL : null, updated_at: new Date().toISOString() })
+    .eq('id', id);
+  if (upd) throw upd;
+  const pushed = await push(trip.owner_id, head.title, head.body, { type: 'briefing', trip_id: trip.id, id }).catch((e) => {
+    console.error('briefing push failed', e);
+    return 0;
+  });
+  if (pushed) await admin.from('briefings').update({ pushed_at: new Date().toISOString() }).eq('id', id);
+  return { id, pushed };
+}
+
+async function briefingsCron(now: Date) {
+  for (const t of await activeTrips(now)) {
+    try {
+      const l = await loadTrip(t.id);
+      const due = dueBriefing(l.trip, l.entries, now);
+      if (due) await writeBriefing(l, due);
+    } catch (e) {
+      console.error('briefing failed', t.id, e);
+    }
+  }
+}
+
+/** "Write today's briefing now" (owner): today's daily during the trip window, else this week's. */
+function dueNow(l: Loaded, now: Date): DueBriefing {
+  const start = l.trip.exact_start_date!;
+  const end = l.trip.exact_end_date!;
+  const home = wallClock(now, l.trip.home_time_zone).date;
+  if (home > start && home <= addDays(end, 1)) {
+    for (let d = addDays(start, 1); d <= end; d = addDays(d, 1)) {
+      const zone = wakeZone(l.trip, l.entries, d);
+      if (wallClock(now, zone).date === d) return { kind: 'daily', forDate: d, zone, during: true };
+    }
+  }
+  if (home >= addDays(start, -7) && home <= start) return { kind: 'daily', forDate: home, zone: l.trip.home_time_zone, during: false };
+  return { kind: 'weekly', forDate: home, zone: l.trip.home_time_zone, during: false };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Urgent alerts (official feeds)
+// ---------------------------------------------------------------------------------------------
+
+async function getJson(url: string): Promise<unknown> {
+  const res = await fetch(url, { headers: { 'User-Agent': 'TripPlanner/1.0 (trip planning app)' }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`${url} ${res.status}`);
+  return res.json();
+}
+async function getText(url: string): Promise<string> {
+  const res = await fetch(url, { headers: { 'User-Agent': 'TripPlanner/1.0 (trip planning app)' }, signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`${url} ${res.status}`);
+  return res.text();
+}
+
+async function saveAlert(trip: TripRow, row: Record<string, unknown>, shouldPush: boolean, pushTitle: string, pushBody: string) {
+  const { data, error } = await admin
+    .from('trip_alerts')
+    .upsert({ trip_id: trip.id, owner_id: trip.owner_id, ...row }, { onConflict: 'trip_id,source,source_key', ignoreDuplicates: true })
+    .select('id');
+  if (error) throw error;
+  const id = (data as { id: string }[] | null)?.[0]?.id;
+  if (!id || !shouldPush) return; // already known, or not worth a notification
+  const n = await push(trip.owner_id, pushTitle, pushBody, { type: 'alert', trip_id: trip.id, id }).catch(() => 0);
+  if (n) await admin.from('trip_alerts').update({ pushed_at: new Date().toISOString() }).eq('id', id);
+}
+
+async function urgentCron(now: Date) {
+  const trips = (await activeTrips(now)).filter((t) => watchingAlerts(t, now));
+  if (!trips.length) return;
+  const [quakes, disasters, advice] = await Promise.all([
+    getJson(USGS_FEED).then(usgsItems).catch((e) => (console.error('usgs', e), [] as FeedItem[])),
+    getText(GDACS_FEED).then(gdacsItems).catch((e) => (console.error('gdacs', e), [] as FeedItem[])),
+    getJson(ADVICE_FEED).catch((e) => (console.error('advice', e), null)),
+  ]);
+  for (const t of trips) {
+    try {
+      const l = await loadTrip(t.id);
+      const points = watchPoints(l.entries);
+      const today = homeToday(l.trip, now);
+      for (const item of [...quakes, ...disasters]) {
+        const hit = affected(item, points, today);
+        if (!hit.length) continue;
+        const text = affectedText(hit);
+        await saveAlert(
+          t,
+          {
+            source: item.source,
+            source_key: item.key,
+            category: item.category,
+            severity: item.severity,
+            title: item.title,
+            summary: `${item.title}. Source: ${item.credit}.`,
+            summary_ai: false,
+            original_url: item.url,
+            original_language: 'en',
+            sources: [{ name: item.credit, url: item.url }],
+            source_count: 1,
+            official: true,
+            confirmed: true,
+            starts_at: item.from,
+            ends_at: item.to,
+            latitude: item.lat,
+            longitude: item.lng,
+            affected_entry_ids: [...new Set(hit.map((p) => p.entryId))],
+            affected_text: text,
+          },
+          pushesFor(item.severity, hit.length),
+          item.severity === 'warning' ? `Warning: ${item.category === 'weather' ? 'weather' : 'hazard'} near your plans` : 'Alert near your plans',
+          `${item.title}. Affects: ${text}`,
+        );
+      }
+      if (advice) await checkAdvice(t, l, advice, now);
+    } catch (e) {
+      console.error('urgent failed', t.id, e);
+    }
+  }
+}
+
+async function checkAdvice(t: TripRow, l: Loaded, feed: unknown, now: Date) {
+  const countries = [...new Set(l.places.map((p) => p.country).filter((c): c is string => !!c))];
+  const current = adviceFor(feed, countries);
+  const { data: watch } = await admin.from('alert_watch').select('advice').eq('trip_id', t.id).maybeSingle();
+  const stored = ((watch as { advice?: Record<string, { level: number; regional: boolean; updated: string }> } | null)?.advice ?? {}) as Record<string, { level: number; regional: boolean; updated: string }>;
+  for (const c of adviceChanges(current, stored)) {
+    const a = c.advice;
+    const levelChange = c.kind === 'level';
+    await saveAlert(
+      t,
+      {
+        source: 'travel.gc.ca',
+        source_key: `${a.iso}-${a.updated}`,
+        category: 'advice',
+        severity: levelChange ? 'warning' : 'information',
+        title: levelChange ? `Canada's travel advice for ${a.name} changed: ${a.text}${a.regional ? ' (with regional advisories)' : ''}` : `Canada's travel advice for ${a.name} was updated`,
+        summary: levelChange ? `The advice is now "${a.text}". Read the page for what changed and where.` : `${a.updateType}. The advice level stays "${a.text}".`,
+        summary_ai: false,
+        original_url: adviceUrl(a),
+        original_language: 'en',
+        sources: [{ name: 'Travel.gc.ca', url: adviceUrl(a) }],
+        official: true,
+        confirmed: true,
+        starts_at: new Date(now).toISOString(),
+      },
+      levelChange,
+      `Travel advice changed: ${a.name}`,
+      `Canada now says "${a.text}" for ${a.name}.`,
+    );
+  }
+  const next = Object.fromEntries(current.map((a) => [a.iso, { level: a.level, regional: a.regional, updated: a.updated }]));
+  await admin.from('alert_watch').upsert({ trip_id: t.id, advice: next, last_official_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString() });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Requests
+// ---------------------------------------------------------------------------------------------
+
+function ownerFrom(req: Request): string | null {
+  try {
+    const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+    const part = jwt.split('.')[1] ?? '';
+    return JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/').padEnd(part.length + ((4 - (part.length % 4)) % 4), '='))).sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// The owner's session is verified by withSupabase (as in gcal); the owner id is the token's subject.
+const ownerCall = pipeline([withSupabase({ auth: 'user' })], async (req: Request, { supabase: userClient }: { supabase: any }) => {
+  const owner = ownerFrom(req)!;
+  const body = (await req.json().catch(() => null)) as { action?: string; trip_id?: string } | null;
+  try {
+    switch (body?.action) {
+      case 'test_push': {
+        const n = await push(owner, 'Trip Planner', 'Notifications work. Briefings and alerts will arrive like this.', { type: 'test' });
+        if (!n) throw new Plain('No phone is registered for notifications yet. Open the iPhone app and allow notifications.');
+        return json({ sent: n });
+      }
+      case 'briefing_now': {
+        const { data: t } = await userClient.from('trips').select('id').eq('id', body.trip_id ?? '').maybeSingle();
+        if (!t) throw new Plain('Trip not found.');
+        const l = await loadTrip(t.id);
+        if (!l.trip.exact_start_date || !l.trip.exact_end_date) throw new Plain('The trip needs exact dates for briefings.');
+        const due = dueNow(l, new Date());
+        // Written in the background: it can take a minute or two with web research.
+        EdgeRuntime.waitUntil(writeBriefing(l, due, { replace: true }).catch((e) => console.error('briefing_now failed', e)));
+        return json({ started: true, kind: due.kind, for_date: due.forDate });
+      }
+      default:
+        return json({ error: 'Unknown action.' }, 400);
+    }
+  } catch (e) {
+    if (e instanceof Plain) return json({ error: e.message }, 409);
+    console.error('alerts action failed', body?.action, e);
+    return json({ error: 'That did not work. Try again in a minute.' }, 500);
+  }
+});
+
+Deno.serve(async (req: Request) => {
+  if (req.headers.get('x-alerts-cron') !== null) {
+    if (!CRON_SECRET || !sameSecret(req.headers.get('x-alerts-cron'), CRON_SECRET)) return json({ error: 'Not allowed.' }, 401);
+    const body = (await req.json().catch(() => null)) as { action?: string } | null;
+    const now = new Date();
+    // Answer the schedule at once; the work goes on in the background.
+    const work = body?.action === 'urgent' ? urgentCron(now) : body?.action === 'briefings' ? briefingsCron(now) : Promise.resolve();
+    EdgeRuntime.waitUntil(work.catch((e) => console.error('alerts cron failed', body?.action, e)));
+    return json({ ok: true });
+  }
+  const cors = corsHeaders(req.headers.get('origin'));
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  const res = await ownerCall(req);
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(cors)) headers.set(k, v);
+  return new Response(res.body, { status: res.status, headers });
+});

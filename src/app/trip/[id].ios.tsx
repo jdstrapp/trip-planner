@@ -8,7 +8,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActionSheetIOS, ActivityIndicator, Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
@@ -29,6 +29,8 @@ import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
 import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { AlertsView, BriefingCard, NotificationsCard } from '@/features/travel/AlertsScreens';
+import { syncNearby } from '@/features/alerts/nearby';
 import { PlanView } from '@/features/travel/PlanView';
 import { canPlan, planPayload, starPayload, unplanPayload } from '@/features/travel/edits';
 import type { DraftResult } from '@/features/entries/draft';
@@ -106,7 +108,8 @@ function useNow(): { date: string; time: string } {
 }
 
 export default function TripIos() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // entry, go and open come from a notification tap (V3.3): an entry (go = its directions) or the briefings.
+  const { id, entry: entryParam, go, open } = useLocalSearchParams<{ id: string; entry?: string; go?: string; open?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const trip = useTrip(id);
@@ -127,7 +130,7 @@ export default function TripIos() {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
   const [box, setBox] = useState<BoxTarget | null>(null);
-  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about'>(null);
+  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about' | 'alerts'>(null);
   const [planFor, setPlanFor] = useState<Entry | null>(null);
   const [settings, setSettings] = useTravelSettings();
   const qc = useQueryClient();
@@ -240,6 +243,7 @@ export default function TripIos() {
     view === 'map'
       ? { id: 'view', label: 'Itinerary', icon: 'list.bullet', run: () => setSettings({ view: 'itinerary' }) }
       : { id: 'view', label: 'Map', icon: 'map', run: () => setSettings({ view: 'map' }) },
+    { id: 'alerts', label: 'Briefings and alerts', icon: 'bell', run: () => setScreen('alerts') },
     { id: 'tripdays', label: 'Trip days', icon: 'calendar', run: () => setScreen('tripdays') },
     { id: 'guide', label: 'Guide', icon: 'book', run: () => setScreen('guide') },
     { id: 'emergency', label: 'Emergency', icon: 'staroflife.fill', run: () => setScreen('emergency') },
@@ -248,7 +252,7 @@ export default function TripIos() {
     { id: 'trips', label: 'Trips', icon: 'suitcase', run: () => router.replace('/trips') },
   ];
   const refresh = () => {
-    for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile']]) void qc.invalidateQueries({ queryKey: key });
+    for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile'], ['briefings', id], ['trip_alerts', id]]) void qc.invalidateQueries({ queryKey: key });
   };
   // Star, Plan and Unplan (change requests 49 and 50), with the website's rules.
   const context = () => tripContexts(trip.data!.trip, trip.data!.days, trip.data!.places, guides.data ?? []).ctx;
@@ -311,6 +315,40 @@ export default function TripIos() {
   const entrySwipe = useSideSwipe(null, backToList);
   const itinerarySwipe = useSideSwipe(null, backToMap);
   const edgeSwipe = useSideSwipe(null, view === 'itinerary' ? backToMap : selected || dropped ? backToList : prevDay);
+
+  // Nearby alerts (V3.3): a running trip's places are watched on the phone.
+  useEffect(() => {
+    if (trip.data && entries.data) void syncNearby(trip.data.trip, entries.data).catch(() => undefined);
+  }, [trip.data, entries.data]);
+
+  // A notification tap: open the briefings, or the entry (with its directions for Directions).
+  const opened = useRef<string | null>(null);
+  useEffect(() => {
+    const key = `${open ?? ''}|${entryParam ?? ''}|${go ?? ''}`;
+    const list = entries.data;
+    if (key === '||' || opened.current === key || !list) return;
+    // Run after this render (the tap arrives from outside React, like a link).
+    const timer = setTimeout(() => {
+      opened.current = key;
+      if (open === 'alerts') return setScreen('alerts');
+      const e = list.find((x) => x.id === entryParam && !x.archived_at);
+      if (!e) return;
+      openFromItinerary(e, localStart(e)?.date ?? null);
+      if (!go) return;
+      const pin = pinOf(e);
+      const target = mapTarget(e);
+      setBox({
+        name: e.title,
+        dest: { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng },
+        hours: hoursOf(e),
+        copyText: e.local_address || e.address_lookup?.google || e.address || target.query,
+        driver: driverTextFor(e, language),
+        metres: null,
+      });
+    }, 0);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, entryParam, go, entries.data]);
 
   // Offline (or Supabase unreachable): the copy saved on the phone stays on screen.
   const offline = !!(trip.error || entries.error) && !!trip.data && !!entries.data;
@@ -450,6 +488,7 @@ export default function TripIos() {
               {origin.fromHotel ? <Text style={styles.note}>You are away from {place?.name ?? 'this place'}: distances are from your hotel.</Text> : null}
               <View style={styles.fill} {...listSwipe}>
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
+                  {!q ? <BriefingCard tripId={id} today={today} onOpen={() => setScreen('alerts')} /> : null}
                   {rows.length === 0 ? <Text style={styles.note}>{emptyMessage(chips, !!search.trim())}</Text> : null}
                   {rows.map((r, i) => {
                     const lastTop = r.group === 'top' && rows[i + 1] && rows[i + 1].group !== 'top';
@@ -608,7 +647,15 @@ export default function TripIos() {
         onUnplan={() => planFor && change(unplanPayload(planFor, context()), () => setPlanFor(null))}
         onClose={() => setPlanFor(null)}
       />
-      <SettingsView visible={screen === 'settings'} settings={settings} onChange={setSettings} onRefresh={refresh} onClose={() => setScreen(null)} />
+      <SettingsView
+        visible={screen === 'settings'}
+        settings={settings}
+        onChange={setSettings}
+        onRefresh={refresh}
+        onClose={() => setScreen(null)}
+        extra={<NotificationsCard visible={screen === 'settings'} />}
+      />
+      <AlertsView visible={screen === 'alerts'} tripId={id} today={today} onClose={() => setScreen(null)} />
     </View>
   );
 }

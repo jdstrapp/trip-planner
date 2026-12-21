@@ -42,6 +42,7 @@ import { reorderPayloads, type DropSpot } from '@/features/plan/reorder';
 import { MapHidden } from '@/features/maps/ScopeMap';
 import { TripMapPanel } from '@/features/maps/TripMapPanel';
 import { ShareDialog } from '@/features/trip/ShareDialog';
+import { AlertsDialog, useAlertCount } from '@/features/alerts/AlertsDialog';
 import { readEntry, readScope, readView, screenParams } from '@/features/trip/screenState';
 import { Sidebar, type Scope } from '@/features/trip/Sidebar';
 import { TopBanner } from '@/features/trip/TopBanner';
@@ -110,6 +111,8 @@ export default function TripScreen() {
   const [editingTrip, setEditingTrip] = useState(false);
   const [searching, setSearching] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const alertCount = useAlertCount(id);
   const [toast, setToast] = useState<{ message: string; undo?: EntryPayload } | null>(null);
   const [fixedMove, setFixedMove] = useState<{ e: Entry; m: Move } | null>(null);
   const [panes, setPanes] = useState<Panes>(() => readPanes());
@@ -904,6 +907,8 @@ export default function TripScreen() {
           onAdd={() => setAdding({})}
           onShare={() => setSharing(true)}
           onBudget={openBudget}
+          onAlerts={() => setAlertsOpen(true)}
+          alertCount={alertCount}
           published={!!t.published_at}
           compact={!wide}
         />
@@ -943,6 +948,7 @@ export default function TripScreen() {
         />
         <TripEditor visible={editingTrip} trip={t} onClose={() => setEditingTrip(false)} />
         <ShareDialog visible={sharing} trip={t} onClose={() => setSharing(false)} />
+        <AlertsDialog visible={alertsOpen} tripId={t.id} today={today} onClose={() => setAlertsOpen(false)} />
         {guideOverlay}
         {budgetOverlay}
         <OnRequest token={findAsked} run={() => void findPins(scopePlaceId ?? undefined)} />
