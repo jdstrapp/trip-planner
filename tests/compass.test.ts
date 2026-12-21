@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { compassPoint, compassTap, facingText, headingMoved } from '../src/features/travel/compass';
+import { compassPoint, compassTap, facingText, headingMoved, northOnScreen } from '../src/features/travel/compass';
 
 describe('compass (change request 64)', () => {
   it('names the direction the phone faces', () => {
@@ -22,5 +22,12 @@ describe('compass (change request 64)', () => {
     expect(headingMoved(10, 12)).toBe(false);
     expect(headingMoved(359, 3)).toBe(true);
     expect(headingMoved(359, 1)).toBe(false);
+  });
+  it('points to real north as the phone turns (change request 70)', () => {
+    expect(northOnScreen(0, 40)).toBe(0);
+    expect(northOnScreen(166, 0)).toBe(194);
+    expect(northOnScreen(90, 0)).toBe(270);
+    expect(northOnScreen(null, 30)).toBe(330);
+    expect(northOnScreen(null, 0)).toBe(0);
   });
 });

@@ -180,7 +180,7 @@ export default function TripIos() {
     return rows.flatMap((r): MapMark[] => {
       const at = pinOf(r.entry);
       if (!at) return [];
-      if (r.role === 'hotel') return [{ id: r.entry.id, at, label: r.entry.title, kind: 'hotel' }];
+      if (r.role === 'hotel' || r.role === 'checkout') return [{ id: r.entry.id, at, label: r.entry.title, kind: 'hotel' }];
       if (r.role === 'next') return [{ id: r.entry.id, at, label: r.entry.title, kind: 'next' }];
       if (r.time)
         return [
@@ -503,7 +503,7 @@ export default function TripIos() {
                   {rows.map((r, i) => {
                     const lastTop = r.group === 'top' && rows[i + 1] && rows[i + 1].group !== 'top';
                     const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
-                    const tag = r.role === 'next' ? 'NEXT' : r.role === 'hotel' ? 'HOTEL' : r.role === 'journey' ? (r.entry.transport?.transport_mode ?? '').toUpperCase() : null;
+                    const tag = r.role === 'next' ? 'NEXT' : r.role === 'checkout' ? 'CHECK-OUT' : r.role === 'hotel' ? (rows.some((x) => x.role === 'journey') ? 'TONIGHT' : 'HOTEL') : r.role === 'journey' ? (r.entry.transport?.transport_mode ?? '').toUpperCase() : null;
                     const pin = pinOf(r.entry);
                     const target = mapTarget(r.entry);
                     const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
@@ -533,15 +533,19 @@ export default function TripIos() {
                         >
                           <View style={styles.rowTime}>
                             {tag ? <Text style={[styles.tag, r.role === 'next' ? styles.tagNext : styles.tagHotel]}>{tag}</Text> : null}
+                            {/* The map's stop number on its own small line above the time (66, 68). */}
+                            {pinNumber.has(r.entry.id) ? (
+                              <Text style={styles.pinNo} accessibilityLabel={`Map stop ${pinNumber.get(r.entry.id)}`}>
+                                {pinNumber.get(r.entry.id)}
+                              </Text>
+                            ) : null}
                             {r.time ? (
                               <View style={styles.timeLine}>
-                                {pinNumber.has(r.entry.id) ? (
-                                  <Text style={styles.pinNo} accessibilityLabel={`Map stop ${pinNumber.get(r.entry.id)}`}>
-                                    {pinNumber.get(r.entry.id)}
-                                  </Text>
-                                ) : null}
                                 {r.fixed ? <SymbolView name="lock.fill" size={11} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
-                                <Text style={styles.time}>{`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}</Text>
+                                {/* One line always: a long am/pm time shrinks a little (68). */}
+                                <Text style={styles.time} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
+                                  {`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}
+                                </Text>
                               </View>
                             ) : null}
                           </View>
@@ -831,6 +835,7 @@ const styles = StyleSheet.create({
   },
   timeLine: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   pinNo: {
+    alignSelf: 'flex-start',
     minWidth: 14,
     height: 14,
     borderRadius: 7,
@@ -844,11 +849,11 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   rowPressed: { backgroundColor: t.line },
-  rowTime: { width: 76, gap: 2 },
+  rowTime: { width: 86, gap: 2, paddingRight: 4 },
   tag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   tagNext: { color: t.blue },
   tagHotel: { color: t.sub },
-  time: { color: t.ink, fontSize: 14, fontWeight: '700' },
+  time: { color: t.ink, fontSize: 14, fontWeight: '700', flexShrink: 1 },
   rowText: { flex: 1 },
   name: { color: t.ink, fontSize: 16, fontWeight: '600' },
   sub: { color: t.sub, fontSize: 13, marginTop: 1 },

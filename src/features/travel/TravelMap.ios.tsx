@@ -1,8 +1,9 @@
 // iPhone map (V3.1): Google Maps, owner decision Dec 18, 2026. You (blue dot), tonight's hotel
 // (H), the next entry (amber pin), numbered stops and nearby entries (grey dots with names).
 // Hold the map to drop a pin. A compass always shows where north is (tap it to turn north up),
-// and the location button centres the map on you (change requests 60 and 61). The compass also
-// shows the way the phone faces; a tap turns north up, a second tap makes the map turn with you (64).
+// and the location button centres the map on you (change requests 60 and 61). The compass is a
+// red arrow that points to real north as the phone turns, like a hand-held compass, whatever the
+// map does (70); a tap turns north up, a second tap makes the map turn with you (64).
 import { SymbolView } from "expo-symbols";
 import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, useColorScheme, View } from "react-native";
@@ -13,7 +14,7 @@ import { t } from "./theme";
 import { clusterMarks, labelShown, zoomOf } from "./mapLayout";
 import { fitPoints } from "./travel";
 import { Tap } from "./Tap";
-import { compassTap, facingText, type CompassMode } from "./compass";
+import { compassTap, northOnScreen, type CompassMode } from "./compass";
 import { useFacing } from "./useFacing";
 
 // Night map without businesses, like the website's map style (business places hidden). By day:
@@ -295,51 +296,29 @@ export function TravelMap({
       <Tap
         accessibilityRole="button"
         accessibilityLabel={
-          (facing !== null ? `Facing ${facingText(facing)}. ` : "") +
-          (mode === "follow"
-            ? "Map turns with you. Tap for north up"
+          mode === "follow"
+            ? "Compass. The map turns with you. Tap for north up"
             : heading
-              ? `Map turned ${heading} degrees. Tap for north up`
-              : "North is up. Tap to turn the map with you")
+              ? `Compass. Map turned ${heading} degrees. Tap for north up`
+              : "Compass. North is up. Tap to turn the map with you"
         }
         onPress={tapCompass}
         hitSlop={8}
         style={[
           styles.mapBtn,
-          styles.compass,
           mode === "follow" && styles.compassOn,
           { top: topInset + 10 },
         ]}
       >
-        {/* The dial: N, E, S, W turn with the map, the needle points north. */}
-        <View
-          style={[
-            styles.dial,
-            { transform: [{ rotate: `${-heading}deg` }] },
-          ]}
-        >
-          <Text style={[styles.cardinal, styles.cN]}>N</Text>
-          <Text style={[styles.cardinal, styles.cE]}>E</Text>
-          <Text style={[styles.cardinal, styles.cS]}>S</Text>
-          <Text style={[styles.cardinal, styles.cW]}>W</Text>
-        </View>
+        {/* Real north on the screen: from the phone's compass, else the map's north. */}
         <View
           style={{
-            transform: [{ rotate: `${-heading}deg` }],
-            alignItems: "center",
+            transform: [{ rotate: `${northOnScreen(facing, heading)}deg` }],
           }}
         >
-          <SymbolView name="location.north.fill" size={18} tintColor={t.red} />
+          <SymbolView name="location.north.fill" size={22} tintColor={t.red} />
         </View>
       </Tap>
-      {facing !== null ? (
-        <View
-          pointerEvents="none"
-          style={[styles.facing, { top: topInset + 10 + 62 }]}
-        >
-          <Text style={styles.facingText}>{facingText(facing)}</Text>
-        </View>
-      ) : null}
       <Tap
         accessibilityRole="button"
         accessibilityLabel="Centre the map on where you are"
@@ -374,37 +353,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
   },
-  compass: { width: 58, height: 58, borderRadius: 29 },
   compassOn: { borderColor: t.blue, borderWidth: 2 },
-  dial: { position: "absolute", width: 58, height: 58 },
-  cardinal: {
-    position: "absolute",
-    fontSize: 9,
-    fontWeight: "800",
-    color: t.sub,
-    width: 12,
-    textAlign: "center",
-  },
-  cN: { top: 2, left: 23, color: t.red },
-  cE: { right: 2, top: 22 },
-  cS: { bottom: 2, left: 23 },
-  cW: { left: 2, top: 22 },
-  facing: {
-    position: "absolute",
-    right: 12,
-    width: 58,
-    alignItems: "center",
-  },
-  facingText: {
-    fontSize: 11,
-    fontWeight: "700",
-    color: t.ink,
-    backgroundColor: t.panel,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 6,
-    overflow: "hidden",
-  },
   mark: { alignItems: "center", width: 150, paddingTop: 4 },
   markOn: { width: 170 },
   big: { width: 38, height: 38, borderRadius: 19 },

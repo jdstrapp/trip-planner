@@ -29,3 +29,13 @@ export function headingMoved(prev: number | null, next: number): boolean {
   const diff = Math.abs(((next - prev + 540) % 360) - 180);
   return diff >= 3;
 }
+
+/**
+ * Where real north is on the screen, in degrees clockwise from the top (change request 70): the
+ * phone faces "facing", so north is that far the other way. Without the phone's compass, the map's
+ * north (the map turned by "mapHeading").
+ */
+export function northOnScreen(facing: number | null, mapHeading: number): number {
+  const v = facing === null ? -mapHeading : -facing;
+  return Math.round(((v % 360) + 360) % 360);
+}

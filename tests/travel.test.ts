@@ -25,6 +25,7 @@ import {
   toggleChip,
   tripMatches,
   dayHotel,
+  dayHotelRows,
   dayJourneys,
   MEDICAL,
   NEARBY,
@@ -356,11 +357,21 @@ describe('a travel day (change request 53)', () => {
       ['Train to Porto', '18:00'],
     ]);
     const rows = panelRows({ day, entries: all, origin: null, isToday: true, nowTime: '07:00', chips: ['food'], today: day.date });
-    expect(rows.slice(0, 3).map((r) => [r.entry.title, r.group])).toEqual([
-      ['Flight', 'top'],
-      ['Train to Porto', 'top'],
-      ['Lisbon hotel', 'top'],
+    expect(rows.slice(0, 4).map((r) => [r.entry.title, r.role, r.group])).toEqual([
+      ['Lisbon hotel', 'checkout', 'top'],
+      ['Flight', 'journey', 'top'],
+      ['Train to Porto', 'journey', 'top'],
+      ['Porto hotel', 'hotel', 'top'],
     ]);
+  });
+
+  it('shows both hotels on a travel day; on today the check-out goes once the first journey leaves (change request 69)', () => {
+    const titles = (r: { checkout: Entry | null; tonight: Entry | null }) => [r.checkout?.title ?? null, r.tonight?.title ?? null];
+    expect(titles(dayHotelRows(all, day, '2030-04-01', '10:00'))).toEqual(['Lisbon hotel', 'Porto hotel']); // a future day
+    expect(titles(dayHotelRows(all, day, day.date, '08:59'))).toEqual(['Lisbon hotel', 'Porto hotel']);
+    expect(titles(dayHotelRows(all, day, day.date, '09:00'))).toEqual([null, 'Porto hotel']);
+    expect(titles(dayHotelRows([lisbon, porto], day, day.date, '08:00'))).toEqual([null, 'Porto hotel']); // no journey
+    expect(titles(dayHotelRows([lisbon, flight], day, day.date, '08:00'))).toEqual(['Lisbon hotel', null]); // flying home
   });
 
   it("shows this morning's hotel until the first departure, then tonight's", () => {

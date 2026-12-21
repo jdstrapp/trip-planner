@@ -178,7 +178,7 @@ export function leaveBy(start: string, travelMinutes: number, buffer: number): s
 /** One row of the panel. */
 export type PanelRow = {
   entry: Entry;
-  role: 'journey' | 'hotel' | 'next' | 'near';
+  role: 'checkout' | 'journey' | 'hotel' | 'next' | 'near';
   /** top: always shown (journeys, hotel); starred: Shortlisted, Planned, Done; other: Ideas. */
   group: 'top' | 'starred' | 'other';
   /** Local start time on the shown day, if any. */
@@ -215,12 +215,28 @@ export function dayHotel(entries: Entry[], day: TripDay, today: string, nowTime:
   return beforeLeaving ? morning : tonight;
 }
 
+/**
+ * The hotel rows (change request 69, replacing 53's single row): on a day with a flight, train or
+ * ferry, this morning's hotel (check-out) before the journeys and tonight's after them; on today the
+ * check-out row goes once the first journey has left. Any other day: one hotel, tonight's (else
+ * this morning's).
+ */
+export function dayHotelRows(entries: Entry[], day: TripDay, today: string, nowTime: string): { checkout: Entry | null; tonight: Entry | null } {
+  const live = entries.filter((e) => !e.archived_at);
+  const tonight = stayForNight(live, day.date);
+  const morning = stayForNight(live, addDays(day.date, -1));
+  const first = dayJourneys(day, live)[0];
+  if (!first || !morning || morning.id === tonight?.id) return { checkout: null, tonight: tonight ?? morning };
+  const left = day.date < today || (day.date === today && nowTime >= first.time);
+  return { checkout: left ? null : morning, tonight };
+}
+
 /** Starred: the star is on for Shortlisted, Planned and Done (change set B). */
 export const isStarred = (e: Entry) => e.stage !== 'idea';
 
 /**
- * The panel's list (change requests 47, 50 and 53): first, always, the day's flights, trains and
- * ferries and the hotel; then what the chips allow: the next timed entry, the other starred entries
+ * The panel's list (change requests 47, 50, 53 and 69): first, always, the hotels and the day's
+ * flights, trains and ferries (check-out, journeys, tonight); then what the chips allow: the next timed entry, the other starred entries
  * nearest first, then the rest nearest first. "Next" is the first Planned timed entry on the day
  * that has not started (on today only; on another day, the day's first).
  */
@@ -247,12 +263,12 @@ export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng
   const nearest = (a: PanelRow, b: PanelRow) => (a.metres ?? Infinity) - (b.metres ?? Infinity) || a.entry.title.localeCompare(b.entry.title);
 
   const journeys = dayJourneys(day, live).map((j) => row(j.entry, 'journey', 'top'));
-  const hotel = dayHotel(live, day, today, nowTime);
+  const hotels = dayHotelRows(live, day, today, nowTime);
   const topIds = new Set(journeys.map((j) => j.entry.id));
   const timed = live.filter((e) => !e.stay && !topIds.has(e.id) && isPlanned(e) && datedOnDay(day, e) && startOn(e)).sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
   const next = timed.find((e) => !isToday || startOn(e)! >= nowTime) ?? null;
 
-  const seen = new Set<string>([next?.id, hotel?.id].filter(Boolean) as string[]);
+  const seen = new Set<string>([next?.id, hotels.checkout?.id, hotels.tonight?.id].filter(Boolean) as string[]);
   const atPlace = live.filter(
     (e) => !seen.has(e.id) && !e.stay && !e.transport && !e.breakfast_of && (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) && chipMatches(chips, e),
   );
@@ -265,8 +281,10 @@ export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng
     .map((e) => row(e, 'near', 'other'))
     .sort(nearest);
 
-  const out: PanelRow[] = [...journeys];
-  if (hotel) out.push(row(hotel, 'hotel', 'top'));
+  const out: PanelRow[] = [];
+  if (hotels.checkout) out.push(row(hotels.checkout, 'checkout', 'top'));
+  out.push(...journeys);
+  if (hotels.tonight) out.push(row(hotels.tonight, 'hotel', 'top'));
   if (next && chipMatches(chips, next)) out.push(row(next, 'next', 'starred'));
   return [...out, ...starred, ...other];
 }
