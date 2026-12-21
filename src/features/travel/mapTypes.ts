@@ -18,6 +18,8 @@ export type TravelMapProps = {
   bottomInset: number;
   /** Room kept clear at the top for the search bar. */
   topInset?: number;
+  /** Where you are (for the "centre on me" button); null without a location. */
+  you?: LatLng | null;
   onSelect: (id: string) => void;
   onDrop: (at: LatLng) => void;
 };

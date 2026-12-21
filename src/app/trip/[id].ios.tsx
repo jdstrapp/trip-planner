@@ -396,6 +396,7 @@ export default function TripIos() {
           dropped={dropped}
           fitKey={day?.place_id ?? day?.id ?? ''}
           bottomInset={heights[Math.min(level, 1)]}
+          you={you}
           onSelect={(mid) => {
             setDropped(null);
             setSelected(mid);
