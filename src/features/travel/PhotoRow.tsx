@@ -1,7 +1,9 @@
 // A small row of photos on the entry details (change request 55), each with its credit under it;
 // tapping the credit opens the photo's page. Nothing shows when there are no photos. Wikimedia
-// images come from the phone's disk when offline; Google's are shown, never stored.
+// images come from the phone's disk when offline; Google's are shown, never stored. Tapping a
+// photo opens it full screen (change request 63).
 import { Image } from 'expo-image';
+import { useState } from 'react';
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
@@ -10,17 +12,21 @@ import { sidewaysRowTouch } from './swipe';
 import { t } from './theme';
 import { Tap } from './Tap';
 import { usePhotos } from './usePhotos';
+import { PhotoViewer } from './PhotoViewer';
 
 export function PhotoRow({ entry, setting }: { entry: Entry; setting: TravelSettings['googlePhotos'] }) {
   const photos = usePhotos(entry, setting);
+  const [open, setOpen] = useState<number | null>(null);
   if (!photos.length) return null;
   return (
     // The row keeps its own sideways swipe; the entry's back swipe works elsewhere (58).
     <View {...sidewaysRowTouch}>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityLabel={`${photos.length} photos of ${entry.title}`}>
-      {photos.map((p) => (
+      {photos.map((p, i) => (
         <View key={p.uri} style={styles.card}>
-          <Image source={{ uri: p.uri }} style={styles.photo} contentFit="cover" cachePolicy={p.source === 'wikimedia' ? 'disk' : 'memory'} transition={150} accessible={false} />
+          <Tap accessibilityRole="imagebutton" accessibilityLabel={`Photo ${i + 1}, open full screen`} onPress={() => setOpen(i)}>
+            <Image source={{ uri: p.uri }} style={styles.photo} contentFit="cover" cachePolicy={p.source === 'wikimedia' ? 'disk' : 'memory'} transition={150} accessible={false} />
+          </Tap>
           <Tap accessibilityRole="link" disabled={!p.link} onPress={() => p.link && void Linking.openURL(p.link)} hitSlop={4}>
             <Text style={styles.credit} numberOfLines={1}>
               {p.credit}
@@ -29,6 +35,7 @@ export function PhotoRow({ entry, setting }: { entry: Entry; setting: TravelSett
         </View>
       ))}
     </ScrollView>
+    {open !== null ? <PhotoViewer photos={photos} start={open} onClose={() => setOpen(null)} /> : null}
     </View>
   );
 }

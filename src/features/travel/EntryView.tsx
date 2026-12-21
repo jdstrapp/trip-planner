@@ -17,6 +17,7 @@ import { directions } from './getThere';
 import { bufferMinutes, distanceLabel, leaveBy, MODE_ICON, rideApps, shortDuration, type LatLng, type PanelRow, type TravelChoice } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
 import { Tap } from './Tap';
+import { useMoney } from '@/features/money/money';
 import { PhotoRow } from './PhotoRow';
 
 const MODE_WORD = {
@@ -64,6 +65,7 @@ export function EntryView({
   /** A change is being saved. */
   busy?: boolean;
 }) {
+  const money = useMoney();
   const e: Entry = row.entry;
   const pin = e.latitude != null && e.longitude != null && e.pin_status !== 'missing' ? { lat: e.latitude, lng: e.longitude } : null;
   const times = useTravelTimes(origin, pin);
@@ -136,9 +138,9 @@ export function EntryView({
           <Tap
             accessibilityRole="togglebutton"
             accessibilityLabel="Star"
-            accessibilityState={{ checked: e.stage !== 'idea', disabled: busy || e.stage === 'done' }}
+            accessibilityState={{ checked: e.stage !== 'idea', disabled: e.stage === 'done' }}
             accessibilityHint={e.stage === 'done' ? 'Done entries keep their star' : 'Starred places come first on the list'}
-            disabled={busy || e.stage === 'done'}
+            disabled={e.stage === 'done'}
             onPress={onStar}
             hitSlop={6}
             style={styles.star}
@@ -218,7 +220,7 @@ export function EntryView({
       {e.description ? (
         <View style={styles.box}>
           <Text style={styles.boxHead}>KNOW BEFORE YOU GO</Text>
-          <Text style={styles.boxText}>{e.description}</Text>
+          <Text style={styles.boxText}>{money.text(e.description)}</Text>
         </View>
       ) : null}
       <View style={styles.links}>

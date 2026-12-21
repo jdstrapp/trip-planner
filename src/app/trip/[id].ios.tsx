@@ -32,7 +32,9 @@ import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from 
 import { AlertsView, BriefingCard, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
 import { PlanView } from '@/features/travel/PlanView';
-import { canPlan, planPayload, starPayload, unplanPayload } from '@/features/travel/edits';
+import { canPlan, planPayload, unplanPayload } from '@/features/travel/edits';
+import { useQuickStar } from '@/features/travel/useQuickStar';
+import { MoneyProvider, useTripMoney } from '@/features/money/money';
 import type { DraftResult } from '@/features/entries/draft';
 import { TripMenu, type TripMenuItem } from '@/features/travel/TripMenu';
 import { Tap } from '@/features/travel/Tap';
@@ -194,6 +196,9 @@ export default function TripIos() {
     });
   })();
 
+  // The map's stop numbers, shown in small print on their list rows (change request 66).
+  const pinNumber = new Map(marks.flatMap((m) => (m.number ? [[m.id, m.number] as const] : [])));
+
   // An entry opened from the Itinerary or All bookings may not be in the panel's list (a flight,
   // a check-out): show it all the same, and put it on the map.
   const chosen = selected ? (live.find((e) => e.id === selected) ?? null) : null;
@@ -254,8 +259,11 @@ export default function TripIos() {
   const refresh = () => {
     for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile'], ['briefings', id], ['trip_alerts', id]]) void qc.invalidateQueries({ queryKey: key });
   };
+  // Offline (or Supabase unreachable): the copy saved on the phone stays on screen.
+  const offline = !!(trip.error || entries.error) && !!trip.data && !!entries.data;
   // Star, Plan and Unplan (change requests 49 and 50), with the website's rules.
   const context = () => tripContexts(trip.data!.trip, trip.data!.days, trip.data!.places, guides.data ?? []).ctx;
+  const star = useQuickStar(id, context, offline);
   const change = (r: DraftResult, after?: () => void) => {
     if (offline) return Alert.alert('No connection', 'Changes need a connection. Try again when you are online.');
     if (!r.ok) return Alert.alert('Could not save', Object.values(r.errors).join('\n'));
@@ -350,8 +358,8 @@ export default function TripIos() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, entryParam, go, entries.data]);
 
-  // Offline (or Supabase unreachable): the copy saved on the phone stays on screen.
-  const offline = !!(trip.error || entries.error) && !!trip.data && !!entries.data;
+  // Local amounts in descriptions and Guides get an approximate CAD value (change request 67).
+  const money = useTripMoney(id, entries.data, trip.data?.places, guides.data);
   if (trip.isPending || entries.isPending) {
     return (
       <View style={[styles.page, styles.centre]}>
@@ -371,6 +379,7 @@ export default function TripIos() {
   }
 
   return (
+    <MoneyProvider value={money}>
     <View style={styles.page}>
       {view === 'itinerary' ? (
         <View style={{ flex: 1, paddingTop: topBar }} {...itinerarySwipe}>
@@ -439,7 +448,7 @@ export default function TripIos() {
                 settings={settings}
                 onBack={() => setSelected(null)}
                 onMode={(m) => setSettings({ lastMode: m })}
-                onStar={() => change(starPayload(row.entry, context()))}
+                onStar={() => star(row.entry)}
                 onPlan={canPlan(row.entry) ? () => setPlanFor(row.entry) : undefined}
                 busy={save.isPending}
               />
@@ -526,6 +535,11 @@ export default function TripIos() {
                             {tag ? <Text style={[styles.tag, r.role === 'next' ? styles.tagNext : styles.tagHotel]}>{tag}</Text> : null}
                             {r.time ? (
                               <View style={styles.timeLine}>
+                                {pinNumber.has(r.entry.id) ? (
+                                  <Text style={styles.pinNo} accessibilityLabel={`Map stop ${pinNumber.get(r.entry.id)}`}>
+                                    {pinNumber.get(r.entry.id)}
+                                  </Text>
+                                ) : null}
                                 {r.fixed ? <SymbolView name="lock.fill" size={11} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
                                 <Text style={styles.time}>{`${r.fixed ? '' : '~'}${formatTime(r.time, format)}`}</Text>
                               </View>
@@ -658,6 +672,7 @@ export default function TripIos() {
       />
       <AlertsView visible={screen === 'alerts'} tripId={id} today={today} onClose={() => setScreen(null)} />
     </View>
+    </MoneyProvider>
   );
 }
 
@@ -815,8 +830,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   timeLine: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  pinNo: {
+    minWidth: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 1,
+    borderColor: t.pin,
+    color: t.sub,
+    fontSize: 9,
+    fontWeight: '700',
+    lineHeight: 12,
+    textAlign: 'center',
+    overflow: 'hidden',
+  },
   rowPressed: { backgroundColor: t.line },
-  rowTime: { width: 62, gap: 2 },
+  rowTime: { width: 76, gap: 2 },
   tag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
   tagNext: { color: t.blue },
   tagHotel: { color: t.sub },

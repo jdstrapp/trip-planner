@@ -226,7 +226,7 @@ function GuideSection({
               Rule of thumb: {thumb.line}. {SOURCE_LABEL[thumb.used.source]} rate, {formatDate(thumb.used.date)}.
             </Text>
           ) : null}
-          {value ? <Linked text={value} /> : !elsewhere ? <Text style={styles.note}>Nothing here yet. {section.hint}</Text> : null}
+          {value ? <Linked text={money.text(value)} /> : !elsewhere ? <Text style={styles.note}>Nothing here yet. {section.hint}</Text> : null}
           {checked ? (
             <View style={styles.checkRow}>
               <AiDot />

@@ -7,6 +7,7 @@ import { Linking, Platform, Pressable, Share, StyleSheet, Switch, Text, View, ty
 
 import type { Briefing, TripAlert } from '@/data/alerts';
 import { briefingText, type BItem } from '@/domain/briefing';
+import { useMoney } from '@/features/money/money';
 
 export type Palette = { ink: ColorValue; sub: ColorValue; mute: ColorValue; line: ColorValue; panel: ColorValue; accent: ColorValue; warnBg: ColorValue; warnInk: ColorValue };
 
@@ -14,12 +15,13 @@ const SEVERITY: Record<TripAlert['severity'], string> = { warning: 'Warning', ad
 const CATEGORY: Record<TripAlert['category'], string> = { weather: 'Weather', hazard: 'Hazard', advice: 'Official advice', strike: 'Strike', protest: 'Protest', news: 'News' };
 
 function ItemRow({ item, p }: { item: BItem; p: Palette }) {
+  const money = useMoney();
   const time = item.time ? `${item.fixed === false ? '~' : ''}${item.time}` : null;
   return (
     <View style={styles.item}>
       <Text style={[styles.itemText, { color: p.ink }]} selectable>
         {time ? <Text style={{ fontWeight: item.fixed === false ? '400' : '700', color: item.fixed === false ? p.sub : p.ink }}>{time}  </Text> : null}
-        {item.text}
+        {money.text(item.text)}
       </Text>
       {item.label || item.sources?.length ? (
         <View style={styles.meta}>

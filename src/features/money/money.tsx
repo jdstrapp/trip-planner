@@ -7,6 +7,7 @@ import { createContext, type ReactNode, useContext, useMemo } from 'react';
 import type { Entry, Place, PlaceGuide } from '@/data/models';
 import { loadRates } from '@/data/rates';
 import { useProfile } from '@/data/hooks';
+import { withHomeAmounts } from '@/domain/amounts';
 import { homeBracket, placeCurrency, type RateBook, rateBook } from '@/domain/currency';
 
 export type Money = {
@@ -14,10 +15,12 @@ export type Money = {
   book: RateBook;
   /** " (CA$356)" after a price in another currency, at today's rate (or the date's). */
   bracket: (amount: number | string | null | undefined, currency: string | null | undefined, date?: string | null) => string;
+  /** Free text with "(≈ CA$…)" after each local amount it can read (change request 67). */
+  text: (s: string) => string;
 };
 
 const empty = rateBook([]);
-const Ctx = createContext<Money>({ home: 'CAD', book: empty, bracket: () => '' });
+const Ctx = createContext<Money>({ home: 'CAD', book: empty, bracket: () => '', text: (s) => s });
 
 export const useMoney = () => useContext(Ctx);
 
@@ -58,6 +61,6 @@ export function useTripMoney(tripId: string, entries: Entry[] | undefined, place
   });
   return useMemo(() => {
     const book = rateBook(rates.data ?? []);
-    return { home, book, bracket: (amount, currency, date) => homeBracket(book, amount, currency, home, date) };
+    return { home, book, bracket: (amount, currency, date) => homeBracket(book, amount, currency, home, date), text: (s: string) => withHomeAmounts(s, book, home) };
   }, [rates.data, home]);
 }

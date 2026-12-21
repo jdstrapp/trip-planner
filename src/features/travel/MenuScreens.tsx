@@ -17,6 +17,7 @@ import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
 import { t } from './theme';
 import { bookingList, dayOfTrip } from './travel';
 import { Tap } from './Tap';
+import { useMoney } from '@/features/money/money';
 
 /** A full-screen dark page with a title and Done. */
 export function MenuPage({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
@@ -363,6 +364,7 @@ export function GuideView({
   placeKey: string | null;
   onClose: () => void;
 }) {
+  const money = useMoney();
   // A place visited twice (Hanoi) has one Guide: list each place once, in trip order.
   const unique = places
     .slice()
@@ -403,7 +405,7 @@ export function GuideView({
         <Card key={s.key}>
           <Head>{s.title.toUpperCase()}</Head>
           <Text style={styles.local} selectable>
-            {guide![s.key]}
+            {money.text(guide![s.key] ?? '')}
           </Text>
           {guide!.sources?.[s.key] ? <Text style={styles.note}>Source: {guide!.sources[s.key]}</Text> : null}
         </Card>

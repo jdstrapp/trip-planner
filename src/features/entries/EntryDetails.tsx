@@ -897,7 +897,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           ) : null}
 
           {/* 5. Description */}
-          {textRow('description', 'note', { label: 'Description', always: true, multiline: true, display: <Text style={styles.description}>{d.description}</Text> })}
+          {textRow('description', 'note', { label: 'Description', always: true, multiline: true, display: <Text style={styles.description}>{money_.text(d.description)}</Text> })}
 
           {/* 6. Fields of the entry type (change O) */}
           {fields.includes('route') && d.transport && editing !== 'transport' ? (
@@ -1042,7 +1042,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
             display: <Text style={[styles.value, styles.link]}>{shortUrl(d.reserve_url)}</Text>,
             action: <IconButton label="Open the booking page on the provider's site" icon="open" tone="accent" onPress={() => open(d.reserve_url.trim())} />,
           })}
-          {textRow('notes', 'note', { label: 'Notes', multiline: true })}
+          {textRow('notes', 'note', { label: 'Notes', multiline: true, display: <Text style={styles.value}>{money_.text(d.notes)}</Text> })}
           <ActionMenu label="Add detail" items={addItems} />
         </View>
 

@@ -699,7 +699,8 @@ function NsRow({ e, hotels, selected, onSelect, onStar }: { e: Entry; hotels: En
   const near = nearestHotel(e, hotels);
   if (near) facts.push(`${distanceText(near.metres)} from ${near.hotel.title}`);
   if (e.booking_status === 'to_book') facts.push('to book');
-  const desc = (e.description ?? '').replace(/\s+/g, ' ').trim();
+  const money = useMoney();
+  const desc = money.text((e.description ?? '').replace(/\s+/g, ' ').trim());
   return (
     <Pressable
       accessibilityRole="button"
