@@ -48,7 +48,7 @@ export function PlanView({
   const placeName = (d: TripDay) => places.find((p) => p.id === d.place_id)?.name ?? '';
 
   return (
-    <MenuPage visible={visible} title={`Plan · ${title}`} onClose={onClose}>
+    <MenuPage visible={visible} title={`Date · ${title}`} onClose={onClose}>
       <Text style={styles.head}>DAY</Text>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
         {days.map((d) => {
@@ -85,7 +85,7 @@ export function PlanView({
       </Tap>
       {planned ? (
         <Tap accessibilityRole="button" disabled={saving} onPress={onUnplan} style={styles.secondary}>
-          <Text style={styles.secondaryText}>Unplan (keeps the star)</Text>
+          <Text style={styles.secondaryText}>Remove date (keeps the star)</Text>
         </Tap>
       ) : null}
     </MenuPage>

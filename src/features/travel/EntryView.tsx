@@ -4,10 +4,9 @@
 import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
 import { useState } from 'react';
-import { ActionSheetIOS, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ActionSheetIOS, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
-import { BOOKING_LABEL } from '@/domain/entryTypes';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { mapTarget, telUrl } from '@/features/entries/facts';
 import { DriverCard, driverTextFor, type DriverText } from './DriverCard';
@@ -45,6 +44,7 @@ export function EntryView({
   onMode,
   onStar,
   onPlan,
+  onUnplan,
   busy,
 }: {
   row: PanelRow;
@@ -60,8 +60,10 @@ export function EntryView({
   onMode?: (mode: TravelChoice) => void;
   /** Star on or off (change request 50); absent when the entry cannot change here. */
   onStar?: () => void;
-  /** Plan a day and time (change request 49); absent for stays and journeys. */
+  /** Add or change the date and time (change requests 49 and 73); absent for stays and journeys. */
   onPlan?: () => void;
+  /** Remove the date; the star stays (change request 73). */
+  onUnplan?: () => void;
   /** A change is being saved. */
   busy?: boolean;
 }) {
@@ -75,10 +77,13 @@ export function EntryView({
   const fmt = (hhmm: string) => formatTime(hhmm, format);
 
   const leave = isToday && row.time && usual && !fromHotel ? leaveBy(row.time, usual.minutes, bufferMinutes(e)) : null;
-  const booking = e.booking_status === 'booked' || e.booking_status === 'to_book' ? BOOKING_LABEL[e.booking_status] : null;
   const confirmation = e.booking?.confirmation_number ?? null;
 
   const askTheWay = () => setDriver(driverTextFor(e, language));
+  const dated = !!(e.start_at || e.day_id);
+  // Booked (change request 75): the confirmation and where it was booked, on a tap.
+  const showBooking = () =>
+    Alert.alert('Booked', [confirmation ? `Confirmation ${confirmation}` : 'No confirmation number saved', e.booking?.booked_through ? `Booked through ${e.booking.booked_through}` : null].filter(Boolean).join('\n'));
   const dest = {
     query: target.query,
     placeId: target.placeId,
@@ -96,7 +101,7 @@ export function EntryView({
     onMode?.('ride');
     const apps = pin ? rideApps(country, { ...pin, name: e.title }) : [];
     // No ride app works here (or the place has no pin): show a driver the address instead.
-    const options = [...apps.map((a) => `Open ${a.name}`), 'Ask the way (show a driver)', 'Copy the address', 'Cancel'];
+    const options = [...apps.map((a) => `Open ${a.name}`), 'Local (show a driver)', 'Copy the address', 'Cancel'];
     ActionSheetIOS.showActionSheetWithOptions(
       {
         options,
@@ -127,7 +132,14 @@ export function EntryView({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.body}>
+    <ScrollView
+      contentContainerStyle={styles.body}
+      alwaysBounceVertical
+      // Pull the details down from the top to go back to the list (change request 71).
+      onScrollEndDrag={(ev) => {
+        if (ev.nativeEvent.contentOffset.y < -70) onBack();
+      }}
+    >
       <Tap accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onBack} style={styles.back}>
         <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
         <Text style={styles.backText}>List</Text>
@@ -152,13 +164,20 @@ export function EntryView({
       <View style={styles.metaRow}>
         {e.type ? <Text style={styles.meta}>{e.type} ·</Text> : null}
         {row.time ? (
-          <View style={styles.metaRow}>
+          // Tap the time to change the date and time (change request 73).
+          <Tap accessibilityRole="button" accessibilityHint={onPlan ? 'Changes the date and time' : undefined} disabled={!onPlan} onPress={onPlan} style={styles.metaRow}>
             {row.fixed ? <SymbolView name="lock.fill" size={12} tintColor={t.sub} accessibilityLabel="Fixed time" /> : null}
-            <Text style={styles.meta}>
+            <Text style={[styles.meta, onPlan && styles.metaLink]}>
               {row.fixed ? '' : '~'}
-              {fmt(row.time)} ·
+              {fmt(row.time)}
             </Text>
-          </View>
+            <Text style={styles.meta}>·</Text>
+          </Tap>
+        ) : dated && onPlan ? (
+          <Tap accessibilityRole="button" onPress={onPlan} style={styles.metaRow}>
+            <Text style={[styles.meta, styles.metaLink]}>Set time</Text>
+            <Text style={styles.meta}>·</Text>
+          </Tap>
         ) : null}
         <Text style={styles.meta}>{distanceLabel(row.metres, settings.units) + (row.metres != null && fromHotel ? ' from your hotel' : '')}</Text>
       </View>
@@ -187,48 +206,55 @@ export function EntryView({
       </View>
       {!pin ? <Text style={styles.note}>Not on the map yet: directions search by the address.</Text> : null}
 
-      <View style={styles.small}>
-        <Tap accessibilityRole="button" onPress={askTheWay} style={[styles.smallBtn, styles.iconBtn]}>
-          <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
-          <Text style={styles.smallText}>Ask the way</Text>
-        </Tap>
-        {onPlan ? (
-          <Tap accessibilityRole="button" disabled={busy} onPress={onPlan} style={[styles.smallBtn, styles.iconBtn]}>
-            <SymbolView name="calendar.badge.clock" size={16} tintColor={t.ink} />
-            <Text style={styles.smallText}>{row.entry.start_at || row.entry.day_id ? 'Change time' : 'Plan'}</Text>
-          </Tap>
-        ) : null}
-        {bookUrl ? (
-          <Tap
-            accessibilityRole="link"
-            accessibilityLabel={`Book ${e.title} on its website`}
-            onPress={() => void Linking.openURL(bookUrl)}
-            style={[styles.smallBtn, styles.bookBtn, styles.iconBtn]}
-          >
-            <Text style={[styles.smallText, styles.bookText]}>Book</Text>
-            <SymbolView name="arrow.up.right" size={13} tintColor={t.onBlue} />
-          </Tap>
-        ) : null}
-      </View>
-
-      {booking || confirmation ? (
-        <View style={styles.box}>
-          <Text style={styles.boxHead}>BOOKING</Text>
-          <Text style={styles.boxText}>{[booking, confirmation ? `Confirmation ${confirmation}` : null, e.booking?.booked_through].filter(Boolean).join(' · ')}</Text>
-        </View>
-      ) : null}
       {e.description ? (
         <View style={styles.box}>
           <Text style={styles.boxHead}>KNOW BEFORE YOU GO</Text>
           <Text style={styles.boxText}>{money.text(e.description)}</Text>
         </View>
       ) : null}
-      <View style={styles.links}>
-        {e.phone ? (
-          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(telUrl(e.phone!))} style={styles.link}>
-            <Text style={styles.linkText}>Call</Text>
+      {/* Under the description (change request 76): Local, the date, Call, Reserve or Booked; then Website and Copy address. */}
+      <View style={styles.small}>
+        <Tap accessibilityRole="button" accessibilityLabel="Local: show the name and address in the local language" onPress={askTheWay} style={[styles.smallBtn, styles.iconBtn]}>
+          <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
+          <Text style={styles.smallText}>Local</Text>
+        </Tap>
+        {onPlan && !dated ? (
+          <Tap accessibilityRole="button" disabled={busy} onPress={onPlan} style={[styles.smallBtn, styles.iconBtn]}>
+            <SymbolView name="calendar.badge.plus" size={16} tintColor={t.ink} />
+            <Text style={styles.smallText}>Add date</Text>
           </Tap>
         ) : null}
+        {onPlan && dated && onUnplan ? (
+          <Tap accessibilityRole="button" accessibilityHint="The star stays on" disabled={busy} onPress={onUnplan} style={[styles.smallBtn, styles.iconBtn]}>
+            <SymbolView name="calendar.badge.minus" size={16} tintColor={t.ink} />
+            <Text style={styles.smallText}>Remove date</Text>
+          </Tap>
+        ) : null}
+        {e.phone ? (
+          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(telUrl(e.phone!))} style={[styles.smallBtn, styles.iconBtn]}>
+            <SymbolView name="phone.fill" size={15} tintColor={t.ink} />
+            <Text style={styles.smallText}>Call</Text>
+          </Tap>
+        ) : null}
+        {e.booking_status === 'booked' ? (
+          <Tap accessibilityRole="button" accessibilityHint="Shows the confirmation" onPress={showBooking} style={[styles.smallBtn, styles.bookedBtn, styles.iconBtn]}>
+            <SymbolView name="checkmark.seal.fill" size={15} tintColor={t.green} />
+            <Text style={[styles.smallText, styles.bookedText]}>Booked</Text>
+          </Tap>
+        ) : e.booking_status === 'to_book' ? (
+          <Tap
+            accessibilityRole="link"
+            accessibilityLabel={bookUrl ? `Reserve ${e.title} on its website` : 'Reserve: no booking link saved'}
+            disabled={!bookUrl}
+            onPress={() => bookUrl && void Linking.openURL(bookUrl)}
+            style={[styles.smallBtn, styles.bookBtn, styles.iconBtn, !bookUrl && { opacity: 0.6 }]}
+          >
+            <Text style={[styles.smallText, styles.bookText]}>Reserve</Text>
+            {bookUrl ? <SymbolView name="arrow.up.right" size={13} tintColor={t.onBlue} /> : null}
+          </Tap>
+        ) : null}
+      </View>
+      <View style={styles.links}>
         {e.website ? (
           <Tap accessibilityRole="link" onPress={() => void Linking.openURL(e.website!)} style={styles.link}>
             <Text style={styles.linkText}>Website</Text>
@@ -270,7 +296,7 @@ const styles = StyleSheet.create({
   modeLabel: { color: t.sub, fontSize: 11, fontWeight: '600' },
   modeTime: { color: t.ink, fontSize: 13, fontWeight: '700' },
   note: { color: t.mute, fontSize: 13 },
-  small: { flexDirection: 'row', gap: 8 },
+  small: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   smallBtn: {
     minHeight: 44,
     paddingHorizontal: 16,
@@ -283,6 +309,9 @@ const styles = StyleSheet.create({
   smallText: { color: t.ink, fontSize: 15, fontWeight: '700' },
   bookBtn: { backgroundColor: t.blue, borderColor: t.blue },
   bookText: { color: t.onBlue },
+  bookedBtn: { backgroundColor: t.greenTint, borderColor: t.green },
+  bookedText: { color: t.green },
+  metaLink: { color: t.blue },
   box: { borderRadius: 14, backgroundColor: t.chip, padding: 12, gap: 4 },
   boxHead: {
     color: t.mute,

@@ -527,3 +527,10 @@ export function spokenAddress(address: string): string {
   }
   return parts.join(', ');
 }
+
+/** The entry a swipe goes to on the details (change request 71): the next (+1) or previous (-1) on the list; null at either end or off the list. */
+export function neighbourId(ids: readonly string[], current: string | null, by: 1 | -1): string | null {
+  const i = current ? ids.indexOf(current) : -1;
+  if (i < 0) return null;
+  return ids[i + by] ?? null;
+}

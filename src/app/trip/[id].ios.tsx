@@ -29,7 +29,7 @@ import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
 import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
-import { AlertsView, BriefingCard, NotificationsCard } from '@/features/travel/AlertsScreens';
+import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
 import { PlanView } from '@/features/travel/PlanView';
 import { canPlan, planPayload, unplanPayload } from '@/features/travel/edits';
@@ -52,6 +52,7 @@ import {
   CHIPS,
   countryOf,
   dayHotel,
+  neighbourId,
   dayOfTrip,
   distanceLabel,
   distanceOrigin,
@@ -238,7 +239,7 @@ export default function TripIos() {
     setSearch('');
     setDropped(null);
     setSelected(e.id);
-    setLevel(1);
+    setLevel((l) => Math.max(l, 1) as SheetLevel);
     setSettings({ view: 'map' });
   };
 
@@ -300,8 +301,8 @@ export default function TripIos() {
     });
   };
 
-  // Sideways swipes (change request 37): ← next day, → previous day; on an entry → back to the
-  // list; on the Itinerary → back to the map. The iPhone's own back swipe is off for this screen.
+  // Sideways swipes (change request 37): ← next day, → previous day; on an entry, the next or
+  // previous entry (71); on the Itinerary → back to the map. The iPhone's own back swipe is off for this screen.
   const goDay = useCallback(
     (by: number) => {
       const d = days[dayIndex + by];
@@ -319,10 +320,22 @@ export default function TripIos() {
     setDropped(null);
   }, []);
   const backToMap = useCallback(() => setSettings({ view: 'map' }), [setSettings]);
+  // On an entry (change request 71): ← the next entry on the list, → the previous one; nothing at
+  // either end. Back to the list: ‹ List, or pull the details down.
+  const goEntry = (by: 1 | -1) => {
+    const to = neighbourId(
+      rows.map((r) => r.entry.id),
+      selected,
+      by,
+    );
+    if (to) setSelected(to);
+  };
+  const nextEntry = () => goEntry(1);
+  const prevEntry = () => goEntry(-1);
   const listSwipe = useSideSwipe(nextDay, prevDay);
-  const entrySwipe = useSideSwipe(null, backToList);
+  const entrySwipe = useSideSwipe(nextEntry, prevEntry);
   const itinerarySwipe = useSideSwipe(null, backToMap);
-  const edgeSwipe = useSideSwipe(null, view === 'itinerary' ? backToMap : selected || dropped ? backToList : prevDay);
+  const edgeSwipe = useSideSwipe(null, view === 'itinerary' ? backToMap : selected ? prevEntry : dropped ? backToList : prevDay);
 
   // Nearby alerts (V3.3): a running trip's places are watched on the phone.
   useEffect(() => {
@@ -409,12 +422,12 @@ export default function TripIos() {
           onSelect={(mid) => {
             setDropped(null);
             setSelected(mid);
-            setLevel(1);
+            setLevel((l) => Math.max(l, 1) as SheetLevel);
           }}
           onDrop={(at) => {
             setSelected(null);
             setDropped(at);
-            setLevel(1);
+            setLevel((l) => Math.max(l, 1) as SheetLevel);
           }}
         />
       ) : null}
@@ -450,6 +463,7 @@ export default function TripIos() {
                 onMode={(m) => setSettings({ lastMode: m })}
                 onStar={() => star(row.entry)}
                 onPlan={canPlan(row.entry) ? () => setPlanFor(row.entry) : undefined}
+                onUnplan={canPlan(row.entry) ? () => change(unplanPayload(row.entry, context())) : undefined}
                 busy={save.isPending}
               />
             </View>
@@ -498,7 +512,7 @@ export default function TripIos() {
               {origin.fromHotel ? <Text style={styles.note}>You are away from {place?.name ?? 'this place'}: distances are from your hotel.</Text> : null}
               <View style={styles.fill} {...listSwipe}>
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
-                  {!q ? <BriefingCard tripId={id} today={today} onOpen={() => setScreen('alerts')} /> : null}
+                  {!q ? <AlertsCard tripId={id} onOpen={() => setScreen('alerts')} /> : null}
                   {rows.length === 0 ? <Text style={styles.note}>{emptyMessage(chips, !!search.trim())}</Text> : null}
                   {rows.map((r, i) => {
                     const lastTop = r.group === 'top' && rows[i + 1] && rows[i + 1].group !== 'top';
@@ -527,7 +541,7 @@ export default function TripIos() {
                           accessibilityRole="button"
                           onPress={() => {
                             setSelected(r.entry.id);
-                            setLevel(1);
+                            setLevel((l) => Math.max(l, 1) as SheetLevel);
                           }}
                           style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
                         >

@@ -19,29 +19,38 @@ const KIND = { daily: 'Daily briefing', weekly: 'Weekly briefing' } as const;
 const whenLine = (b: Briefing) => `${KIND[b.kind]} · ${formatDate(b.for_date, { weekday: true })}`;
 
 /** Top of the panel: today's (or this week's) briefing headline and any current warnings. */
-export function BriefingCard({ tripId, today, onOpen }: { tripId: string; today: string; onOpen: () => void }) {
-  const briefings = useBriefings(tripId);
+/**
+ * Urgent alerts at the top of the list (change request 77): the daily briefing no longer shows here
+ * (it is in Menu > Briefings and alerts and comes as a notification). Each alert has an X that
+ * clears it to Dismissed, where it can be brought back.
+ */
+export function AlertsCard({ tripId, onOpen }: { tripId: string; onOpen: () => void }) {
   const alerts = useTripAlerts(tripId);
-  const b = currentBriefing(briefings.data, today);
-  const warnings = currentAlerts(alerts.data).filter((a) => a.severity !== 'information');
-  if (!b && !warnings.length) return null;
+  const dismiss = useDismiss(tripId);
+  const warnings = currentAlerts(alerts.data).filter((a) => a.severity !== 'information' && !a.dismissed_at);
+  if (!warnings.length) return null;
   return (
-    <Tap accessibilityRole="button" accessibilityHint="Opens briefings and alerts" onPress={onOpen} style={({ pressed }) => [styles.card, warnings.length ? styles.cardWarn : null, pressed && { opacity: 0.7 }]}>
-      <SymbolView name={warnings.length ? 'exclamationmark.triangle.fill' : 'newspaper'} size={18} tintColor={warnings.length ? t.amber : t.blue} />
-      <View style={{ flex: 1 }}>
-        {warnings.length ? (
-          <Text style={styles.cardTitle} numberOfLines={2}>
-            {warnings.length === 1 ? warnings[0].title : `${warnings.length} alerts: ${warnings[0].title}`}
-          </Text>
-        ) : null}
-        {b ? (
-          <Text style={warnings.length ? styles.cardSub : styles.cardTitle} numberOfLines={2}>
-            {b.status === 'writing' ? 'Briefing being written…' : b.title}
-          </Text>
-        ) : null}
-      </View>
-      <SymbolView name="chevron.right" size={13} tintColor={t.sub} />
-    </Tap>
+    <View style={{ gap: 6 }}>
+      {warnings.map((a) => (
+        <View key={a.id} style={[styles.card, styles.cardWarn]}>
+          <Tap accessibilityRole="button" accessibilityHint="Opens briefings and alerts" onPress={onOpen} style={({ pressed }) => [styles.cardMain, pressed && { opacity: 0.7 }]}>
+            <SymbolView name="exclamationmark.triangle.fill" size={18} tintColor={t.amber} />
+            <Text style={[styles.cardTitle, { flex: 1 }]} numberOfLines={2}>
+              {a.title}
+            </Text>
+          </Tap>
+          <Tap
+            accessibilityRole="button"
+            accessibilityLabel={`Clear the alert: ${a.title}`}
+            hitSlop={8}
+            onPress={() => dismiss.mutate({ table: 'trip_alerts', id: a.id, dismissed: true }, { onError: (e) => Alert.alert('Could not clear the alert', e.message) })}
+            style={styles.clear}
+          >
+            <SymbolView name="xmark" size={14} tintColor={t.sub} />
+          </Tap>
+        </View>
+      ))}
+    </View>
   );
 }
 
@@ -209,6 +218,8 @@ export function NotificationsCard({ visible }: { visible: boolean }) {
 }
 
 const styles = StyleSheet.create({
+  cardMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  clear: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',

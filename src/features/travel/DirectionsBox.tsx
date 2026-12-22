@@ -144,7 +144,7 @@ export function DirectionsBox({
           {target.driver ? (
             <Tap accessibilityRole="button" onPress={() => setDriver(target.driver)} style={[styles.small, styles.iconBtn]}>
               <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
-              <Text style={styles.smallText}>Ask the way</Text>
+              <Text style={styles.smallText}>Local</Text>
             </Tap>
           ) : null}
           <Tap
