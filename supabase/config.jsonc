@@ -471,7 +471,9 @@
     "rates": { "verify_jwt": false },
     // V3.3 alerts and briefings: the schedules carry no user token. The function checks the shared
     // schedule secret, or (withSupabase auth: user) the owner's session.
-    "alerts": { "verify_jwt": false }
+    "alerts": { "verify_jwt": false },
+    // Test sign-in for Claude's test runs: checks its own secret header and signs in only the test account.
+    "test-login": { "verify_jwt": false }
   },
 
   "edge_runtime": {
