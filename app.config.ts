@@ -17,5 +17,36 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         isIosBackgroundLocationEnabled: true,
       },
     ],
+    // V3.4: What's this? and the journal use the camera and Photos; the widget and Share are their
+    // own small iOS targets that share an app group with the app.
+    [
+      'expo-image-picker',
+      {
+        cameraPermission: "Trip Planner takes a photo when you ask What's this? or add to your journal.",
+        photosPermission: "Trip Planner opens the photo you choose for What's this? or your journal.",
+        microphonePermission: false,
+      },
+    ],
+    [
+      'expo-media-library',
+      {
+        photosPermission: 'Trip Planner puts your journal photos in an album for the trip, so Google Photos can back them up. It does not look at your other photos.',
+        savePhotosPermission: 'Trip Planner saves your journal photos to Photos, so Google Photos can back them up.',
+      },
+    ],
+    [
+      'expo-widgets',
+      {
+        widgets: [
+          {
+            name: 'NextUp',
+            displayName: 'Next up',
+            description: 'The next thing on your trip, and tonight’s hotel.',
+            ios: { supportedFamilies: ['systemMedium'] },
+          },
+        ],
+      },
+    ],
+    ['expo-sharing', { ios: { enabled: true, activationRule: { supportsText: true, supportsWebUrlWithMaxCount: 1 } } }],
   ],
 });

@@ -8,6 +8,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button } from '@/components/ui';
 import { clearSavedLegs } from '@/data/maps';
 import { PushListener } from '@/features/alerts/push';
+import { clearWidget } from '@/features/widget/sync';
 import { clearOfflineCopy, startOfflineCopy } from '@/features/travel/offlineSync';
 import { installErrorLog, logError } from '@/lib/errorLog';
 import { postChanged, useWindowMessages } from '@/lib/windows';
@@ -79,6 +80,8 @@ function RootNavigator() {
       <Stack.Protected guard={signedIn}>
         <Stack.Screen name="trips" options={{ title: 'Trips · Trip Planner' }} />
         <Stack.Screen name="trip/[id]" options={{ title: 'Trip · Trip Planner', gestureEnabled: false }} />
+        {/* iPhone: what another app shared (V3.4). */}
+        <Stack.Screen name="share" options={{ title: 'Save to a trip · Trip Planner' }} />
         <Stack.Screen name="window" options={{ title: 'Trip Planner' }} />
         <Stack.Screen name="google-callback" options={{ title: 'Google Calendar · Trip Planner' }} />
       </Stack.Protected>
@@ -110,6 +113,7 @@ export default function RootLayout() {
             queryClient.clear();
             clearSavedLegs();
             void clearOfflineCopy();
+            clearWidget();
           }}
         >
           <StatusBar style={Platform.OS === 'ios' ? 'auto' : 'dark'} />

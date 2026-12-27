@@ -14,7 +14,7 @@ import { ActionSheetIOS, ActivityIndicator, Alert, Linking, ScrollView, StyleShe
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 
-import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
+import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip, useTrips } from '@/data/hooks';
 import type { Entry, TripDay } from '@/data/models';
 import { formatDate, todayIn } from '@/domain/dates';
 import { weekdayOf } from '@/domain/hours';
@@ -32,6 +32,8 @@ import { EntryView } from '@/features/travel/EntryView';
 import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
 import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
+import { syncWidget } from '@/features/widget/sync';
+import { widgetTrip } from '@/domain/widget';
 import { PlanView } from '@/features/travel/PlanView';
 import { useJournal } from '@/data/journal';
 import { stars, withQueued } from '@/domain/journal';
@@ -396,6 +398,15 @@ export default function TripIos() {
   useEffect(() => {
     if (trip.data && entries.data) void syncNearby(trip.data.trip, entries.data).catch(() => undefined);
   }, [trip.data, entries.data]);
+
+  // The Home Screen widget (V3.4) shows the running trip, else the next one.
+  const trips = useTrips();
+  const forWidget = widgetTrip(trips.data ?? [], today)?.id === id;
+  useEffect(() => {
+    if (!forWidget || !trip.data?.trip.exact_start_date || !entries.data || !guides.data) return;
+    const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data);
+    syncWidget({ trip: trip.data.trip, entries: entries.data, now: new Date(), format, units: settings.units, zoneOn: ctx.zoneOn! });
+  }, [forWidget, trip.data, entries.data, guides.data, format, settings.units]);
 
   // A notification tap: open the briefings, or the entry (with its directions for Directions).
   const opened = useRef<string | null>(null);
