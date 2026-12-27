@@ -6,6 +6,8 @@
 //   * urgent (every 15 minutes): from 2 days before a trip to its end, reads the official feeds
 //     (USGS earthquakes, GDACS disasters, Canada's travel advice), keeps items that touch a
 //     planned entry by place and date (code), stores them and pushes the ones that matter.
+//     Three times a day it also looks for strikes and protests (news.ts; owner, Dec 27, 2026):
+//     Claude searches the news, code keeps those at the trip's own places and times.
 //   * the owner's own calls: a test notification, and "write today's briefing now".
 // Schedules call it with the shared cron secret (GCAL_CRON_SECRET). Owner calls need their sign-in.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
@@ -54,6 +56,24 @@ import {
   type PushData,
 } from './logic.ts';
 import { BRIEFING_MODEL, DAILY_SCHEMA, dailyFormatPrompt, dailyResearchPrompt, FORMAT_SYSTEM, localLanguage, WEEKLY_SCHEMA, weeklyFormatPrompt, weeklyResearchPrompt } from './prompts.ts';
+import {
+  CALLED_OFF,
+  cleanNews,
+  instantOf,
+  NEWS_SCHEMA,
+  newsDue,
+  newsFormatPrompt,
+  newsKey,
+  newsPrompt,
+  newsStep,
+  occasions,
+  sameStory,
+  touchedBy,
+  touchedText,
+  whereNow,
+  type KnownAlert,
+  type NewsItem,
+} from './news.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -84,7 +104,7 @@ class Plain extends Error {}
 
 type TripRow = BTrip & { id: string; owner_id: string; archived_at: string | null };
 type PlaceRow = { id: string; name: string; country: string | null; first_day: string | null; last_day: string | null; sort_order: number };
-type DayRow = { date: string; place_id: string | null };
+type DayRow = { id: string; date: string; place_id: string | null };
 type Loaded = { trip: TripRow; places: PlaceRow[]; days: DayRow[]; entries: BEntry[] };
 
 const one = <T,>(v: T | T[] | null | undefined): T | null => (Array.isArray(v) ? v[0] ?? null : v ?? null);
@@ -93,7 +113,7 @@ async function loadTrip(tripId: string): Promise<Loaded> {
   const [trip, places, days, entries] = await Promise.all([
     admin.from('trips').select('id,owner_id,name,exact_start_date,exact_end_date,home_time_zone,archived_at').eq('id', tripId).single(),
     admin.from('places').select('id,name,country,first_day,last_day,sort_order').eq('trip_id', tripId).order('sort_order'),
-    admin.from('trip_days').select('date,place_id').eq('trip_id', tripId).order('date'),
+    admin.from('trip_days').select('id,date,place_id').eq('trip_id', tripId).order('date'),
     admin.from('entries').select(ENTRY_SELECT).eq('trip_id', tripId),
   ]);
   for (const r of [trip, places, days, entries]) if (r.error) throw r.error;
@@ -341,6 +361,11 @@ async function saveAlert(trip: TripRow, row: Record<string, unknown>, shouldPush
 async function urgentCron(now: Date) {
   const trips = (await activeTrips(now)).filter((t) => watchingAlerts(t, now));
   if (!trips.length) return;
+  await officialCheck(trips, now);
+  for (const t of trips) await newsCheck(t, now).catch((e) => console.error('news check failed', t.id, e));
+}
+
+async function officialCheck(trips: TripRow[], now: Date) {
   const [quakes, disasters, advice] = await Promise.all([
     getJson(USGS_FEED).then(usgsItems).catch((e) => (console.error('usgs', e), [] as FeedItem[])),
     getText(GDACS_FEED).then(gdacsItems).catch((e) => (console.error('gdacs', e), [] as FeedItem[])),
@@ -422,6 +447,108 @@ async function checkAdvice(t: TripRow, l: Loaded, feed: unknown, now: Date) {
   }
   const next = Object.fromEntries(current.map((a) => [a.iso, { level: a.level, regional: a.regional, updated: a.updated }]));
   await admin.from('alert_watch').upsert({ trip_id: t.id, advice: next, last_official_at: new Date(now).toISOString(), updated_at: new Date(now).toISOString() });
+}
+
+// ---------------------------------------------------------------------------------------------
+// Urgent alerts: strikes and protests at the trip's own places and times (news.ts)
+// ---------------------------------------------------------------------------------------------
+
+/** Takes the look for this trip, so two runs never do it twice. False: another run has it. */
+async function claimNews(tripId: string, before: string | null, at: string): Promise<boolean> {
+  await admin.from('alert_watch').upsert({ trip_id: tripId }, { onConflict: 'trip_id', ignoreDuplicates: true });
+  const q = admin.from('alert_watch').update({ last_news_at: at }).eq('trip_id', tripId);
+  const { data, error } = await (before ? q.eq('last_news_at', before) : q.is('last_news_at', null)).select('trip_id');
+  if (error) throw error;
+  return !!data?.length;
+}
+
+async function newsCheck(t: TripRow, now: Date) {
+  // A trip with a cap on its briefings (a test trip) costs nothing here either.
+  if (!anthropic || BRIEFING_LIMITS.has(t.id)) return;
+  const l = await loadTrip(t.id);
+  const here = whereNow(l.trip, l.entries, now);
+  const { data: watch, error } = await admin.from('alert_watch').select('last_news_at').eq('trip_id', t.id).maybeSingle();
+  if (error) throw error;
+  const before = (watch as { last_news_at: string | null } | null)?.last_news_at ?? null;
+  if (!newsDue(here, before)) return;
+  const all = occasions(l.trip, l.entries, l.days, l.places, now, here.date);
+  if (!all.length) return;
+  if (!(await claimNews(t.id, before, now.toISOString()))) return;
+  try {
+    await findNews(t, l, all, here);
+  } catch (e) {
+    // One more try at the next run, only within the first half hour of the slot.
+    if (here.minute < 30) await admin.from('alert_watch').update({ last_news_at: before }).eq('trip_id', t.id);
+    throw e;
+  }
+}
+
+async function findNews(t: TripRow, l: Loaded, all: ReturnType<typeof occasions>, here: { date: string; zone: string }) {
+  const { data, error } = await admin
+    .from('trip_alerts')
+    .select('id,source_key,category,severity,title,starts_at,ends_at,latitude,longitude')
+    .eq('trip_id', t.id)
+    .eq('source', 'news')
+    .gte('ends_at', new Date(Date.parse(`${here.date}T00:00:00Z`) - 86_400_000).toISOString());
+  if (error) throw error;
+  const known = (data ?? []) as KnownAlert[];
+  const until = addDays(here.date, 7);
+  const places = l.places
+    .map((p) => ({ p, dates: l.days.filter((d) => d.place_id === p.id && d.date >= here.date && d.date <= until).map((d) => d.date) }))
+    .filter((x) => x.dates.length)
+    .map(({ p, dates }) => ({ name: p.name, country: p.country, dates: dates.length > 1 ? `${dates[0]} to ${dates[dates.length - 1]}` : dates[0] }));
+  const journeys = l.entries
+    .filter((e) => all.some((o) => o.entryId === e.id && o.kind === 'journey'))
+    .map((e) => `${e.transport!.transport_mode} ${[e.transport!.origin, e.transport!.destination].filter(Boolean).join(' to ')} on ${all.find((o) => o.entryId === e.id)!.first}${e.transport!.provider_number ? ` (${e.transport!.provider_number})` : ''}`);
+  const notes = await research(newsPrompt({ today: here.date, places, journeys, known: known.map((k) => ({ key: k.source_key, title: k.title })) }), 5);
+  const { items } = await format<{ items: NewsItem[] }>(NEWS_SCHEMA, newsFormatPrompt(notes, here.date));
+  for (const item of cleanNews(items)) {
+    if (item.to_date < here.date) continue;
+    await keepNews(t, item, touchedBy(item, all), known, here.zone);
+  }
+}
+
+async function keepNews(t: TripRow, item: NewsItem, hit: ReturnType<typeof occasions>, known: KnownAlert[], zoneHere: string) {
+  const old = sameStory(item, known);
+  const step = newsStep(item, hit.length, old);
+  if (step.action === 'skip') return;
+  const zone = hit.find((o) => o.zone)?.zone ?? zoneHere;
+  const text = touchedText(hit);
+  const facts = {
+    summary: item.summary || null,
+    summary_ai: true,
+    original_url: item.sources[0].url,
+    sources: item.sources,
+    source_count: step.count,
+    official: step.official,
+    confirmed: step.confirmed,
+    checked_at: new Date().toISOString(),
+  };
+  const place = {
+    starts_at: instantOf(item.from_date, item.from_time ?? '00:00', zone),
+    ends_at: instantOf(item.to_date, item.to_time ?? '23:59', zone),
+    latitude: item.points[0]?.lat ?? null,
+    longitude: item.points[0]?.lng ?? null,
+    affected_entry_ids: [...new Set(hit.map((o) => o.entryId))],
+    affected_text: text,
+  };
+  const pushTitle = item.category === 'strike' ? 'Strike affects your plans' : 'Protest near your plans';
+  if (step.action === 'save') {
+    const title = step.confirmed ? item.title : `Unconfirmed reports: ${item.title}`;
+    await saveAlert(t, { source: 'news', source_key: newsKey(item), category: item.category, severity: step.severity, title, ...facts, ...place }, step.push, pushTitle, `${item.title}. Affects: ${text}`);
+    return;
+  }
+  const off = step.action === 'call_off';
+  const title = off ? `${CALLED_OFF}${old!.title}` : step.confirmed ? item.title : `Unconfirmed reports: ${item.title}`;
+  const { error } = await admin
+    .from('trip_alerts')
+    // A confirmed or called-off story shows again even if its earlier version was dismissed.
+    .update({ title, severity: step.severity, ...facts, ...(off ? {} : place), ...(step.action === 'update' ? {} : { dismissed_at: null }) })
+    .eq('id', old!.id);
+  if (error) throw error;
+  if (!step.push) return;
+  const n = await push(t.owner_id, off ? `${item.category === 'strike' ? 'Strike' : 'Protest'} called off` : pushTitle, off ? old!.title : `${item.title}. Affects: ${text}`, { type: 'alert', trip_id: t.id, id: old!.id }).catch(() => 0);
+  if (n) await admin.from('trip_alerts').update({ pushed_at: new Date().toISOString() }).eq('id', old!.id);
 }
 
 // ---------------------------------------------------------------------------------------------
