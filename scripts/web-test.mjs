@@ -3,8 +3,10 @@
 //
 //   NODE_USE_ENV_PROXY=1 node scripts/web-test.mjs <page URL> <screenshot.png> [more URL/file pairs]
 //
-// The secret X-Test-Login-Key header is added by the cloud environment's network proxy; this
-// script sends only a placeholder, and the key is never in the repository or the chat.
+// The key comes from the TEST_LOGIN_KEY environment variable of the Claude cloud environment
+// (entered by the owner in its settings); it is never in the repository or the chat. A network
+// secret for the Supabase host does not work: the proxy then drops every request's own
+// Authorization header, so the test account's database calls arrive signed out.
 // Works on the live website (https://jdstrapp.github.io/trip-planner/...) or a local build.
 // Playwright is installed on the machine, not in package.json: load it with require.
 import { createRequire } from 'node:module';
@@ -21,7 +23,12 @@ if (!pairs.length || pairs.length % 2) {
   process.exit(2);
 }
 
-const res = await fetch(FUNCTION_URL, { method: 'POST', headers: { 'X-Test-Login-Key': 'added-by-the-proxy' } });
+const KEY = process.env.TEST_LOGIN_KEY;
+if (!KEY) {
+  console.error('TEST_LOGIN_KEY is not set: the owner adds it as an environment variable of the cloud environment.');
+  process.exit(1);
+}
+const res = await fetch(FUNCTION_URL, { method: 'POST', headers: { 'X-Test-Login-Key': KEY } });
 if (!res.ok) {
   console.error(`Test sign-in refused (${res.status}): ${await res.text()}`);
   process.exit(1);
