@@ -9,6 +9,8 @@ import type { Filters } from '@/domain/filters';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { timeFixed, timeShown } from '@/domain/timing';
 import type { Move } from '@/features/calendar/moves';
+import { money } from '@/features/entries/facts';
+import { useMoney } from '@/features/money/money';
 import { calColors, colors, font, space } from '@/theme/tokens';
 
 export type CalView = 'week' | 'month';
@@ -119,6 +121,7 @@ export function EventChip({ ev, format, selectedId, onSelect, dense }: { ev: Cal
 }
 
 export function AllDayChip({ item, format, selectedId, onSelect, onOpenDay, dense }: { item: AllDayItem; format: TimeFormat; selectedId: string | null; onSelect: (id: string) => void; onOpenDay: (d: string) => void; dense?: boolean }) {
+  const home = useMoney();
   switch (item.kind) {
     case 'missing':
       return <Chip title={item.text} label="Missing" icon="alert" tone={calColors.missing} onPress={() => onOpenDay(item.date)} dense={dense} />;
@@ -132,7 +135,7 @@ export function AllDayChip({ item, format, selectedId, onSelect, onOpenDay, dens
       const time = d.time ? ` ${formatTime(d.time, format)}` : '';
       return (
         <Chip
-          title={`${d.what}${d.amount != null ? ` ${d.amount} ${d.currency ?? ''}` : ''}: ${d.entry.title}`}
+          title={`${d.what}${d.amount != null ? ` ${money(d.amount, d.currency)}${home.bracket(d.amount, d.currency)}` : ''}: ${d.entry.title}`}
           label={`${label}${time}`}
           icon={d.kind === 'pay' ? 'money' : d.kind === 'book_by' ? 'alert' : 'clock'}
           tone={tone}
