@@ -39,6 +39,7 @@ import {
 } from './draft';
 import { AddressEditor } from './AddressEditor';
 import { EntryPhotos } from './EntryPhotos';
+import { JournalLines, useEntryMoments } from '@/features/journal/JournalLines';
 import { directionsOrigin, directionsUrl, mapTarget, money, telUrl } from './facts';
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
 import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
@@ -94,6 +95,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   const [zoneChosen, setZoneChosen] = useState(false);
 
   const save = useSaveEntry();
+  const moments = useEntryMoments(trip.id, entry?.id ?? null);
   const archive = useSetEntryArchived(trip.id);
   // V1.2: the entry's event in the trip's Google calendar, while sync is on.
   const calendar = useTripCalendar(trip.id);
@@ -1045,6 +1047,13 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
           {textRow('notes', 'note', { label: 'Notes', multiline: true, display: <Text style={styles.value}>{money_.text(d.notes)}</Text> })}
           <ActionMenu label="Add detail" items={addItems} />
         </View>
+
+        {/* What the iPhone's journal has for this entry (V3.4), read only. */}
+        {moments.length ? (
+          <Section title="Journal">
+            <JournalLines list={moments} format={format} />
+          </Section>
+        ) : null}
 
         {/* Booking, payments and cancellation deadlines: for To book and Booked, or when they hold something */}
         {showBooking ? (
