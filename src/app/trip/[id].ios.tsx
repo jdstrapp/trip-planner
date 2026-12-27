@@ -413,10 +413,13 @@ export default function TripIos() {
   useEffect(() => {
     const key = `${open ?? ''}|${entryParam ?? ''}|${go ?? ''}`;
     const list = entries.data;
+    if (key === '||') opened.current = null;
     if (key === '||' || opened.current === key || !list) return;
     // Run after this render (the tap arrives from outside React, like a link).
     const timer = setTimeout(() => {
       opened.current = key;
+      // Handled: the same notification or widget tap works again later.
+      router.setParams({ entry: undefined, go: undefined, open: undefined });
       if (open === 'alerts') return setScreen('alerts');
       const e = list.find((x) => x.id === entryParam && !x.archived_at);
       if (!e) return;

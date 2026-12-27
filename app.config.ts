@@ -3,6 +3,9 @@
 // environment variable EXPO_PUBLIC_GOOGLE_MAPS_IOS_KEY, never from source.
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+// iOS shows one text for Photos, whichever part of the app asks.
+const PHOTOS = 'Trip Planner puts your journal photos in an album for the trip, so Google Photos can back them up. It does not look at your other photos.';
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...(config as ExpoConfig),
   plugins: [
@@ -23,14 +26,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-image-picker',
       {
         cameraPermission: "Trip Planner takes a photo when you ask What's this? or add to your journal.",
-        photosPermission: "Trip Planner opens the photo you choose for What's this? or your journal.",
+        photosPermission: PHOTOS,
         microphonePermission: false,
       },
     ],
     [
       'expo-media-library',
       {
-        photosPermission: 'Trip Planner puts your journal photos in an album for the trip, so Google Photos can back them up. It does not look at your other photos.',
+        photosPermission: PHOTOS,
         savePhotosPermission: 'Trip Planner saves your journal photos to Photos, so Google Photos can back them up.',
       },
     ],
@@ -42,7 +45,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
             name: 'NextUp',
             displayName: 'Next up',
             description: 'The next thing on your trip, and tonight’s hotel.',
-            ios: { supportedFamilies: ['systemMedium'] },
+            ios: { supportedFamilies: ['systemMedium'], initialLayout: './src/widgets/NextUp.tsx' },
           },
         ],
       },

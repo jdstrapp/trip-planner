@@ -5,7 +5,8 @@ import { Divider, HStack, Image, Link, Spacer, Text, VStack } from '@expo/ui/swi
 import { containerBackground, font, foregroundStyle, frame, lineLimit, padding, widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
-import { EMPTY_WIDGET, type WidgetProps } from '@/domain/widget';
+// A relative path: iOS also builds this file on its own, for the widget gallery, without the app's aliases.
+import { EMPTY_WIDGET, type WidgetProps } from '../domain/widget';
 
 const NextUp = (props: WidgetProps, env: WidgetEnvironment) => {
   'widget';
