@@ -31,25 +31,31 @@ async function magicLink(admin: ReturnType<typeof client>) {
 Deno.serve(async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
   if (KEY.length < 32 || !sameSecret(req.headers.get('x-test-login-key'), KEY)) return json({ error: 'Not allowed.' }, 401);
+  let step = 'link';
   try {
     const admin = client();
     let link = await magicLink(admin);
     if (link.error) {
       // First use: create the test account (email confirmed, no password), then try again.
+      step = 'create';
       const made = await admin.auth.admin.createUser({ email: TEST_EMAIL, email_confirm: true });
       if (made.error) throw made.error;
+      step = 'link again';
       link = await magicLink(admin);
       if (link.error) throw link.error;
     }
     const hash = link.data.properties?.hashed_token;
     if (!hash) throw new Error('No sign-in token.');
+    step = 'verify';
     // A separate client, so the service-role client never holds the test session.
-    const { data, error } = await client().auth.verifyOtp({ token_hash: hash, type: 'magiclink' });
+    const { data, error } = await client().auth.verifyOtp({ token_hash: hash, type: 'email' });
     if (error || !data.session) throw error ?? new Error('No session.');
     const s = data.session;
     return json({ access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at, expires_in: s.expires_in, token_type: s.token_type, user: { id: s.user.id, email: s.user.email } });
   } catch (e) {
-    console.error('test-login failed', e);
-    return json({ error: 'Test sign-in failed.' }, 500);
+    // Only a caller with the key gets here, so the failing step and message are safe to return.
+    const message = e instanceof Error ? e.message : typeof e === 'object' && e && 'message' in e ? String((e as { message: unknown }).message) : String(e);
+    console.error('test-login failed', step, e);
+    return json({ error: 'Test sign-in failed.', step, message }, 500);
   }
 });

@@ -6,7 +6,10 @@
 // The secret X-Test-Login-Key header is added by the cloud environment's network proxy; this
 // script sends only a placeholder, and the key is never in the repository or the chat.
 // Works on the live website (https://jdstrapp.github.io/trip-planner/...) or a local build.
-import { chromium } from 'playwright';
+// Playwright is installed on the machine, not in package.json: load it with require.
+import { createRequire } from 'node:module';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
 
 const PROJECT = 'fhardgtsnacrrlndmtkn';
 const FUNCTION_URL = `https://${PROJECT}.supabase.co/functions/v1/test-login`;
@@ -20,7 +23,7 @@ if (!pairs.length || pairs.length % 2) {
 
 const res = await fetch(FUNCTION_URL, { method: 'POST', headers: { 'X-Test-Login-Key': 'added-by-the-proxy' } });
 if (!res.ok) {
-  console.error(`Test sign-in refused (${res.status}): is the test-login function deployed and the key saved?`);
+  console.error(`Test sign-in refused (${res.status}): ${await res.text()}`);
   process.exit(1);
 }
 const session = await res.json();
