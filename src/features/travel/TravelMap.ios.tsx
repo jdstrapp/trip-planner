@@ -75,6 +75,8 @@ export function TravelMap({
   you = null,
   onSelect,
   onDrop,
+  onWhatsThis,
+  onJournal,
 }: TravelMapProps) {
   const ref = useRef<MapView>(null);
   const [zoom, setZoom] = useState(12);
@@ -319,6 +321,29 @@ export function TravelMap({
           <SymbolView name="location.north.fill" size={22} tintColor={t.red} />
         </View>
       </Tap>
+      {onJournal ? (
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel="Add to the journal"
+          onPress={onJournal}
+          hitSlop={4}
+          style={[styles.mapBtn, { bottom: bottomInset + 116 }]}
+        >
+          <SymbolView name="book.closed" size={20} tintColor={t.ink} />
+        </Tap>
+      ) : null}
+      {onWhatsThis ? (
+        <Tap
+          accessibilityRole="button"
+          accessibilityLabel="What's this?"
+          accessibilityHint="Take a photo and ask Claude what it is"
+          onPress={onWhatsThis}
+          hitSlop={4}
+          style={[styles.mapBtn, { bottom: bottomInset + 64 }]}
+        >
+          <SymbolView name="camera.viewfinder" size={22} tintColor={t.ink} />
+        </Tap>
+      ) : null}
       <Tap
         accessibilityRole="button"
         accessibilityLabel="Centre the map on where you are"

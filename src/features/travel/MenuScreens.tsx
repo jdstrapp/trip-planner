@@ -34,6 +34,8 @@ export function MenuPage({ visible, title, onClose, children }: { visible: boole
           </Tap>
         </View>
         <ScrollView
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             padding: 16,
             paddingBottom: insets.bottom + 30,

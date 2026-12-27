@@ -2,8 +2,9 @@
 // it, or the whole trip as an Itinerary (chosen in the ☰ menu, beside the search).
 // The panel lists the day's flights, trains and ferries and the hotel, then what is next, the
 // starred places and the rest, nearest first; tap one for its details and the ways to get there.
-// Long-press the map to drop a pin and save it as an idea. The only other changes the phone makes
-// are Star, Plan a time and Unplan (change requests 49 and 50), which need a connection.
+// Long-press the map to drop a pin and save it as an idea. The phone also makes these changes:
+// Star, Plan a time and Unplan (change requests 49 and 50), which need a connection, and the
+// journal (V3.4), which does not. What's this? (V3.4) asks Claude about what is in front of you.
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
@@ -32,6 +33,13 @@ import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from 
 import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
 import { PlanView } from '@/features/travel/PlanView';
+import { useJournal } from '@/data/journal';
+import { stars, withQueued } from '@/domain/journal';
+import { ideaDescription } from '@/features/capture/answer';
+import { WhatsThisView, type SavedAnswer } from '@/features/capture/WhatsThisView';
+import { JournalView } from '@/features/journal/JournalView';
+import { MomentView, type MomentStart } from '@/features/journal/MomentView';
+import { useSendWaiting, useWaiting } from '@/features/journal/queue';
 import { canPlan, planPayload, unplanPayload } from '@/features/travel/edits';
 import { useQuickStar } from '@/features/travel/useQuickStar';
 import { MoneyProvider, useTripMoney } from '@/features/money/money';
@@ -133,7 +141,9 @@ export default function TripIos() {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
   const [box, setBox] = useState<BoxTarget | null>(null);
-  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about' | 'alerts'>(null);
+  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about' | 'alerts' | 'journal'>(null);
+  const [asking, setAsking] = useState<{ about: string; at: LatLng | null } | null>(null);
+  const [moment, setMoment] = useState<MomentStart | null>(null);
   const [planFor, setPlanFor] = useState<Entry | null>(null);
   const [settings, setSettings] = useTravelSettings();
   const qc = useQueryClient();
@@ -249,6 +259,8 @@ export default function TripIos() {
     view === 'map'
       ? { id: 'view', label: 'Itinerary', icon: 'list.bullet', run: () => setSettings({ view: 'itinerary' }) }
       : { id: 'view', label: 'Map', icon: 'map', run: () => setSettings({ view: 'map' }) },
+    { id: 'whats', label: "What's this?", icon: 'camera.viewfinder', run: () => setAsking({ about: '', at: null }) },
+    { id: 'journal', label: 'Journal', icon: 'book.closed', run: () => setScreen('journal') },
     { id: 'alerts', label: 'Briefings and alerts', icon: 'bell', run: () => setScreen('alerts') },
     { id: 'tripdays', label: 'Trip days', icon: 'calendar', run: () => setScreen('tripdays') },
     { id: 'guide', label: 'Guide', icon: 'book', run: () => setScreen('guide') },
@@ -258,7 +270,7 @@ export default function TripIos() {
     { id: 'trips', label: 'Trips', icon: 'suitcase', run: () => router.replace('/trips') },
   ];
   const refresh = () => {
-    for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile'], ['briefings', id], ['trip_alerts', id]]) void qc.invalidateQueries({ queryKey: key });
+    for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile'], ['briefings', id], ['trip_alerts', id], ['journal', id]]) void qc.invalidateQueries({ queryKey: key });
   };
   // Offline (or Supabase unreachable): the copy saved on the phone stays on screen.
   const offline = !!(trip.error || entries.error) && !!trip.data && !!entries.data;
@@ -299,6 +311,49 @@ export default function TripIos() {
       },
       onError: (e) => Alert.alert('Could not save', e.message),
     });
+  };
+
+  // The journal and What's this? (V3.4). One page closes before the next opens: iOS cannot slide
+  // two in at once.
+  useSendWaiting();
+  const journal = useJournal(id);
+  const waiting = useWaiting();
+  const journalLines = (entryId: string) =>
+    withQueued(journal.data ?? [], waiting, id)
+      .filter((m) => m.entry_id === entryId)
+      .map((m) => [formatDate(utcToLocal(m.happened_at, m.time_zone).date), stars(m.rating), m.had, m.note].filter(Boolean).join(' · '));
+  const swap = (close: () => void, open: () => void) => {
+    close();
+    setTimeout(open, 600);
+  };
+  const nearNames = (at: LatLng) =>
+    live
+      .map((e) => ({ name: e.title, at: pinOf(e) }))
+      .filter((x): x is { name: string; at: LatLng } => !!x.at)
+      .map((x) => ({ name: x.name, metres: metresBetween(at, x.at) }))
+      .filter((x) => x.metres <= 400)
+      .sort((a, b) => a.metres - b.metres)
+      .slice(0, 8);
+  /** An answer kept as an idea at its place on the map; everything Claude wrote is marked To check. */
+  const saveAnswer = ({ answer, at }: SavedAnswer) => {
+    if (!trip.data || !day) return;
+    const ctx = context();
+    const now2 = new Date().toISOString();
+    const draft = newDraft(id, ctx.defaultZone, {
+      title: answer.name,
+      type: 'Sites',
+      place_id: day.place_id,
+      description: ideaDescription(answer),
+      local_name: answer.local_name ?? '',
+      address: at ? `${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}` : '',
+      latitude: at?.lat ?? null,
+      longitude: at?.lng ?? null,
+      pin_status: at ? 'approximate' : 'missing',
+      source: "What's this? (Claude)",
+      source_url: answer.sources[0]?.url ?? '',
+      ai_fields: Object.fromEntries(['title', 'type', 'description', ...(answer.local_name ? ['local_name'] : [])].map((f) => [f, now2])),
+    });
+    change(draftToPayload(draft, ctx), () => Alert.alert('Saved as an idea', `"${answer.name}" is under ${place?.name ?? 'the trip'}, marked To check.`));
   };
 
   // Sideways swipes (change request 37): ← next day, → previous day; on an entry, the next or
@@ -429,6 +484,8 @@ export default function TripIos() {
             setDropped(at);
             setLevel((l) => Math.max(l, 1) as SheetLevel);
           }}
+          onWhatsThis={() => setAsking({ about: '', at: null })}
+          onJournal={() => setMoment({})}
         />
       ) : null}
 
@@ -446,7 +503,7 @@ export default function TripIos() {
             />
           ) : null}
           {dropped ? (
-            <DroppedView at={dropped} origin={origin.at} onDirections={setBox} saving={save.isPending} onSave={saveDropped} onClose={() => setDropped(null)} />
+            <DroppedView at={dropped} origin={origin.at} onDirections={setBox} saving={save.isPending} onSave={saveDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
           ) : row ? (
             <View style={styles.fill} {...entrySwipe}>
               <EntryView
@@ -464,6 +521,9 @@ export default function TripIos() {
                 onStar={() => star(row.entry)}
                 onPlan={canPlan(row.entry) ? () => setPlanFor(row.entry) : undefined}
                 onUnplan={canPlan(row.entry) ? () => change(unplanPayload(row.entry, context())) : undefined}
+                onWhatsThis={() => setAsking({ about: row.entry.title, at: pinOf(row.entry) })}
+                onJournal={row.entry.stay || row.entry.transport ? undefined : () => setMoment({ entryId: row.entry.id, at: pinOf(row.entry) })}
+                moments={journalLines(row.entry.id)}
                 busy={save.isPending}
               />
             </View>
@@ -688,6 +748,31 @@ export default function TripIos() {
         onClose={() => setScreen(null)}
         extra={<NotificationsCard visible={screen === 'settings'} />}
       />
+      {asking ? (
+        <WhatsThisView
+          about={asking.about}
+          at={asking.at}
+          here={you}
+          near={nearNames}
+          offline={offline}
+          onJournal={(s) => swap(() => setAsking(null), () => setMoment({ at: s.at, title: s.answer.name, photo: s.photo }))}
+          onIdea={saveAnswer}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
+      {screen === 'journal' ? (
+        <JournalView
+          tripId={id}
+          entries={entries.data}
+          format={format}
+          onAdd={() => swap(() => setScreen(null), () => setMoment({}))}
+          onEdit={(s) => swap(() => setScreen(null), () => setMoment(s))}
+          onClose={() => setScreen(null)}
+        />
+      ) : null}
+      {moment ? (
+        <MomentView start={moment} tripId={id} tripName={trip.data.trip.name} entries={live} days={days} here={you} ctx={context()} offline={offline} onClose={() => setMoment(null)} />
+      ) : null}
       <AlertsView visible={screen === 'alerts'} tripId={id} today={today} onClose={() => setScreen(null)} />
     </View>
     </MoneyProvider>
@@ -701,6 +786,8 @@ function DroppedView({
   onDirections,
   saving,
   onSave,
+  onAsk,
+  onJournal,
   onClose,
 }: {
   at: LatLng;
@@ -708,6 +795,8 @@ function DroppedView({
   onDirections: (b: BoxTarget) => void;
   saving: boolean;
   onSave: () => void;
+  onAsk: () => void;
+  onJournal: () => void;
   onClose: () => void;
 }) {
   const times = useTravelTimes(origin, at);
@@ -747,6 +836,14 @@ function DroppedView({
         </Tap>
         <Tap accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(coords)} style={[styles.chipBtn, styles.bigBtn]}>
           <Text style={styles.chipText}>Copy</Text>
+        </Tap>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Tap accessibilityRole="button" onPress={onAsk} style={[styles.chipBtn, styles.bigBtn, { flex: 1 }]}>
+          <Text style={styles.chipText}>{"What's this?"}</Text>
+        </Tap>
+        <Tap accessibilityRole="button" onPress={onJournal} style={[styles.chipBtn, styles.bigBtn, { flex: 1 }]}>
+          <Text style={styles.chipText}>Add to journal</Text>
         </Tap>
       </View>
     </View>

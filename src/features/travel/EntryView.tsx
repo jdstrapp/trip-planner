@@ -45,6 +45,9 @@ export function EntryView({
   onStar,
   onPlan,
   onUnplan,
+  onWhatsThis,
+  onJournal,
+  moments,
   busy,
 }: {
   row: PanelRow;
@@ -64,6 +67,12 @@ export function EntryView({
   onPlan?: () => void;
   /** Remove the date; the star stays (change request 73). */
   onUnplan?: () => void;
+  /** Asks Claude about this place (V3.4). */
+  onWhatsThis?: () => void;
+  /** Adds a journal moment here (V3.4). */
+  onJournal?: () => void;
+  /** What the journal has for this entry, one line each. */
+  moments?: string[];
   /** A change is being saved. */
   busy?: boolean;
 }) {
@@ -212,6 +221,16 @@ export function EntryView({
           <Text style={styles.boxText}>{money.text(e.description)}</Text>
         </View>
       ) : null}
+      {moments?.length ? (
+        <View style={styles.box}>
+          <Text style={styles.boxHead}>JOURNAL</Text>
+          {moments.map((m, i) => (
+            <Text key={i} style={styles.boxText}>
+              {m}
+            </Text>
+          ))}
+        </View>
+      ) : null}
       {/* Under the description (change request 76): Local, the date, Call, Reserve or Booked; then Website and Copy address. */}
       <View style={styles.small}>
         <Tap accessibilityRole="button" accessibilityLabel="Local: show the name and address in the local language" onPress={askTheWay} style={[styles.smallBtn, styles.iconBtn]}>
@@ -255,6 +274,16 @@ export function EntryView({
         ) : null}
       </View>
       <View style={styles.links}>
+        {onJournal ? (
+          <Tap accessibilityRole="button" accessibilityLabel="Add to the journal" onPress={onJournal} style={styles.link}>
+            <Text style={styles.linkText}>Journal</Text>
+          </Tap>
+        ) : null}
+        {onWhatsThis ? (
+          <Tap accessibilityRole="button" accessibilityLabel={`Ask Claude about ${e.title}`} onPress={onWhatsThis} style={styles.link}>
+            <Text style={styles.linkText}>{"What's this?"}</Text>
+          </Tap>
+        ) : null}
         {e.website ? (
           <Tap accessibilityRole="link" onPress={() => void Linking.openURL(e.website!)} style={styles.link}>
             <Text style={styles.linkText}>Website</Text>

@@ -22,4 +22,7 @@ export type TravelMapProps = {
   you?: LatLng | null;
   onSelect: (id: string) => void;
   onDrop: (at: LatLng) => void;
+  /** What's this? and the journal (V3.4): buttons above the location button. */
+  onWhatsThis?: () => void;
+  onJournal?: () => void;
 };
