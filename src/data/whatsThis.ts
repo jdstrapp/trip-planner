@@ -9,6 +9,7 @@ export type Ask = {
   photo: string | null;
   question: string | null;
   at: { lat: number; lng: number } | null;
+  standing: boolean;
   heading: number | null;
   address: string | null;
   town: string | null;

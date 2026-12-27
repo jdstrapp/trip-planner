@@ -854,7 +854,7 @@ function DroppedView({
       </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Tap accessibilityRole="button" onPress={onAsk} style={[styles.chipBtn, styles.bigBtn, { flex: 1 }]}>
-          <Text style={styles.chipText}>{"What's this?"}</Text>
+          <Text style={styles.chipText}>{"What's here?"}</Text>
         </Tap>
         <Tap accessibilityRole="button" onPress={onJournal} style={[styles.chipBtn, styles.bigBtn, { flex: 1 }]}>
           <Text style={styles.chipText}>Add to journal</Text>

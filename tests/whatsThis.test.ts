@@ -5,12 +5,22 @@ import { askPrompt, cleanAnswer, facing, readRequest, textAnswer, type AskReques
 const jpeg = '/9j/4AAQSkZJRg==';
 
 describe("What's this? requests", () => {
-  it('needs a photo or a name', () => {
+  it('needs a photo, a name or a position', () => {
     expect(readRequest({ action: 'ask' })).toMatch(/photo or type/);
     expect(readRequest({ action: 'ask', question: ' ' })).toMatch(/photo or type/);
     expect(readRequest({ action: 'read_photo' })).toMatch(/photo first/);
     expect(readRequest({ action: 'delete' })).toBe('Unknown action.');
     expect(readRequest(null)).toBe('Nothing was asked.');
+  });
+
+  it("asks what is here from the position alone", () => {
+    const at = { lat: 48.8583, lng: 2.2945 };
+    const r = readRequest({ action: 'ask', at, standing: true, address: '1 Example Square' }) as AskRequest;
+    expect(r).toMatchObject({ photo: null, question: null, at, standing: true });
+    expect(askPrompt(r, '2027-02-17')).toMatch(/^What's here\?/);
+    expect(askPrompt(r, '2027-02-17')).toContain('is there now');
+    expect(askPrompt({ ...r, standing: false }, '2027-02-17')).toContain('may not be there');
+    expect(readRequest({ action: 'ask', question: 'Gate', standing: true })).toMatchObject({ at: null, standing: false });
   });
 
   it('accepts only a JPEG of a sensible size', () => {
@@ -34,15 +44,15 @@ describe("What's this? requests", () => {
 });
 
 describe("What's this? answers", () => {
-  const full = { sure: 'likely', name: '**Gate**', local_name: 'Ô Quan Chưởng', what: 'A city gate.', history: 'Built 1749.', legends: '', go_in: 'yes', visiting: null, hours: 'Always open', fees: null, hours_source: 'ftp://x', others: ['Another gate', ''], sources: [{ name: '', url: 'https://example.com/a' }, { name: 'x', url: 'javascript:alert(1)' }] };
+  const full = { sure: 'likely', name: '**Gate**', local_name: 'Ô Quan Chưởng', story: 'A city gate.\n\nBuilt 1749.', go_in: 'yes', visiting: null, hours: 'Always open', fees: null, hours_source: 'ftp://x', others: ['Another gate', ''], sources: [{ name: '', url: 'https://example.com/a' }, { name: 'x', url: 'javascript:alert(1)' }] };
 
   it('keeps only https links and what the phone can show', () => {
-    expect(cleanAnswer(full)).toMatchObject({ name: 'Gate', legends: null, hours_source: null, others: ['Another gate'], sources: [{ name: 'example.com', url: 'https://example.com/a' }] });
+    expect(cleanAnswer(full)).toMatchObject({ name: 'Gate', story: 'A city gate.\n\nBuilt 1749.', hours_source: null, others: ['Another gate'], sources: [{ name: 'example.com', url: 'https://example.com/a' }] });
   });
 
   it('is unsure unless told otherwise, and nothing when empty', () => {
-    expect(cleanAnswer({ name: 'X', what: 'y' })).toMatchObject({ sure: 'unsure', go_in: 'unknown' });
-    expect(cleanAnswer({ name: '', what: '' })).toBeNull();
-    expect(textAnswer('It is a bridge.')).toMatchObject({ sure: 'unsure', what: 'It is a bridge.' });
+    expect(cleanAnswer({ name: 'X', story: 'y' })).toMatchObject({ sure: 'unsure', go_in: 'unknown' });
+    expect(cleanAnswer({ name: 'X', story: '' })).toBeNull();
+    expect(textAnswer('It is a bridge.')).toMatchObject({ sure: 'unsure', story: 'It is a bridge.' });
   });
 });

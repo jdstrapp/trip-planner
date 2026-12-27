@@ -1,6 +1,6 @@
 // What's this? (V3.4, docs/14; owner decisions Dec 26, 2026): the signed-in owner sends a photo or
-// a name with their position, and Claude answers what it is, its history, and whether they can go
-// in, with sources. It also reads a journal photo ("what did I have?") when asked.
+// a name with their position, or the position alone ("What's here?"), and Claude answers like a
+// local guide, with whether they can go in and sources. It also reads a journal photo ("what did I have?") when asked.
 //   * At most 40 questions in 24 hours, counted in the database before Claude is called. A question
 //     that fails is given back.
 //   * The photo and position go to Claude for the answer and are not stored or logged here.

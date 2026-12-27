@@ -1,6 +1,6 @@
 // What's this? (V3.4, docs/14; owner, Dec 26, 2026): point the camera at something, or type or
-// dictate its name, and Claude says what it is, its history, and whether you can go in, with where
-// it read it. The photo, where you are and which way the phone points go to Claude only when you
+// dictate its name, or just ask what is here, and Claude answers like a local guide (owner's sample,
+// Dec 27, 2026), with whether you can go in and where it read it. The photo, where you are and which way the phone points go to Claude only when you
 // ask; nothing is kept unless you save it as an idea or in the journal.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
@@ -15,10 +15,10 @@ import { Tap } from '@/features/travel/Tap';
 import { t } from '@/features/travel/theme';
 import type { LatLng } from '@/features/travel/travel';
 import { useFacing } from '@/features/travel/useFacing';
-import { answerSpeech, hoursLine, SURE_LINE } from './answer';
+import { answerSpeech, hoursLine, SURE_LINE, visitLine } from './answer';
 import { choosePhoto, forClaude, takePhoto, type Photo } from './photo';
 import { Btn, Field, styles } from './parts';
-import { spotAt } from './where';
+import { exactly, spotAt } from './where';
 
 const LEFT = ['questions-left'] as const;
 
@@ -79,12 +79,14 @@ export function WhatsThisView({
     setBusy(true);
     setError(null);
     try {
-      const where = photo ? photo.at : (at ?? here);
+      // The map's own position is rough; asking about the place itself needs a better one.
+      const where = photo ? photo.at : (at ?? (await exactly(here)));
       const spot = await spotAt(where);
       const r = await askWhatsThis({
         photo: photo ? await forClaude(photo) : null,
         question: words.trim() || null,
         at: where,
+        standing: !!where && !at && !photo?.fromLibrary,
         heading: photo?.heading != null ? Math.round(photo.heading) % 360 : null,
         address: spot.address,
         town: spot.town,
@@ -125,13 +127,17 @@ export function WhatsThisView({
   const a = answer?.answer;
   const hours = a && answer ? hoursLine(a, answer.day) : null;
   const source = a?.hours_source;
+  const visit = a ? visitLine(a) : null;
+  // With neither a photo nor words, the question is about the place itself.
+  const place = !photo && !words.trim();
+  const nowhere = place && !at && !here;
   return (
     <MenuPage visible title="What's this?" onClose={onClose}>
       {photo ? <Image source={{ uri: photo.uri }} style={styles.photo} contentFit="cover" accessibilityLabel="Your photo" /> : null}
       {!a ? (
         <>
           <View style={styles.row}>
-            <Btn grow primary={!photo} label={photo ? 'Take another' : 'Take a photo'} icon="camera.fill" disabled={busy} onPress={() => void add(takePhoto)} />
+            <Btn grow label={photo ? 'Take another' : 'Take a photo'} icon="camera.fill" disabled={busy} onPress={() => void add(takePhoto)} />
             <Btn grow label="Choose one" icon="photo" disabled={busy} onPress={() => void add(choosePhoto)} />
           </View>
           <Field
@@ -144,7 +150,8 @@ export function WhatsThisView({
             returnKeyType="done"
           />
           {photo?.fromLibrary && !photo.at ? <Text style={styles.note}>This photo does not say where it was taken: adding the town helps.</Text> : null}
-          <Btn primary label={busy ? 'Looking it up…' : 'Ask Claude'} disabled={busy || offline || (!photo && !words.trim())} onPress={() => void ask()} />
+          <Btn primary label={busy ? 'Looking it up…' : place ? "What's here?" : 'Ask Claude'} icon={place ? 'location.fill' : undefined} disabled={busy || offline || nowhere} onPress={() => void ask()} />
+          {place && !busy ? <Text style={styles.note}>{nowhere ? "Allow location to ask what's here." : at ? 'Tells you about this spot on the map.' : 'Tells you about the place you are at. No photo needed.'}</Text> : null}
           {busy ? (
             <View style={[styles.row, { alignItems: 'center' }]}>
               <ActivityIndicator color={t.blue} />
@@ -158,7 +165,7 @@ export function WhatsThisView({
           ) : null}
           {offline ? <Text style={styles.note}>This needs a connection.</Text> : null}
           <Text style={styles.note}>
-            {left.data != null ? `${left.data} of 40 questions left in these 24 hours. ` : ''}Your photo and where you are go to Claude to answer. They are not saved.
+            {left.data != null ? `${left.data} of 40 questions left in these 24 hours. ` : ''}The position and any photo go to Claude to answer. They are not saved.
           </Text>
         </>
       ) : (
@@ -174,37 +181,23 @@ export function WhatsThisView({
               </Text>
             ) : null}
             <Text style={styles.text} selectable>
-              {a.what}
+              {a.story}
             </Text>
             {a.sure !== 'sure' && a.others.length ? <Text style={styles.sub}>It could also be: {a.others.join('; ')}.</Text> : null}
           </Card>
           <Btn label={talking ? 'Stop' : 'Read it to me'} icon={talking ? 'stop.fill' : 'speaker.wave.2.fill'} onPress={say} />
-          {a.history ? (
+          {visit || hours || source ? (
             <Card>
-              <Head>HISTORY</Head>
-              <Text style={styles.text} selectable>
-                {a.history}
-              </Text>
+              <Head>VISITING</Head>
+              {visit ? <Text style={styles.text}>{visit}</Text> : null}
+              {hours ? <Text style={styles.sub}>{hours}</Text> : null}
+              {source ? (
+                <Tap accessibilityRole="link" onPress={() => void Linking.openURL(source)} hitSlop={6}>
+                  <Text style={styles.link}>Where this was read</Text>
+                </Tap>
+              ) : null}
             </Card>
           ) : null}
-          {a.legends ? (
-            <Card>
-              <Head>LEGEND</Head>
-              <Text style={styles.text} selectable>
-                {a.legends}
-              </Text>
-            </Card>
-          ) : null}
-          <Card>
-            <Head>CAN I GO IN?</Head>
-            <Text style={styles.text}>{a.go_in === 'yes' ? 'Yes' : a.go_in === 'no' ? 'No' : 'Not known'}{a.visiting ? `. ${a.visiting}` : ''}</Text>
-            {hours ? <Text style={styles.sub}>{hours}</Text> : null}
-            {source ? (
-              <Tap accessibilityRole="link" onPress={() => void Linking.openURL(source)} hitSlop={6}>
-                <Text style={styles.link}>Where this was read</Text>
-              </Tap>
-            ) : null}
-          </Card>
           {a.sources.length ? (
             <Card>
               <Head>LEARN MORE</Head>

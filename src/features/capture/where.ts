@@ -18,3 +18,12 @@ export async function spotAt(at: { lat: number; lng: number } | null): Promise<S
     return NOWHERE;
   }
 }
+
+/** Where the phone is right now, as exactly as it can say within 8 seconds; else the last known. */
+export async function exactly(last: { lat: number; lng: number } | null): Promise<{ lat: number; lng: number } | null> {
+  if (!last) return null;
+  const slow = new Promise<null>((done) => setTimeout(() => done(null), 8000));
+  const now = Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null);
+  const p = await Promise.race([now, slow]);
+  return p ? { lat: p.coords.latitude, lng: p.coords.longitude } : last;
+}
