@@ -44,8 +44,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           {
             name: 'NextUp',
             displayName: 'Next up',
-            description: 'The next thing on your trip, and tonight’s hotel.',
-            ios: { supportedFamilies: ['systemMedium'], initialLayout: './src/widgets/NextUp.tsx' },
+            description: 'The next thing on your trip, when to leave, and tonight’s hotel.',
+            ios: { supportedFamilies: ['systemMedium', 'accessoryRectangular', 'accessoryInline'], initialLayout: './src/widgets/NextUp.tsx' },
           },
         ],
       },

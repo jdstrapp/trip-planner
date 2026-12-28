@@ -11,6 +11,8 @@ import { utcToLocal } from '@/domain/time';
 import { addDays } from '@/domain/dates';
 import { stayForNight } from '@/features/entries/facts';
 
+export { bufferMinutes } from '@/domain/when';
+
 export type LatLng = { lat: number; lng: number };
 
 /** The day the map shows: today during the trip, else the first day before it, the last after. */
@@ -158,14 +160,6 @@ export function openStatus(hours: OpeningHours | null | undefined, weekday: numb
 
 export function hoursOf(e: Entry): OpeningHours | null {
   return (e.custom_metadata?.[HOURS_KEY] as OpeningHours | undefined) ?? null;
-}
-
-/** Minutes kept in hand before a start time: airports need more. */
-export function bufferMinutes(e: Entry): number {
-  const mode = e.transport?.transport_mode;
-  if (mode === 'flight') return 120;
-  if (mode === 'train' || mode === 'ferry' || mode === 'bus') return 20;
-  return 5;
 }
 
 /** Leave-by time (HH:MM) = start − travel − buffer. Null when it would be before midnight. */

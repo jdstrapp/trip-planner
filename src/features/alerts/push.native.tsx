@@ -7,10 +7,13 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
+import * as TaskManager from 'expo-task-manager';
 import { useEffect, useRef } from 'react';
 
 import { supabase } from '@/data/supabase/client';
+import { pushData } from '@/domain/alertMarks';
 import { useAuth } from '@/providers/AuthProvider';
+import { markWidget } from '@/features/widget/sync';
 import { handleNearbyAction } from './nearby';
 
 export type PushState = 'on' | 'off' | 'denied' | 'unavailable';
@@ -19,6 +22,16 @@ export type PushState = 'on' | 'off' | 'denied' | 'unavailable';
 Notifications.setNotificationHandler({
   handleNotification: async () => ({ shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true, shouldSetBadge: false }),
 });
+
+// A briefing or an alert arrived: iOS runs this even with the app closed (unless you swiped the app
+// away), and the widget gets its mark (change request 88).
+const WIDGET_TASK = 'trip-planner.widget-mark';
+TaskManager.defineTask<Notifications.NotificationTaskPayload>(WIDGET_TASK, async ({ data, error }) => {
+  if (error || !data || 'actionIdentifier' in data) return;
+  const d = pushData(data.data);
+  await markWidget(d.type, d.trip_id);
+});
+void Notifications.registerTaskAsync(WIDGET_TASK).catch(() => undefined);
 
 const projectId = () => (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId;
 

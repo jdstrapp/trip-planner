@@ -3,7 +3,7 @@
 // padlock (a time you chose, not a booked one). Unplan removes the date and keeps the star.
 // The screen gives it a new key for each entry, so it starts from that entry's day and time.
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import type { Place, TripDay } from '@/data/models';
@@ -32,7 +32,7 @@ export function PlanView({
   title: string;
   days: TripDay[];
   places: Place[];
-  /** The day to start on: the entry's own date, else the day shown. */
+  /** The day to start on: the entry's own date, else today or the trip's first day, whichever is later. */
   date: string | null;
   time: string | null;
   /** Whether the entry has a date now (offers Unplan). */
@@ -45,16 +45,21 @@ export function PlanView({
   const [day, setDay] = useState<string | null>(date);
   const [timed, setTimed] = useState(!!time);
   const [at, setAt] = useState(time ?? '19:00');
+  // The list opens at the chosen day, not at the trip's first.
+  const list = useRef<ComponentRef<typeof ScrollView>>(null);
   const placeName = (d: TripDay) => places.find((p) => p.id === d.place_id)?.name ?? '';
 
   return (
     <MenuPage visible={visible} title={`Date · ${title}`} onClose={onClose}>
       <Text style={styles.head}>DAY</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
+      <ScrollView ref={list} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.days}>
         {days.map((d) => {
           const on = d.date === day;
           return (
-            <Tap key={d.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setDay(d.date)} style={[styles.day, on && styles.dayOn]}>
+            <Tap
+              key={d.id}
+              onLayout={d.date === date ? (e) => list.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 60), animated: false }) : undefined}
+              accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => setDay(d.date)} style={[styles.day, on && styles.dayOn]}>
               <Text style={[styles.dayText, on && styles.dayTextOn]}>{formatDate(d.date, { weekday: true })}</Text>
               <Text style={[styles.daySub, on && styles.dayTextOn]} numberOfLines={1}>
                 {placeName(d)}

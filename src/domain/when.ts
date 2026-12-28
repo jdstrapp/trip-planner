@@ -12,3 +12,11 @@ export function localWhen(e: Pick<Entry, 'transport' | 'start_at' | 'start_time_
   // One spelling of an instant, so they compare as text.
   return at && zone ? { at: new Date(at).toISOString(), ...utcToLocal(at, zone), zone } : null;
 }
+
+/** Minutes kept in hand before a start time: airports need more. */
+export function bufferMinutes(e: Pick<Entry, 'transport'>): number {
+  const mode = e.transport?.transport_mode;
+  if (mode === 'flight') return 120;
+  if (mode === 'train' || mode === 'ferry' || mode === 'bus') return 20;
+  return 5;
+}

@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('../src/data/supabase/client', () => ({ supabase: {} }));
 
 import type { Entry } from '../src/data/models';
-import { widgetTimeline, widgetTrip } from '../src/domain/widget';
+import type { Briefing, TripAlert } from '../src/data/alerts';
+import { pushData, widgetMarks } from '../src/domain/alertMarks';
+import { legsWanted, markTimeline, widgetTimeline, widgetTrip } from '../src/domain/widget';
 
 const VN = 'Asia/Ho_Chi_Minh';
 const trip = { id: 't1', name: 'Vietnam', exact_start_date: '2027-02-15', exact_end_date: '2027-02-20', archived_at: null };
@@ -30,7 +34,7 @@ describe('the Home Screen widget', () => {
     expect(shown(list, '2027-02-17T01:00:00Z')).toMatchObject({ when: 'TODAY 09:00', name: 'Museum', detail: '1.1 km from your hotel', url: 'tripplanner:///trip/t1?entry=Museum', goUrl: 'tripplanner:///trip/t1?entry=Museum&go=1', hotelLabel: 'TONIGHT', hotel: 'Old Quarter' });
     expect(shown(list, '2027-02-17T02:14:00Z').name).toBe('Museum');
     expect(shown(list, '2027-02-17T02:16:00Z')).toMatchObject({ when: 'TODAY 19:00', name: 'Dinner', goUrl: '' });
-    expect(shown(list, '2027-02-17T12:30:00Z')).toMatchObject({ name: 'Nothing more with a time' });
+    expect(shown(list, '2027-02-17T12:30:00Z')).toMatchObject({ name: 'Nothing more planned' });
   });
 
   it('shows the hotel to leave until check-out, then the next one', () => {
@@ -54,5 +58,68 @@ describe('the Home Screen widget', () => {
     expect(widgetTrip([later, trip], '2027-02-17')?.id).toBe('t1');
     expect(widgetTrip([later, trip], '2027-03-01')?.id).toBe('t2');
     expect(widgetTrip([{ ...later, archived_at: 'x' }, trip], '2027-03-01')).toBeNull();
+  });
+});
+
+describe('leave by, marks and the next event (change request 88)', () => {
+  const dawn = new Date('2027-02-16T22:00:00Z'); // 05:00 on the 17th
+  const cafe = entry('Cafe', { start_at: '2027-02-17T04:00:00Z', start_time_zone: VN, latitude: 21.05, longitude: 105.85, pin_status: 'verified' }); // 11:00
+  const make = (over: Partial<Parameters<typeof widgetTimeline>[0]> = {}) => widgetTimeline({ trip, entries: [...entries, cafe], now: dawn, format: '24h', units: 'km', zoneOn, ...over });
+
+  it('asks for the way from the hotel, then from the plan before', () => {
+    const w = legsWanted([...entries, cafe], dawn);
+    expect(w.map((x) => [x.id, x.from.lat, x.to.lat])).toEqual([['Museum', 21.03, 21.04], ['Cafe', 21.04, 21.05]]); // Dinner has no place
+    // After a journey, or two days ahead, nothing is asked.
+    expect(legsWanted([flight, { ...cafe, start_at: '2027-02-15T20:00:00Z', start_time_zone: 'America/Toronto' }], new Date('2027-02-15T12:00:00Z'))).toEqual([]);
+    expect(legsWanted([...entries, cafe], new Date('2027-02-10T00:00:00Z'))).toEqual([]);
+  });
+
+  it('works out leave by from the travel time and 5 minutes in hand', () => {
+    const list = make({ legs: { Museum: { mode: 'walk', minutes: 17.2 } } });
+    expect(shown(list, '2027-02-17T01:00:00Z').leave).toBe('Leave by 08:37 · 18 min walk');
+    expect(shown(list, '2027-02-17T03:00:00Z')).toMatchObject({ name: 'Cafe', leave: '' });
+  });
+
+  it("goes on to tomorrow's first event, and to a day without a time", () => {
+    const days = [{ id: 'd19', date: '2027-02-19' }, { id: 'd17', date: '2027-02-17' }] as never;
+    const market = entry('Market', { day_id: 'd19' });
+    const walk = entry('Walk', { day_id: 'd17' });
+    const list = make({ entries: [...entries, market, walk], days });
+    expect(shown(list, '2027-02-17T03:00:00Z').name).toBe('Dinner');
+    expect(shown(list, '2027-02-17T12:30:00Z')).toMatchObject({ when: 'TODAY', name: 'Walk' });
+    expect(shown(list, '2027-02-17T17:30:00Z')).toMatchObject({ when: 'TOMORROW', name: 'Market' });
+    const early = entry('Bus', { start_at: '2027-02-18T00:00:00Z', start_time_zone: VN });
+    expect(shown(make({ entries: [...entries, early, walk], days }), '2027-02-17T12:30:00Z')).toMatchObject({ when: 'TOMORROW 07:00', name: 'Bus' });
+  });
+
+  it('marks alerts, and a briefing until its day ends', () => {
+    const list = make({ alerts: 2, briefingUntil: '2027-02-17' });
+    expect(shown(list, '2027-02-17T01:00:00Z')).toMatchObject({ alerts: 2, briefing: true, alertsUrl: 'tripplanner:///trip/t1?open=alerts', hereUrl: 'tripplanner:///trip/t1?open=here' });
+    expect(shown(list, '2027-02-17T18:00:00Z')).toMatchObject({ alerts: 2, briefing: false });
+  });
+
+  it('marks the saved widget when a notification arrives', () => {
+    const list = make();
+    const marked = markTimeline(list, 'alert', 't1', dawn);
+    expect(marked.slice(0, -1).every((e) => e.props.alerts === 1)).toBe(true);
+    expect(marked.pop()!.props).toMatchObject({ name: 'Trip finished', alerts: 0 });
+    expect(markTimeline(list, 'briefing', 't1', dawn)[0].props.briefing).toBe(true);
+    expect(markTimeline(list, 'briefing', 't1', dawn).pop()!.props.briefing).toBe(false);
+    expect(markTimeline(list, 'alert', 'other', dawn)).toEqual(list);
+    expect(markTimeline(list, 'test', 't1', dawn)).toEqual(list);
+  });
+
+  it('reads the notification however Expo passes it', () => {
+    const d = { type: 'alert', trip_id: 't1', id: 'x' };
+    for (const v of [d, { body: d }, { dataString: JSON.stringify(d) }, { dataString: JSON.stringify({ body: d }) }, { body: JSON.stringify(d) }]) expect(pushData(v)).toEqual({ type: 'alert', trip_id: 't1' });
+    expect(pushData({ body: 'hello' })).toEqual({ type: undefined, trip_id: undefined });
+  });
+
+  it('counts urgent alerts and only a briefing not opened yet', () => {
+    const b = { id: 'b1', kind: 'daily', for_date: '2027-02-17', status: 'ready', dismissed_at: null } as Briefing;
+    const a = (severity: string) => ({ severity, dismissed_at: null, ends_at: null }) as TripAlert;
+    expect(widgetMarks([b], [a('warning'), a('information')], '2027-02-17', null)).toEqual({ alerts: 1, briefingUntil: '2027-02-17', briefingId: 'b1' });
+    expect(widgetMarks([b], [], '2027-02-17', 'b1').briefingUntil).toBeNull();
+    expect(widgetMarks([{ ...b, status: 'writing' }], undefined, '2027-02-17', null)).toEqual({ alerts: 0, briefingUntil: null, briefingId: null });
   });
 });

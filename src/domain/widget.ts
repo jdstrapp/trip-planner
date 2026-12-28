@@ -1,11 +1,12 @@
-// The Home Screen widget "Next up" (V3.4): the next thing on the trip and tonight's hotel. Plain
+// The Home Screen and Lock Screen widget "Next up" (V3.4): the next thing on the trip, when to
+// leave for it, tonight's hotel, and marks for alerts and a new briefing (change request 88). Plain
 // code, tested in tests/widget.test.ts. The phone gives iOS the whole coming week at once, so the
 // widget moves on by itself at the right times, without the app and without a connection.
-import type { Entry } from '@/data/models';
+import type { Entry, TripDay } from '@/data/models';
 import { addDays, daysBetween, formatDate } from './dates';
-import { metresBetween } from './route';
+import { durationText, metresBetween } from './route';
 import { formatTime, localToUtc, utcToLocal, type TimeFormat } from './time';
-import { isPlannedStage, localWhen, type WhenEntry } from './when';
+import { bufferMinutes, isPlannedStage, localWhen, type WhenEntry } from './when';
 
 export type WidgetProps = {
   /** "TODAY 14:30", "THU, FEB 18 09:00" or "IN 12 DAYS". */
@@ -20,10 +21,19 @@ export type WidgetProps = {
   hotelLabel: string;
   hotel: string;
   hotelUrl: string;
+  /** "Leave by 13:35 · 18 min walk", or '' when the way there is not known. */
+  leave: string;
+  /** Current urgent alerts. */
+  alerts: number;
+  /** A briefing you have not opened yet. */
+  briefing: boolean;
+  /** Opens briefings and alerts, and What's here?; empty until a trip is loaded. */
+  alertsUrl: string;
+  hereUrl: string;
 };
 export type WidgetEntry = { at: string; props: WidgetProps };
 
-export const EMPTY_WIDGET: WidgetProps = { when: 'TRIP PLANNER', name: 'Open the app to load your trip', detail: '', url: 'tripplanner:///trips', goUrl: '', hotelLabel: '', hotel: '', hotelUrl: '' };
+export const EMPTY_WIDGET: WidgetProps = { when: 'TRIP PLANNER', name: 'Open the app to load your trip', detail: '', url: 'tripplanner:///trips', goUrl: '', hotelLabel: '', hotel: '', hotelUrl: '', leave: '', alerts: 0, briefing: false, alertsUrl: '', hereUrl: '' };
 
 /** A plan stays on the widget this long after its start, in case you are late. */
 const KEEP_MIN = 15;
@@ -45,18 +55,70 @@ const minutesLater = (iso: string, min: number) => new Date(Date.parse(iso) + mi
 const pin = (e: Entry) => (e.latitude != null && e.longitude != null && e.pin_status !== 'missing' ? { lat: e.latitude, lng: e.longitude } : null);
 const sleeps = (e: Entry, night: string) => !!e.stay && e.stay.check_in_day <= night && night < addDays(e.stay.check_in_day, e.stay.nights);
 
+type Point = { lat: number; lng: number };
+/** The way to a coming plan, to be looked up with Google. */
+export type LegWanted = { id: string; from: Point; to: Point };
+export type WidgetLeg = { mode: 'walk' | 'transit' | 'drive'; minutes: number };
+const MODE_WORDS = { walk: 'walk', transit: 'by transit', drive: 'by car' } as const;
+/** Travel times are looked up only for plans this close, and only a few at once. */
+const LEG_HOURS = 36;
+const LEG_MAX = 6;
+/** Further than this is a journey, not a way across town. */
+const LEG_FAR_M = 200_000;
+
+const timedPlans = (entries: Entry[]) =>
+  entries
+    .filter((e) => !e.archived_at && !e.breakfast_of && isPlannedStage(e) && !e.stay && e.stage !== 'done')
+    .map((e) => ({ entry: e, when: localWhen(e) }))
+    .filter((x): x is { entry: Entry; when: WhenEntry } => !!x.when)
+    .sort((a, b) => a.when.at.localeCompare(b.when.at));
+
+/**
+ * The ways worth knowing for "Leave by": from the plan before it that day, else from the hotel you
+ * wake up in. After a journey, or a plan with no place on the map, nobody knows where you are: none.
+ */
+export function legsWanted(entries: Entry[], now: Date): LegWanted[] {
+  const plans = timedPlans(entries);
+  const stays = entries.filter((e) => !e.archived_at && e.stay && isPlannedStage(e));
+  const until = minutesLater(now.toISOString(), LEG_HOURS * 60);
+  return plans
+    .flatMap((p, i): LegWanted[] => {
+      if (p.when.at <= now.toISOString() || p.when.at > until) return [];
+      const before = plans.slice(0, i).filter((x) => x.when.date === p.when.date).pop();
+      const start = before ? (before.entry.transport ? null : before.entry) : (stays.find((e) => sleeps(e, addDays(p.when.date, -1))) ?? null);
+      const from = start && pin(start);
+      const to = pin(p.entry);
+      return from && to && metresBetween(from, to) <= LEG_FAR_M ? [{ id: p.entry.id, from, to }] : [];
+    })
+    .slice(0, LEG_MAX);
+}
+
+/** The timeline with a mark for a notification that just arrived, before the app is opened. */
+export function markTimeline(list: WidgetEntry[], type: string, tripId: string, now: Date): WidgetEntry[] {
+  if (type !== 'alert' && type !== 'briefing') return list;
+  // A briefing is new for a day; opening the app works both marks out again.
+  const until = minutesLater(now.toISOString(), 24 * 60);
+  return list.map((e) => {
+    if (!e.props.alertsUrl.startsWith(`tripplanner:///trip/${tripId}?`)) return e;
+    if (type === 'alert') return { ...e, props: { ...e.props, alerts: (e.props.alerts || 0) + 1 } };
+    return e.at < until ? { ...e, props: { ...e.props, briefing: true } } : e;
+  });
+}
+
 /** Everything the widget will show from now on, with the moments it changes. */
-export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: Date; format: TimeFormat; units: 'km' | 'mi'; zoneOn: (date: string) => string }): WidgetEntry[] {
+export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: Date; format: TimeFormat; units: 'km' | 'mi'; zoneOn: (date: string) => string; days?: TripDay[]; legs?: Record<string, WidgetLeg>; alerts?: number; briefingUntil?: string | null }): WidgetEntry[] {
   const { trip, format, units, zoneOn } = opts;
   const start = trip.exact_start_date!;
   const end = trip.exact_end_date!;
   const live = opts.entries.filter((e) => !e.archived_at && !e.breakfast_of && isPlannedStage(e));
   const stays = live.filter((e) => e.stay);
-  const plans = live
-    .filter((e) => !e.stay)
-    .map((e) => ({ entry: e, when: localWhen(e) }))
-    .filter((x): x is { entry: Entry; when: WhenEntry } => !!x.when && x.entry.stage !== 'done')
-    .sort((a, b) => a.when.at.localeCompare(b.when.at));
+  const plans = timedPlans(live);
+  // Plans with a day but no time: next when nothing with a time comes today or tomorrow.
+  const untimed = live
+    .filter((e) => !e.stay && e.stage !== 'done' && !localWhen(e) && !e.parent_entry_id)
+    .map((entry) => ({ entry, date: opts.days?.find((d) => d.id === entry.day_id)?.date }))
+    .filter((x): x is { entry: Entry; date: string } => !!x.date)
+    .sort((a, b) => a.date.localeCompare(b.date));
 
   const now = opts.now.toISOString();
   // Local dates run by the place slept in or visited that day; midnight there starts the new day.
@@ -87,7 +149,11 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
   const show = (at: string): WidgetProps => {
     const today = dateAt(at);
     if (today > end) return { ...EMPTY_WIDGET, when: trip.name.toUpperCase(), name: 'Trip finished', url: link(null) };
-    const next = plans.find((p) => minutesLater(p.when.at, KEEP_MIN) > at) ?? null;
+    const timed = plans.find((p) => minutesLater(p.when.at, KEEP_MIN) > at) ?? null;
+    const loose = untimed.find((x) => x.date >= today) ?? null;
+    const useLoose = !!loose && (!timed || (timed.when.date > addDays(today, 1) && loose.date < timed.when.date));
+    const next = useLoose ? null : timed;
+    const nextDate = useLoose ? loose!.date : (timed?.when.date ?? null);
     const word = (d: string) => (d === today ? 'TODAY' : d === addDays(today, 1) ? 'TOMORROW' : formatDate(d, { weekday: true }).toUpperCase());
 
     const out = leaving(today);
@@ -96,22 +162,29 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
     const hotel = morning ?? tonight;
 
     const until = daysBetween(today, start);
-    const base = next?.entry ?? null;
+    const base = useLoose ? loose!.entry : (timed?.entry ?? null);
     // Distances only on the day itself, from where you wake up.
     const from = next && next.when.date === today ? (stays.find((e) => sleeps(e, addDays(today, -1))) ?? tonight) : null;
     const a = base ? pin(base) : null;
     const b = from ? pin(from) : null;
     const metres = a && b && base && !base.transport ? metresBetween(b, a) : null;
+    const leg = next && until <= 1 ? opts.legs?.[next.entry.id] : undefined;
+    const leaveAt = leg && next ? minutesLater(next.when.at, -(Math.ceil(leg.minutes) + bufferMinutes(next.entry))) : null;
     const route = base?.transport ? [base.transport.origin, base.transport.destination].filter(Boolean).join(' to ') : '';
     return {
-      when: until > 1 ? `IN ${until} DAYS` : base ? `${word(next!.when.date)} ${formatTime(next!.when.time, format)}` : trip.name.toUpperCase(),
-      name: until > 1 ? trip.name : (base?.title ?? 'Nothing more with a time'),
+      when: until > 1 ? `IN ${until} DAYS` : base ? [word(nextDate!), next && formatTime(next.when.time, format)].filter(Boolean).join(' ') : trip.name.toUpperCase(),
+      name: until > 1 ? trip.name : (base?.title ?? 'Nothing more planned'),
       detail: until > 1 ? (base ? `First: ${base.title}` : '') : metres != null ? `${km(metres)} from your hotel` : route,
       url: link(until > 1 ? null : base),
       goUrl: until <= 1 && base && (a || base.address) ? link(base, true) : '',
       hotelLabel: hotel ? (morning ? (outTime(morning) ? `CHECK OUT BY ${formatTime(outTime(morning)!, format)}` : 'CHECK OUT TODAY') : 'TONIGHT') : '',
       hotel: hotel ? hotel.stay!.accommodation_name || hotel.title : '',
       hotelUrl: hotel ? link(hotel) : '',
+      leave: leg && leaveAt ? `Leave by ${formatTime(utcToLocal(leaveAt, next!.when.zone).time, format)} · ${durationText(Math.ceil(leg.minutes))} ${MODE_WORDS[leg.mode]}` : '',
+      alerts: opts.alerts ?? 0,
+      briefing: !!opts.briefingUntil && today <= opts.briefingUntil,
+      alertsUrl: `${link(null)}?open=alerts`,
+      hereUrl: `${link(null)}?open=here`,
     };
   };
 

@@ -5,6 +5,7 @@
 // Long-press the map to drop a pin and save it as an idea. The phone also makes these changes:
 // Star, Plan a time and Unplan (change requests 49 and 50), which need a connection, and the
 // journal (V3.4), which does not. What's this? (V3.4) asks Claude about what is in front of you.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
@@ -37,6 +38,8 @@ import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/Ale
 import { syncNearby } from '@/features/alerts/nearby';
 import { syncWidget } from '@/features/widget/sync';
 import { widgetTrip } from '@/domain/widget';
+import { widgetMarks } from '@/domain/alertMarks';
+import { useBriefings, useTripAlerts } from '@/data/alerts';
 import { PlanView } from '@/features/travel/PlanView';
 import { useJournal } from '@/data/journal';
 import { stars, withQueued } from '@/domain/journal';
@@ -90,6 +93,9 @@ import {
 import { TravelMap } from '@/features/travel/TravelMap';
 import { usualMode, useTravelTimes } from '@/features/travel/useTravelTimes';
 import { useTripPhotosOffline } from '@/features/travel/usePhotos';
+
+/** The newest briefing opened on this phone. */
+const SEEN_BRIEFING = 'trip-planner.briefing.seen';
 
 /** Where you are, while the screen is open (only with permission; never stored). */
 function useYou(): LatLng | null {
@@ -291,7 +297,7 @@ export default function TripIos() {
       onError: (err) => Alert.alert('Could not save', err.message),
     });
   };
-  const planStart = planFor ? (localStart(planFor)?.date ?? days.find((d) => d.id === planFor.day_id)?.date ?? day?.date ?? null) : null;
+  const planStart = planFor ? (localStart(planFor)?.date ?? days.find((d) => d.id === planFor.day_id)?.date ?? pickDay(days, today)?.date ?? null) : null;
   const planTime = planFor ? (localStart(planFor)?.time ?? null) : null;
   const searchNear = (query: string) => void Linking.openURL(nearbySearchUrl(query, you));
   /** The trip's place an entry is in, for searches by name. */
@@ -434,11 +440,24 @@ export default function TripIos() {
   // The Home Screen widget (V3.4) shows the running trip, else the next one.
   const trips = useTrips();
   const forWidget = widgetTrip(trips.data ?? [], today)?.id === id;
+  // Its marks: urgent alerts, and a briefing not opened on this phone yet (change request 88).
+  const briefings = useBriefings(id);
+  const tripAlerts = useTripAlerts(id);
+  const [seen, setSeen] = useState<string | null | undefined>(undefined);
   useEffect(() => {
-    if (!forWidget || !trip.data?.trip.exact_start_date || !entries.data || !guides.data) return;
+    void AsyncStorage.getItem(SEEN_BRIEFING).then(setSeen, () => setSeen(null));
+  }, []);
+  const { alerts: alertCount, briefingUntil, briefingId } = widgetMarks(briefings.data, tripAlerts.data, today, seen ?? null);
+  const marksReady = seen !== undefined && briefings.fetchStatus !== 'fetching' && tripAlerts.fetchStatus !== 'fetching';
+  useEffect(() => {
+    if (screen !== 'alerts' || !briefingId || seen === undefined || seen === briefingId) return;
+    void AsyncStorage.setItem(SEEN_BRIEFING, briefingId).then(() => setSeen(briefingId), () => undefined);
+  }, [screen, briefingId, seen]);
+  useEffect(() => {
+    if (!forWidget || !marksReady || !trip.data?.trip.exact_start_date || !entries.data || !guides.data) return;
     const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data);
-    syncWidget({ trip: trip.data.trip, entries: entries.data, now: new Date(), format, units: settings.units, zoneOn: ctx.zoneOn! });
-  }, [forWidget, trip.data, entries.data, guides.data, format, settings.units]);
+    void syncWidget({ trip: trip.data.trip, entries: entries.data, days: trip.data.days, now: new Date(), format, units: settings.units, zoneOn: ctx.zoneOn!, alerts: alertCount, briefingUntil }).catch(() => undefined);
+  }, [forWidget, marksReady, trip.data, entries.data, guides.data, format, settings.units, alertCount, briefingUntil]);
 
   // A notification tap: open the briefings, or the entry (with its directions for Directions).
   const opened = useRef<string | null>(null);
@@ -455,6 +474,8 @@ export default function TripIos() {
       // Handled: the same notification or widget tap works again later.
       router.setParams({ entry: undefined, go: undefined, open: undefined });
       if (open === 'alerts') return setScreen('alerts');
+      // The widget's What's here?: the page opens, and asks only when you tap.
+      if (open === 'here') return setAsking({ about: '', at: null });
       const e = list.find((x) => x.id === entryParam && !x.archived_at);
       if (!e) return;
       openFromItinerary(e, localStart(e)?.date ?? null);

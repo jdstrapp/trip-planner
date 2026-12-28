@@ -225,8 +225,9 @@ export const adviceUrl = (a: Advice) => `https://travel.gc.ca/destinations/${a.s
 
 export type PushData = { type: 'briefing' | 'alert' | 'test'; trip_id?: string; id?: string };
 
+// _contentAvailable wakes the app for a moment, so its widget gets the mark (change request 88).
 export function pushMessages(tokens: string[], title: string, body: string, data: PushData) {
-  return tokens.map((to) => ({ to, title, body, data, sound: 'default' as const, priority: 'high' as const }));
+  return tokens.map((to) => ({ to, title, body, data, sound: 'default' as const, priority: 'high' as const, _contentAvailable: true }));
 }
 
 /** The push addresses Expo says are gone (the app was removed or notifications turned off). */
