@@ -15,12 +15,13 @@ import { pipeline } from 'npm:@supabase/middleware@^1.0.0';
 import { withOAuthProtectedResource, withSupabase } from 'npm:@supabase/server@^1.10.0';
 import { z } from 'npm:zod@^4.3.6';
 
-import { lookUp, type LookupOutcome, type LookupResult } from '../../../src/domain/addressCheck.ts';
+import { lookUp, placeRefs, type LookupOutcome, type LookupResult } from '../../../src/domain/addressCheck.ts';
 import { fromGoogle, hasHours, type Period } from '../../../src/domain/hours.ts';
 import {
   applyLookup,
   archivedText,
   buildEntryPayload,
+  payloadDate,
   unscheduleInput,
   buildTripPayload,
   buildGuidePatch,
@@ -269,18 +270,19 @@ async function loadTrip(db: Db, tripId: string): Promise<TripContext> {
  * (the Google key stays in that function): place ID, pin, Check flag and opening hours, by the
  * app's own rules (change G and N). Any failure leaves the payload as it was.
  */
-async function googleLookup(db: Db, p: Record<string, unknown>, tripId: string): Promise<{ payload: Record<string, unknown>; outcome: LookupOutcome | null }> {
+async function googleLookup(db: Db, p: Record<string, unknown>, ctx: TripContext): Promise<{ payload: Record<string, unknown>; outcome: LookupOutcome | null }> {
   try {
-    const { data: hotels } = await db
+    const { data: pins } = await db
       .from('entries')
-      .select('id,place_id,latitude,longitude')
-      .eq('trip_id', tripId)
-      .eq('type', 'Stay')
+      .select('id,type,place_id,latitude,longitude,pin_status')
+      .eq('trip_id', ctx.trip.id)
       .is('archived_at', null)
+      .is('breakfast_of', null)
       .not('latitude', 'is', null);
-    const others = ((hotels ?? []) as { id: string; place_id: string | null; latitude: number; longitude: number }[]).filter((h) => h.id !== p.id);
-    const h = others.find((x) => p.place_id && x.place_id === p.place_id) ?? others[0];
-    const near = h ? { lat: h.latitude, lng: h.longitude } : null;
+    const pinned = ((pins ?? []) as { id: string; type: string; place_id: string | null; latitude: number; longitude: number; pin_status: string }[]).map((x) => ({ ...x, stay: x.type === 'Stay' }));
+    // The place comes from the date: a new entry gets its place_id only when it is saved.
+    const refs = placeRefs({ id: p.id as string | undefined, date: payloadDate(p, ctx), place_id: (p.place_id as string | null) ?? null }, pinned, ctx.days, ctx.places);
+    const near = refs[0] ?? null;
     const maps = async <T,>(body: Record<string, unknown>): Promise<T> => {
       const { data, error } = await db.functions.invoke('maps', { body });
       if (error || !data || data.error) throw new Error('maps');
@@ -288,7 +290,7 @@ async function googleLookup(db: Db, p: Record<string, unknown>, tripId: string):
     };
     const { outcome } = await lookUp(
       String(p.address).trim(),
-      near,
+      refs,
       async (q) => (await maps<{ places: LookupResult[] }>({ action: 'find', query: q, near })).places,
       async (q) => (await maps<{ pin: LookupResult | null }>({ action: 'geocode', address: q, near })).pin,
     );
@@ -483,7 +485,7 @@ function buildServer(db: Db) {
         const built = buildEntryPayload(args, ctx);
         if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
         // The address is looked up with Google before saving (owner, Dec 13, 2026).
-        const looked = needsLookup(built.payload) ? await googleLookup(db, built.payload, args.trip_id) : { payload: built.payload, outcome: null };
+        const looked = needsLookup(built.payload) ? await googleLookup(db, built.payload, ctx) : { payload: built.payload, outcome: null };
         const { data: id, error } = await db.rpc('save_entry', { p: looked.payload });
         if (error) dbError(error, 'Saving the entry');
         const e = await loadEntry(db, id as string);
@@ -521,7 +523,7 @@ function buildServer(db: Db) {
         const built = buildEntryPayload(un.fields, ctx, existing);
         if (!built.ok) return failure(`Not saved. Fix these and try again:\n- ${built.errors.join('\n- ')}`);
         if (!built.marked.length) return failure('Nothing to change: give at least one field.');
-        const looked = needsLookup(built.payload, existing) ? await googleLookup(db, built.payload, existing.trip_id) : { payload: built.payload, outcome: null };
+        const looked = needsLookup(built.payload, existing) ? await googleLookup(db, built.payload, ctx) : { payload: built.payload, outcome: null };
         const { error } = await db.rpc('save_entry', { p: looked.payload });
         if (error) dbError(error, 'Saving the entry');
         const e = await loadEntry(db, args.entry_id);

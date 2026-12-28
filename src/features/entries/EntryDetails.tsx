@@ -42,10 +42,11 @@ import { EntryPhotos } from './EntryPhotos';
 import { JournalLines, useEntryMoments } from '@/features/journal/JournalLines';
 import { directionsOrigin, directionsUrl, mapTarget, money, telUrl } from './facts';
 import { findPlaces, pinForAddress, pinForPlace, type Found, type LatLng, type Suggestion } from '@/data/maps';
-import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, type LookupOutcome } from '@/domain/addressCheck';
+import { CAN_CONFIRM, chosen, confirmed, FLAG_TEXT, lookUp, noPin, placeRefs, type LookupOutcome } from '@/domain/addressCheck';
 import { whenText } from './present';
 import { checkOutOf, dateLine, nightsBetween, stageAfterDateChange, starred, toggleStar, unscheduledDraft } from './panel';
 import { DAY_SHORT, groupedHours, groupText, hasHours, HOURS_AI_PATH, HOURS_KEY, parseHours, toText, visitNote, weekdayOf, weekLines, type OpeningHours } from '@/domain/hours';
+import { asPinned } from '@/features/maps/findAll';
 import { hoursOf, hoursPlace, withGoogleHours } from './hoursFetch';
 import { useMoney } from '@/features/money/money';
 import { homeMoney, rateText, SOURCE_LABEL } from '@/domain/currency';
@@ -272,10 +273,9 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
   /** Where suggestions and lookups should look first: this entry, its hotel, or any hotel of the trip. */
   const pinOf = (e: { latitude: number | null; longitude: number | null } | null | undefined): LatLng | null =>
     e && e.latitude != null && e.longitude != null ? { lat: e.latitude, lng: e.longitude } : null;
-  const near = pinOf(d) ?? pinOf(origin) ?? pinOf(allEntries.find((e) => e.stay && e.latitude != null)) ?? null;
-  /** For "more than 50 km away": a hotel in this entry's place, else the previous night's, else any hotel. */
-  const hotelHere = allEntries.find((e) => e.stay && e.id !== d.id && !e.archived_at && e.place_id === d.place_id && e.latitude != null);
-  const ref = pinOf(hotelHere) ?? (origin && origin.id !== d.id ? pinOf(origin) : null) ?? pinOf(allEntries.find((e) => e.stay && e.id !== d.id && e.latitude != null)) ?? null;
+  /** For "more than 50 km away": what is known to be in this entry's place. */
+  const refs = placeRefs({ id: d.id, date: entryDate, place_id: d.place_id }, asPinned(allEntries), ctx.days, places);
+  const near = pinOf(d) ?? pinOf(origin) ?? refs[0] ?? pinOf(allEntries.find((e) => e.stay && e.latitude != null)) ?? null;
   const [finding, setFinding] = useState(false);
   /** Several places matched the original address: the owner chooses (or keeps it off the map). */
   const [choices, setChoices] = useState<Found[] | null>(null);
@@ -308,7 +308,7 @@ export function EntryDetails({ trip, places, ctx, zones, format, entry, initialD
     try {
       const { outcome, choices: several } = await lookUp(
         base.address.trim(),
-        ref,
+        refs,
         (q) => findPlaces(q, near),
         (q) => pinForAddress(q, near),
       );

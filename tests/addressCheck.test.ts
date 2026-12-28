@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { chosen, confirmed, disagrees, flagFor, lookUp, noPin, normalize, numbersIn, outcomeOf, townIn, type LookupResult } from '@/domain/addressCheck';
 
 const NOW = new Date('2026-12-12T12:00:00Z');
-const hotel = { lat: 10.776, lng: 106.698 }; // District 1, Ho Chi Minh City
+const hotel = [{ lat: 10.776, lng: 106.698 }]; // District 1, Ho Chi Minh City
 const banhXeo: LookupResult = {
   address: '46A Đinh Công Tráng, Tân Định, Quận 1, Hồ Chí Minh, Vietnam',
   lat: 10.789,
@@ -46,8 +46,8 @@ describe('flag rules (change G)', () => {
     expect(disagrees('46A Dinh Cong Trang, Tan Dinh', banhXeo)).toBe(false);
   });
   it('4. more than 50 km from the trip is too far', () => {
-    expect(flagFor('46A Dinh Cong Trang', banhXeo, { lat: 21.03, lng: 105.85 })).toBe('far');
-    expect(flagFor('46A Dinh Cong Trang', banhXeo, null)).toBeNull();
+    expect(flagFor('46A Dinh Cong Trang', banhXeo, [{ lat: 21.03, lng: 105.85 }])).toBe('far');
+    expect(flagFor('46A Dinh Cong Trang', banhXeo, [])).toBeNull();
   });
   it('a flagged answer keeps its pin only as approximate', () => {
     const o = outcomeOf('48 Dinh Cong Trang', banhXeo, hotel, NOW);

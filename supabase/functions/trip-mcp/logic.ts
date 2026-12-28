@@ -943,6 +943,12 @@ export function applyLookup(p: Record<string, unknown>, outcome: LookupOutcome, 
   return out;
 }
 
+/** The day a payload falls on: a stay's check-in, else its trip day. */
+export function payloadDate(p: Record<string, unknown>, ctx: Pick<TripContext, 'days'>): string | null {
+  const stay = p.stay as { check_in_day?: string | null } | null | undefined;
+  return stay?.check_in_day ?? ctx.days.find((d) => d.id === p.day_id)?.date ?? null;
+}
+
 /** One line for Claude to pass on: what Google found, or why the owner should check it. */
 export function lookupNote(outcome: LookupOutcome | null): string | undefined {
   if (!outcome) return undefined;

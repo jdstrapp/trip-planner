@@ -1,7 +1,8 @@
 // "Find all on the map" (Phase 5): pins for every entry that has none yet, in one go. Plain
 // rules, no AI: an entry is searched by its address, or by its name in its place when it has no
 // address. A clear single answer is pinned; several different places are left for the owner.
-import type { Entry } from '@/data/models';
+import type { Entry, Place, TripDay } from '@/data/models';
+import { isFar, placeRefs, type Pinned } from '@/domain/addressCheck';
 import { metresBetween, onePlace } from '@/domain/route';
 
 /** Further than this from the entry's place, a name-only match is not trusted. */
@@ -45,14 +46,21 @@ export function keepPin(
   return found;
 }
 
+/** The known spots of an entry's place, for the "more than 50 km" check. */
+export function entryRefs(e: Entry, all: Entry[], days: TripDay[], places: Place[]): { lat: number; lng: number }[] {
+  const date = e.stay?.check_in_day ?? days.find((d) => d.id === e.day_id)?.date ?? null;
+  return placeRefs({ id: e.id, date, place_id: e.place_id }, asPinned(all), days, places);
+}
+
+export const asPinned = (all: Entry[]): Pinned[] => all.filter((x) => !x.archived_at && !x.breakfast_of).map((x) => ({ id: x.id, place_id: x.place_id, stay: !!x.stay, latitude: x.latitude, longitude: x.longitude, pin_status: x.pin_status }));
+
 /**
- * Where an entry should be, for the "more than 50 km away" check: another hotel in its place,
- * else any hotel of the trip. Null when the trip has no hotel on the map yet.
+ * A "more than 50 km" warning that no longer holds: before change request 93 an entry could be
+ * compared with a hotel in another town. Everything else about its address already matched.
  */
-export function hotelRef(e: Entry, all: Entry[]): { lat: number; lng: number } | null {
-  const hotels = all.filter((x) => x.stay && x.id !== e.id && !x.archived_at && x.latitude != null && x.longitude != null);
-  const h = hotels.find((x) => e.place_id && x.place_id === e.place_id) ?? hotels[0];
-  return h ? { lat: h.latitude!, lng: h.longitude! } : null;
+export function falseFar(e: Entry, all: Entry[], days: TripDay[], places: Place[]): boolean {
+  if (e.archived_at || e.address_lookup?.flag !== 'far' || e.latitude == null || e.longitude == null) return false;
+  return !isFar({ lat: e.latitude, lng: e.longitude }, entryRefs(e, all, days, places));
 }
 
 export type Judged<T> = { kind: 'one'; found: T } | { kind: 'choose' } | { kind: 'none' };

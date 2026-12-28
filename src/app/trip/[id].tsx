@@ -22,7 +22,8 @@ import { findPlaces, localForPlace, pinForAddress, refreshPlaceId } from '@/data
 import { needsLocal } from '@/domain/localLanguage';
 import { lookUp, outcomeOf, placeIdStale, withPlaceId } from '@/domain/addressCheck';
 import { AutoLookup } from '@/features/maps/AutoLookup';
-import { hotelRef, judge, keepPin, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
+import { FarRecheck } from '@/features/maps/FarRecheck';
+import { entryRefs, judge, keepPin, needsAutoLookup, needsPin, pinQuery } from '@/features/maps/findAll';
 import { hoursPlace, needsHours, withGoogleHours } from '@/features/entries/hoursFetch';
 import { draftToPayload, entryToDraft, newDraft, type DraftContext, type EntryDraft } from '@/features/entries/draft';
 import { toggleStar } from '@/features/entries/panel';
@@ -345,10 +346,9 @@ export default function TripScreen() {
    * and the pin (change G). Null when the entry cannot be saved as it is.
    */
   async function lookUpEntry(e: Entry) {
-    const h = all.find((x) => x.stay && !x.archived_at && x.latitude != null && x.longitude != null && x.place_id === e.place_id) ??
-      all.find((x) => x.stay && !x.archived_at && x.latitude != null && x.longitude != null);
-    const near = h ? { lat: h.latitude!, lng: h.longitude! } : null;
-    const { outcome } = await lookUp((e.address ?? '').trim(), hotelRef(e, all), (q) => findPlaces(q, near), (q) => pinForAddress(q, near));
+    const refs = entryRefs(e, all, days, places);
+    const near = refs[0] ?? null;
+    const { outcome } = await lookUp((e.address ?? '').trim(), refs, (q) => findPlaces(q, near), (q) => pinForAddress(q, near));
     const before = entryToDraft(e, ctx);
     // A pin the entry already has stays: exact ones always, any when the lookup found none.
     const looked = { ...before, address_lookup: outcome.lookup, ...keepPin(e, outcome) };
@@ -403,10 +403,6 @@ export default function TripScreen() {
    */
   async function findPins(placeId?: string) {
     if (findingPins) return;
-    const hotelPin = (pid: string | null) => {
-      const h = all.find((e) => e.stay && !e.archived_at && e.latitude != null && e.longitude != null && (!pid || e.place_id === pid));
-      return h ? { lat: h.latitude!, lng: h.longitude! } : null;
-    };
     const todo = all.filter((e) => needsPin(e) && (!placeId || e.place_id === placeId));
     let pinned = 0;
     const choose: string[] = [];
@@ -420,7 +416,8 @@ export default function TripScreen() {
         missed.push(e.title);
         continue;
       }
-      const near = hotelPin(e.place_id) ?? hotelPin(null);
+      const refs = entryRefs(e, all, days, places);
+      const near = refs[0] ?? null;
       try {
         // An original address: the full lookup with its Check flag (change G).
         if ((e.address ?? '').trim()) {
@@ -443,7 +440,7 @@ export default function TripScreen() {
         const before = entryToDraft(e, ctx);
         const f = res.found;
         // Found by its name: Google's address becomes the original too, already checked.
-        const o = outcomeOf(f.address, f, hotelRef(e, all));
+        const o = outcomeOf(f.address, f, refs);
         const out = draftToPayload(
           { ...before, address: before.address.trim() ? before.address : f.address, address_lookup: o.lookup, latitude: o.latitude, longitude: o.longitude, pin_status: o.pin_status },
           ctx,
@@ -932,6 +929,7 @@ export default function TripScreen() {
         </View>
 
         <AutoLookup entries={all} needs={needsAutoLookup} run={lookUpEntry} />
+        <FarRecheck tripId={t.id} entries={all} days={days} places={places} />
         <AutoLookup entries={all} needs={(e) => needsHours(e, t.exact_start_date, today)} run={refreshHours} />
         <AutoLookup entries={all} needs={(e) => !!needsLocal(e, countryOf(e))} run={fillLocal} />
         <AutoLookup entries={all} needs={(e) => !e.archived_at && placeIdStale(e.address_lookup)} run={refreshId} />

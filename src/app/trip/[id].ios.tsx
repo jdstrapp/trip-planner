@@ -35,6 +35,7 @@ import { EntryView } from '@/features/travel/EntryView';
 import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
 import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
+import { FarRecheck } from '@/features/maps/FarRecheck';
 import { useMarkBriefingSeen } from '@/features/widget/WidgetKeeper.ios';
 import { widgetMarks } from '@/domain/alertMarks';
 import { useBriefings } from '@/data/alerts';
@@ -828,6 +829,7 @@ export default function TripIos() {
       {moment ? (
         <MomentView start={moment} tripId={id} tripName={trip.data.trip.name} entries={live} days={days} here={you} near={nearNames} ctx={context()} offline={offline} onClose={() => setMoment(null)} />
       ) : null}
+      <FarRecheck tripId={id} entries={entries.data} days={days} places={places} />
       <AlertsView visible={screen === 'alerts'} tripId={id} today={today} onClose={() => setScreen(null)} />
     </View>
     </MoneyProvider>

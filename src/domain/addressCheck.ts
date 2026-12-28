@@ -51,8 +51,44 @@ export const FLAG_TEXT: Record<AddressFlag, string> = {
 /** Flags the owner can wave through with "Looks right": there is a Google address to accept. */
 export const CAN_CONFIRM: readonly AddressFlag[] = ['imprecise', 'partial', 'mismatch', 'far'];
 
-/** Further than this from the entry's place, the address is flagged. */
+/** Further than this from everything known in the entry's place, the address is flagged. */
 export const FAR_M = 50_000;
+
+type LatLng = { lat: number; lng: number };
+
+/** An entry with a pin, as the "more than 50 km" check needs it. */
+export type Pinned = { id: string; place_id: string | null; stay: boolean; latitude: number | null; longitude: number | null; pin_status: string };
+
+/**
+ * The spots known to be in an entry's place, for the "more than 50 km" check (change request 93):
+ * the hotels and the exact pins of its place, hotels first. On a date, the place is that day's,
+ * and the day before's as well, as you may still be there. A place visited twice counts as one.
+ * Empty when nothing in the place itself has a pin: nothing to compare with, so no warning.
+ */
+export function placeRefs(
+  e: { id?: string | null; date: string | null; place_id: string | null },
+  pinned: Pinned[],
+  days: { date: string; place_id: string | null }[],
+  places: { id: string; name: string }[],
+): LatLng[] {
+  const on = (d: string) => days.find((x) => x.date === d)?.place_id ?? null;
+  const before = e.date ? new Date(Date.parse(`${e.date}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10) : null;
+  const here = (e.date ? on(e.date) : null) ?? e.place_id;
+  const known = (placeId: string | null) => {
+    if (!placeId) return [];
+    const name = normalize(places.find((p) => p.id === placeId)?.name ?? '');
+    const same = new Set([placeId, ...places.filter((p) => name && normalize(p.name) === name).map((p) => p.id)]);
+    return pinned
+      .filter((x) => x.id !== e.id && x.place_id && same.has(x.place_id) && x.latitude != null && x.longitude != null && (x.stay || x.pin_status === 'verified'))
+      .sort((a, b) => Number(b.stay) - Number(a.stay))
+      .map((x) => ({ lat: x.latitude!, lng: x.longitude! }));
+  };
+  const refs = known(here);
+  return refs.length && before ? [...refs, ...known(on(before))] : refs;
+}
+
+/** More than 50 km from every known spot of its place. A wide region counts by its nearest one. */
+export const isFar = (at: LatLng, refs: LatLng[]): boolean => refs.length > 0 && refs.every((r) => metresBetween(at, r) > FAR_M);
 
 /** A lookup answer: Google's address and pin, how exact it is, and the address's parts. */
 export type LookupResult = {
@@ -112,11 +148,11 @@ export function disagrees(original: string, r: Pick<LookupResult, 'address' | 'p
  * Judges one lookup answer against the original. The order matters only for the message shown:
  * partial, then not precise, then disagreeing parts, then too far.
  */
-export function flagFor(original: string, r: LookupResult, ref: { lat: number; lng: number } | null): AddressFlag | null {
+export function flagFor(original: string, r: LookupResult, refs: LatLng[]): AddressFlag | null {
   if (r.partial) return 'partial';
   if (r.pin_status !== 'verified') return 'imprecise';
   if (disagrees(original, r)) return 'mismatch';
-  if (ref && metresBetween(r, ref) > FAR_M) return 'far';
+  if (isFar(r, refs)) return 'far';
   return null;
 }
 
@@ -129,8 +165,8 @@ export type LookupOutcome = {
 };
 
 /** A Google answer, flagged or not: a flagged address keeps its pin but only as approximate. */
-export function outcomeOf(original: string, r: LookupResult, ref: { lat: number; lng: number } | null, now = new Date()): LookupOutcome {
-  const flag = flagFor(original, r, ref);
+export function outcomeOf(original: string, r: LookupResult, refs: LatLng[], now = new Date()): LookupOutcome {
+  const flag = flagFor(original, r, refs);
   return {
     lookup: { google: r.address || null, flag, at: now.toISOString(), place_id: r.placeId ?? null },
     latitude: r.lat,
@@ -161,7 +197,7 @@ export function confirmed(l: AddressLookup, now = new Date()): AddressLookup {
  */
 export async function lookUp(
   original: string,
-  ref: { lat: number; lng: number } | null,
+  refs: LatLng[],
   find: (q: string) => Promise<LookupResult[]>,
   geocode: (q: string) => Promise<LookupResult | null>,
   now = new Date(),
@@ -169,10 +205,10 @@ export async function lookUp(
   try {
     const found = await find(original);
     const one = onePlace(found);
-    if (one) return { outcome: outcomeOf(original, one, ref, now), choices: [] };
+    if (one) return { outcome: outcomeOf(original, one, refs, now), choices: [] };
     if (found.length > 1) return { outcome: noPin('several', now), choices: found };
     const g = await geocode(original);
-    return { outcome: g ? outcomeOf(original, g, ref, now) : noPin('not_found', now), choices: [] };
+    return { outcome: g ? outcomeOf(original, g, refs, now) : noPin('not_found', now), choices: [] };
   } catch {
     return { outcome: noPin('failed', now), choices: [] };
   }

@@ -1,5 +1,6 @@
 // All reads and writes go through here. Writes use the database save functions so each
 // change and its derived places/days are committed in one transaction.
+import { confirmed } from '@/domain/addressCheck';
 import { supabase } from './supabase/client';
 import type {
   Entry,
@@ -137,6 +138,19 @@ export async function savePlaceGuide(tripId: string, placeKey: string, patch: Pl
     .from('place_guides')
     .upsert({ trip_id: tripId, place_key: placeKey, ...patch }, { onConflict: 'trip_id,place_key' });
   if (error) fail('Saving guide', error);
+}
+
+/** Takes a "more than 50 km" warning off, only if that same lookup still has it (not after a change elsewhere). */
+export async function clearFarFlag(e: Entry): Promise<void> {
+  const l = e.address_lookup;
+  if (l?.flag !== 'far') return;
+  const { error } = await supabase
+    .from('entries')
+    .update({ address_lookup: confirmed(l), pin_status: 'verified' })
+    .eq('id', e.id)
+    .eq('address_lookup->>flag', 'far')
+    .eq('address_lookup->>at', l.at);
+  if (error) fail('Checking an address', error);
 }
 
 export async function deleteEntry(id: string): Promise<void> {
