@@ -32,10 +32,13 @@ type Targetable = Pick<Entry, 'title' | 'address' | 'local_address'> & {
 };
 
 /** An entry (or the panel's draft) as a map target. A flagged lookup's place ID is not trusted. */
-export function mapTarget(e: Targetable): MapTarget {
+export function mapTarget(e: Targetable, town?: { name: string; country: string | null } | null): MapTarget {
   const lookup = e.address_lookup;
+  const query = placeQuery(e);
+  // Only a name: the town goes with it, or a map app looks for it around you (change request 86).
+  const bare = !!town && query === e.title.trim();
   return {
-    query: placeQuery(e),
+    query: bare ? [query, town.name, town.country].filter(Boolean).join(', ') : query,
     placeId: lookup && !lookup.flag && lookup.place_id ? lookup.place_id : null,
   };
 }

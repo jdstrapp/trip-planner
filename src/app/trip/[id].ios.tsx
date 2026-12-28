@@ -25,6 +25,9 @@ import { deviceTimeZone, formatTime, utcToLocal } from '@/domain/time';
 import { draftToPayload, newDraft } from '@/features/entries/draft';
 import { mapTarget } from '@/features/entries/facts';
 import { tripContexts } from '@/features/trip/tripContexts';
+import { DroppedCard } from '@/features/travel/DroppedCard';
+import { spotAt, type Spot } from '@/features/capture/where';
+import { findPlaces } from '@/data/maps';
 import { DayLine } from '@/features/travel/DayLine';
 import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
@@ -42,7 +45,7 @@ import { WhatsThisView, type SavedAnswer } from '@/features/capture/WhatsThisVie
 import { JournalView } from '@/features/journal/JournalView';
 import { MomentView, type MomentStart } from '@/features/journal/MomentView';
 import { useSendWaiting, useWaiting } from '@/features/journal/queue';
-import { canPlan, planPayload, unplanPayload } from '@/features/travel/edits';
+import { canPlan, pinPayload, planPayload, unplanPayload } from '@/features/travel/edits';
 import { useQuickStar } from '@/features/travel/useQuickStar';
 import { MoneyProvider, useTripMoney } from '@/features/money/money';
 import type { DraftResult } from '@/features/entries/draft';
@@ -70,6 +73,7 @@ import {
   hoursOf,
   isStarred,
   localStart,
+  MODE_ICON,
   NEARBY,
   nearbySearchUrl,
   openStatus,
@@ -243,9 +247,9 @@ export default function TripIos() {
     const d = days[dayIndex + by];
     if (d) pickDay2(d);
   };
-  /** Show an entry on the map: its day (if it has one), then the entry (Itinerary, search). */
+  /** Show an entry on the map: its day (if it has one), else a day in its place, then the entry. */
   const openFromItinerary = (e: Entry, date: string | null) => {
-    const d = date ? days.find((x) => x.date === date) : undefined;
+    const d = date ? days.find((x) => x.date === date) : e.place_id && e.place_id !== day?.place_id ? days.find((x) => x.place_id === e.place_id) : undefined;
     if (d) setDayId(d.id);
     setChips([]);
     setSearch('');
@@ -290,12 +294,40 @@ export default function TripIos() {
   const planStart = planFor ? (localStart(planFor)?.date ?? days.find((d) => d.id === planFor.day_id)?.date ?? day?.date ?? null) : null;
   const planTime = planFor ? (localStart(planFor)?.time ?? null) : null;
   const searchNear = (query: string) => void Linking.openURL(nearbySearchUrl(query, you));
-  const saveDropped = () => {
+  /** The trip's place an entry is in, for searches by name. */
+  const townOf = (e: Entry) => places.find((p) => p.id === e.place_id) ?? null;
+  // An entry without a pin (a shared web page, say): look it up and choose (change request 86).
+  const findPin = async (e: Entry) => {
+    if (offline) return Alert.alert('No connection', 'Finding a place needs a connection. Try again when you are online.');
+    try {
+      const list = (await findPlaces(mapTarget(e, townOf(e)).query, e.place_id === day?.place_id ? centreOf(dayPins) : null)).slice(0, 4);
+      if (!list.length) return Alert.alert('Nothing found', `Google found no place for "${e.title}". Give it a fuller name or an address on the website.`);
+      const options = [...list.map((f) => (f.address.startsWith(f.name) ? f.address : `${f.name}, ${f.address}`)), 'Cancel'];
+      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: list.length, title: `Which place is "${e.title}"?` }, (i) => {
+        if (i < list.length) change(pinPayload(e, context(), list[i]));
+      });
+    } catch (err) {
+      Alert.alert('Could not look it up', err instanceof Error ? err.message : 'Try again.');
+    }
+  };
+  /** Asks for a name first: "Dropped pin" says nothing later (change request 87). */
+  const nameDropped = (suggested: string) =>
+    Alert.prompt(
+      'Save as an idea',
+      `It goes under ${place?.name ?? 'the trip'}.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Save', onPress: (name?: string) => saveDropped(name?.trim() || suggested || 'Dropped pin') },
+      ],
+      'plain-text',
+      suggested,
+    );
+  const saveDropped = (title: string) => {
     if (!dropped || !trip.data || !day) return;
     const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data ?? []);
     const coords = `${dropped.lat.toFixed(6)}, ${dropped.lng.toFixed(6)}`;
     const draft = newDraft(id, ctx.defaultZone, {
-      title: 'Dropped pin',
+      title: title.slice(0, 200),
       type: 'Sites',
       place_id: day.place_id,
       address: coords,
@@ -309,7 +341,7 @@ export default function TripIos() {
     save.mutate(r.payload, {
       onSuccess: () => {
         setDropped(null);
-        Alert.alert('Saved as an idea', `It is under ${place?.name ?? 'the trip'} as "Dropped pin". Rename it on the website.`);
+        Alert.alert('Saved as an idea', `"${title}" is under ${place?.name ?? 'the trip'}.`);
       },
       onError: (e) => Alert.alert('Could not save', e.message),
     });
@@ -416,6 +448,8 @@ export default function TripIos() {
     if (key === '||') opened.current = null;
     if (key === '||' || opened.current === key || !list) return;
     // Run after this render (the tap arrives from outside React, like a link).
+    // A new entry may not be in the list yet (Show it, just after sharing): wait for the new list.
+    if (entryParam && entries.isFetching && !list.some((x) => x.id === entryParam)) return;
     const timer = setTimeout(() => {
       opened.current = key;
       // Handled: the same notification or widget tap works again later.
@@ -426,7 +460,7 @@ export default function TripIos() {
       openFromItinerary(e, localStart(e)?.date ?? null);
       if (!go) return;
       const pin = pinOf(e);
-      const target = mapTarget(e);
+      const target = mapTarget(e, townOf(e));
       setBox({
         name: e.title,
         dest: { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng },
@@ -438,7 +472,7 @@ export default function TripIos() {
     }, 0);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, entryParam, go, entries.data]);
+  }, [open, entryParam, go, entries.data, entries.isFetching]);
 
   // Local amounts in descriptions and Guides get an approximate CAD value (change request 67).
   const money = useTripMoney(id, entries.data, trip.data?.places, guides.data);
@@ -517,7 +551,7 @@ export default function TripIos() {
             />
           ) : null}
           {dropped ? (
-            <DroppedView at={dropped} origin={origin.at} onDirections={setBox} saving={save.isPending} onSave={saveDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
+            <DroppedView key={`${dropped.lat},${dropped.lng}`} at={dropped} origin={origin.at} units={settings.units} onDirections={setBox} saving={save.isPending} onSave={nameDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
           ) : row ? (
             <View style={styles.fill} {...entrySwipe}>
               <EntryView
@@ -537,6 +571,8 @@ export default function TripIos() {
                 onUnplan={canPlan(row.entry) ? () => change(unplanPayload(row.entry, context())) : undefined}
                 onWhatsThis={() => setAsking({ about: row.entry.title, at: pinOf(row.entry) })}
                 onJournal={row.entry.stay || row.entry.transport ? undefined : () => setMoment({ entryId: row.entry.id, at: pinOf(row.entry) })}
+                onFind={row.entry.transport ? undefined : () => void findPin(row.entry)}
+                town={townOf(row.entry)}
                 moments={journalLines(row.entry.id)}
                 busy={save.isPending}
               />
@@ -593,7 +629,7 @@ export default function TripIos() {
                     const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
                     const tag = r.role === 'next' ? 'NEXT' : r.role === 'checkout' ? 'CHECK-OUT' : r.role === 'hotel' ? (rows.some((x) => x.role === 'journey') ? 'TONIGHT' : 'HOTEL') : r.role === 'journey' ? (r.entry.transport?.transport_mode ?? '').toUpperCase() : null;
                     const pin = pinOf(r.entry);
-                    const target = mapTarget(r.entry);
+                    const target = mapTarget(r.entry, townOf(r.entry));
                     const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
                     const openBox = () =>
                       setBox({
@@ -793,10 +829,11 @@ export default function TripIos() {
   );
 }
 
-/** A dropped pin (mockup screen 6): how far, how long, directions, and Save as idea. */
+/** A dropped pin (mockup screen 6): where it is, how far, and what you can do there. */
 function DroppedView({
   at,
   origin,
+  units,
   onDirections,
   saving,
   onSave,
@@ -806,9 +843,11 @@ function DroppedView({
 }: {
   at: LatLng;
   origin: LatLng | null;
+  units: 'km' | 'mi';
   onDirections: (b: BoxTarget) => void;
   saving: boolean;
-  onSave: () => void;
+  /** With a name to suggest: the landmark or street, or ''. */
+  onSave: (suggested: string) => void;
   onAsk: () => void;
   onJournal: () => void;
   onClose: () => void;
@@ -816,51 +855,43 @@ function DroppedView({
   const times = useTravelTimes(origin, at);
   const usual = usualMode(times.data);
   const coords = `${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}`;
-  const go = () =>
-    onDirections({
-      name: 'Dropped pin',
-      dest: { query: coords, lat: at.lat, lng: at.lng },
-      hours: null,
-      copyText: coords,
-      driver: null,
-      metres: origin ? metresBetween(origin, at) : null,
-    });
+  // Where the pin is, in words (Apple's own address lookup, as for the journal).
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void spotAt(at).then((x) => !gone && setSpot(x));
+    return () => {
+      gone = true;
+    };
+    // The view starts anew for each pin (its key).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const title = spot?.name ?? spot?.address?.split(',')[0] ?? null;
+  const metres = origin ? metresBetween(origin, at) : null;
   return (
-    <View style={{ gap: 10 }}>
-      <Tap accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onClose} style={styles.backBtn}>
-        <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
-        <Text style={styles.back}>List</Text>
-      </Tap>
-      <Text style={styles.title}>Dropped pin</Text>
-      <Text style={styles.sub}>
-        {[
-          coords,
-          origin ? distanceLabel(metresBetween(origin, at)) : null,
-          usual ? `${durationText(usual.minutes)} ${usual.mode === 'walk' ? 'walk' : usual.mode === 'transit' ? 'by transit' : 'by car'}` : null,
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-      </Text>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Tap accessibilityRole="button" onPress={onSave} disabled={saving} style={[styles.primary, { flex: 1 }]}>
-          <Text style={styles.primaryText}>{saving ? 'Saving…' : 'Save as idea'}</Text>
-        </Tap>
-        <Tap accessibilityRole="button" onPress={go} style={[styles.chipBtn, styles.bigBtn]}>
-          <Text style={styles.chipText}>Directions</Text>
-        </Tap>
-        <Tap accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(coords)} style={[styles.chipBtn, styles.bigBtn]}>
-          <Text style={styles.chipText}>Copy</Text>
-        </Tap>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        <Tap accessibilityRole="button" onPress={onAsk} style={[styles.chipBtn, styles.bigBtn, { flex: 1 }]}>
-          <Text style={styles.chipText}>{"What's here?"}</Text>
-        </Tap>
-        <Tap accessibilityRole="button" onPress={onJournal} style={[styles.chipBtn, styles.bigBtn, { flex: 1 }]}>
-          <Text style={styles.chipText}>Add to journal</Text>
-        </Tap>
-      </View>
-    </View>
+    <DroppedCard
+      title={title}
+      sub={title ? [...(spot?.address?.split(', ').slice(1) ?? []), spot?.town].filter((x, i, all) => x && all.indexOf(x) === i).join(', ') || coords : coords}
+      distance={distanceLabel(metres, units)}
+      trip={usual ? { icon: MODE_ICON[usual.mode], text: `${durationText(usual.minutes)} ${usual.mode === 'walk' ? 'walk' : usual.mode === 'transit' ? 'by transit' : 'by car'}` } : null}
+      copied={copied}
+      saving={saving}
+      onDirections={() => onDirections({ name: title ?? 'Dropped pin', dest: { query: coords, lat: at.lat, lng: at.lng }, hours: null, copyText: coords, driver: null, metres })}
+      onSave={() => onSave(title ?? '')}
+      onAsk={onAsk}
+      onJournal={onJournal}
+      onCopy={() => {
+        void Clipboard.setStringAsync(coords);
+        setCopied(true);
+      }}
+      onClose={onClose}
+    />
   );
 }
 
@@ -935,7 +966,6 @@ const styles = StyleSheet.create({
   },
   chipText: { color: t.ink, fontSize: 14, fontWeight: '600' },
   chipTextOn: { color: t.onBlue },
-  bigBtn: { minHeight: 48, borderRadius: 24 },
   note: { color: t.mute, fontSize: 13, paddingVertical: 6 },
   topLine: { borderBottomWidth: 2, borderBottomColor: t.border },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -983,20 +1013,9 @@ const styles = StyleSheet.create({
   name: { color: t.ink, fontSize: 16, fontWeight: '600' },
   sub: { color: t.sub, fontSize: 13, marginTop: 1 },
   dist: { color: t.sub, fontSize: 13, fontWeight: '600' },
-  back: { color: t.blue, fontSize: 16, fontWeight: '600' },
   fill: { flex: 1 },
   edge: { position: 'absolute', left: 0, bottom: 0, width: 16 },
   otherHead: { color: t.mute, fontSize: 12, fontWeight: '700', letterSpacing: 0.5, marginTop: 16, marginBottom: 4 },
   otherRow: { paddingLeft: 0 },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, alignSelf: 'flex-start' },
   chipIcon: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  title: { color: t.ink, fontSize: 22, fontWeight: '800' },
-  primary: {
-    minHeight: 48,
-    borderRadius: 24,
-    backgroundColor: t.blue,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryText: { color: t.onBlue, fontSize: 16, fontWeight: '800' },
 });

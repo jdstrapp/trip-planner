@@ -4,6 +4,7 @@
 // removing the date returns it to Shortlisted unless it is booked. Plain code, tested in
 // tests/travelEdits.test.ts. Saving needs a connection.
 import type { Entry } from '@/data/models';
+import { chosen } from '@/domain/addressCheck';
 import { draftToPayload, entryToDraft, type DraftContext, type DraftResult } from '@/features/entries/draft';
 import { stageAfterDateChange, toggleStar, unscheduledDraft } from '@/features/entries/panel';
 
@@ -25,6 +26,13 @@ export function planPayload(e: Entry, ctx: DraftContext, date: string, time: str
   const zone = e.start_time_zone ?? ctx.zoneOn?.(date) ?? before.zone;
   const after = stageAfterDateChange(before, { ...before, date, start_time: time ?? '', end_date: '', end_time: '', zone });
   return draftToPayload(after, ctx, before);
+}
+
+/** On the map: the place you chose from Google's results. An address you typed before stays as it was. */
+export function pinPayload(e: Entry, ctx: DraftContext, f: { address: string; lat: number; lng: number; placeId: string }): DraftResult {
+  const before = entryToDraft(e, ctx);
+  const o = chosen(f);
+  return draftToPayload({ ...before, address: before.address || f.address, address_lookup: o.lookup, latitude: o.latitude, longitude: o.longitude, pin_status: o.pin_status }, ctx, before);
 }
 
 /** Unplan: the date and times go; the star stays on (Shortlisted), as on the website. */

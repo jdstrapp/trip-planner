@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry } from '../src/data/models';
-import { alreadySaved, placeFromMapUrl, readShare } from '../src/domain/share';
+import { alreadySaved, pageWorthReading, placeFromMapUrl, readPage, readShare, sameName, splitNameAddress, withPage } from '../src/domain/share';
 
 describe('what another app shares', () => {
   it('reads Google Maps: the name with a short link, or the name behind it', () => {
@@ -37,5 +37,48 @@ describe('what another app shares', () => {
     expect(alreadySaved([e], 'https://example.com/x')?.id).toBe('a');
     expect(alreadySaved([{ ...e, archived_at: 'x' }], 'https://example.com/x')).toBeNull();
     expect(alreadySaved([e], '')).toBeNull();
+  });
+});
+
+describe('what the shared page or map says (change request 86)', () => {
+  const page = (head: string) => `<!doctype html><html><head>${head}</head><body></body></html>`;
+
+  it('splits the name and address Google Maps gives as one text', () => {
+    expect(readShare(['https://maps.app.goo.gl/x'], 'https://www.google.com/maps/place/Roundhouse+Park,+255+Bremner+Blvd,+Toronto,+ON+M5V+3M9/data=x')).toMatchObject({ title: 'Roundhouse Park', address: '255 Bremner Blvd, Toronto, ON M5V 3M9' });
+    expect(splitNameAddress('Salt, Fat and Heat')).toEqual({ name: 'Salt, Fat and Heat', address: '' });
+    expect(splitNameAddress('255 Bremner Blvd, Toronto, ON')).toEqual({ name: '255 Bremner Blvd, Toronto, ON', address: '' });
+  });
+
+  it('names a home page by its title, not its web address', () => {
+    const raw = readShare(['https://www.cntower.ca/'])!;
+    expect(raw.title).toBe('cntower.ca');
+    expect(pageWorthReading(raw)).toBe(true);
+    expect(withPage(raw, readPage(page('<title>Home | CN Tower</title>')))).toMatchObject({ title: 'CN Tower', guessed: true });
+    expect(withPage(raw, null).title).toBe('cntower.ca');
+  });
+
+  it('reads the address a page gives for its place', () => {
+    const ld = { '@graph': [{ '@type': 'WebSite', name: 'Eat Hanoi' }, { '@type': ['Restaurant'], name: 'Tầm Vị', address: { '@type': 'PostalAddress', streetAddress: '4B Yên Thế', addressLocality: 'Hà Nội', addressCountry: 'VN' } }] };
+    expect(readPage(page(`<meta content="Best food" property="og:title"><script type="application/ld+json">${JSON.stringify(ld)}</script>`))).toEqual({ title: 'Tầm Vị', address: '4B Yên Thế, Hà Nội, VN' });
+  });
+
+  it('takes no address from a list of places, broken data, or a blocked page', () => {
+    const many = ['A', 'B'].map((x) => ({ '@type': 'Restaurant', name: `${x} Bistro`, address: '1 Main St' }));
+    expect(readPage(page(`<title>Best bistros - Eater</title><script type="application/ld+json">${JSON.stringify(many)}</script>`))).toEqual({ title: 'Best bistros', address: '' });
+    expect(readPage(page('<script type="application/ld+json">{oops</script><meta property=og:title content="Caf&eacute; Gi&#7843;ng &amp; co">'))).toEqual({ title: 'Café Giảng & co', address: '' });
+    expect(readPage(page('<title>Just a moment...</title>'))).toBeNull();
+  });
+
+  it('uses the words of a search, and does not read that page', () => {
+    const s = readShare(['https://www.google.com/search?q=bun+cha+34&hl=en'])!;
+    expect(s.title).toBe('bun cha 34');
+    expect(pageWorthReading(s)).toBe(false);
+  });
+
+  it('accepts a result only under the same name', () => {
+    expect(sameName('CN Tower', 'cn tower')).toBe(true);
+    expect(sameName('Temple of Literature', 'Temple Of Literature - Van Mieu')).toBe(true);
+    expect(sameName('CN Tower', 'Ripley’s Aquarium')).toBe(false);
+    expect(sameName('Art', 'Smart Bar')).toBe(false);
   });
 });

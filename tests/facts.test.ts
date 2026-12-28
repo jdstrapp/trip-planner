@@ -87,4 +87,10 @@ describe('directions with Google place IDs (owner decision Dec 13, 2026)', () =>
     expect(mapTarget({ title: 'X', address: 'Y', local_address: null, address_lookup: lookup('ChIJx', 'far') }).placeId).toBeNull();
     expect(mapTarget({ title: 'X', address: 'Y', local_address: null }).placeId).toBeNull();
   });
+
+  it('adds the town to a bare name only (change request 86)', () => {
+    const town = { name: 'Hanoi', country: 'Vietnam' };
+    expect(mapTarget({ title: 'Museum', address: null, local_address: null }, town).query).toBe('Museum, Hanoi, Vietnam');
+    expect(mapTarget({ title: 'Museum', address: '1 Main St', local_address: null }, town).query).toBe('1 Main St');
+  });
 });

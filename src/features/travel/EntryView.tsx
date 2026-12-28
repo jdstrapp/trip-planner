@@ -47,6 +47,8 @@ export function EntryView({
   onUnplan,
   onWhatsThis,
   onJournal,
+  onFind,
+  town,
   moments,
   busy,
 }: {
@@ -71,6 +73,10 @@ export function EntryView({
   onWhatsThis?: () => void;
   /** Adds a journal moment here (V3.4). */
   onJournal?: () => void;
+  /** Looks the place up to put it on the map (change request 86). */
+  onFind?: () => void;
+  /** The entry's place on the trip, for directions when there is no address. */
+  town?: { name: string; country: string | null } | null;
   /** What the journal has for this entry, one line each. */
   moments?: string[];
   /** A change is being saved. */
@@ -82,7 +88,7 @@ export function EntryView({
   const times = useTravelTimes(origin, pin);
   const usual = usualMode(times.data);
   const [driver, setDriver] = useState<DriverText | null>(null);
-  const target = mapTarget(e);
+  const target = mapTarget(e, town);
   const fmt = (hhmm: string) => formatTime(hhmm, format);
 
   const leave = isToday && row.time && usual && !fromHotel ? leaveBy(row.time, usual.minutes, bufferMinutes(e)) : null;
@@ -213,7 +219,17 @@ export function EntryView({
           </Text>
         </Tap>
       </View>
-      {!pin ? <Text style={styles.note}>Not on the map yet: directions search by the address.</Text> : null}
+      {!pin ? (
+        <View style={styles.noPin}>
+          <SymbolView name="mappin.slash" size={20} tintColor={t.amber} />
+          <Text style={styles.noPinText}>Not on the map yet. Directions search by {target.query === e.title || !(e.address || e.local_address) ? 'its name' : 'the address'}.</Text>
+          {onFind ? (
+            <Tap accessibilityRole="button" accessibilityLabel="Find it on the map" disabled={busy} onPress={onFind} style={styles.findBtn}>
+              <Text style={styles.findText}>Find it</Text>
+            </Tap>
+          ) : null}
+        </View>
+      ) : null}
 
       {e.description ? (
         <View style={styles.box}>
@@ -324,7 +340,10 @@ const styles = StyleSheet.create({
   modeOn: { borderWidth: 1.5, borderColor: t.blue },
   modeLabel: { color: t.sub, fontSize: 11, fontWeight: '600' },
   modeTime: { color: t.ink, fontSize: 13, fontWeight: '700' },
-  note: { color: t.mute, fontSize: 13 },
+  noPin: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, backgroundColor: t.amberTint, paddingLeft: 12, paddingRight: 6, paddingVertical: 6 },
+  noPinText: { flex: 1, color: t.ink, fontSize: 14, lineHeight: 19 },
+  findBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 22, backgroundColor: t.blue },
+  findText: { color: t.onBlue, fontSize: 15, fontWeight: '700' },
   small: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   smallBtn: {
     minHeight: 44,

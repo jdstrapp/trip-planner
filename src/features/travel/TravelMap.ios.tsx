@@ -126,6 +126,12 @@ export function TravelMap({
   // Follows the iPhone's Light/Dark setting; markers are redrawn when it changes.
   const scheme = useColorScheme() === "light" ? "light" : "dark";
 
+  const chosenAt = useRef<{ latitude: number; longitude: number } | null>(null);
+  useEffect(() => {
+    const m = marks.find((x) => x.id === selectedId);
+    chosenAt.current = m ? { latitude: m.at.lat, longitude: m.at.lng } : null;
+  }, [marks, selectedId]);
+
   // Frame the day's marks when the day or the filter changes. mapPadding already keeps the header
   // and the panel clear, so the edge padding is only a margin (adding the panel's height again
   // left no room and sent Google to a whole-continent view). One mark: a street-level view.
@@ -136,7 +142,13 @@ export function TravelMap({
     ).map((p) => ({ latitude: p.lat, longitude: p.lng }));
     if (!pts.length) return;
     const id = setTimeout(() => {
-      if (pts.length === 1)
+      // An entry opened from outside (Show it, the widget) stays in the middle.
+      if (chosenAt.current)
+        ref.current?.animateCamera(
+          { center: chosenAt.current, zoom: 15 },
+          { duration: 300 },
+        );
+      else if (pts.length === 1)
         ref.current?.animateCamera(
           { center: pts[0], zoom: 15 },
           { duration: 300 },

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Entry, TripDay } from '../src/data/models';
 import type { DraftContext } from '../src/features/entries/draft';
-import { canPlan, planPayload, starPayload, unplanPayload } from '../src/features/travel/edits';
+import { canPlan, pinPayload, planPayload, starPayload, unplanPayload } from '../src/features/travel/edits';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030; home is Toronto.
 const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03'].map((date) => ({ id: `d-${date}`, trip_id: 't1', date, place_id: 'lis', night_covered: true }));
@@ -96,5 +96,13 @@ describe('plan a time on the iPhone (change request 49)', () => {
     expect(canPlan(entry({ type: 'Stay', stay: {} as Entry['stay'] }))).toBe(false);
     expect(canPlan(entry({ type: 'Getting around', transport: {} as Entry['transport'] }))).toBe(false);
     expect(canPlan(entry({ type: 'Restaurants' }))).toBe(true);
+  });
+});
+
+describe('putting an entry on the map (change request 86)', () => {
+  it('takes the chosen place, and keeps an address typed before', () => {
+    const f = { address: '290 Bremner Blvd, Toronto', lat: 43.64, lng: -79.38, placeId: 'ChIJx' };
+    expect(ok(pinPayload(entry({ pin_status: 'missing', stage: 'idea' }), ctx, f))).toMatchObject({ address: f.address, latitude: 43.64, longitude: -79.38, pin_status: 'verified', stage: 'idea', address_lookup: { google: f.address, place_id: 'ChIJx', flag: null } });
+    expect(ok(pinPayload(entry({ pin_status: 'missing', address: 'by the station' }), ctx, f))).toMatchObject({ address: 'by the station', pin_status: 'verified' });
   });
 });
