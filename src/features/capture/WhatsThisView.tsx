@@ -8,19 +8,18 @@ import * as Speech from 'expo-speech';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
-import { askWhatsThis, questionsLeft, type Answer } from '@/data/whatsThis';
+import { questionsLeft, type Answer } from '@/data/whatsThis';
 import { takenWhere } from '@/domain/journal';
 import { Card, Head, MenuPage } from '@/features/travel/MenuScreens';
 import { Tap } from '@/features/travel/Tap';
 import { t } from '@/features/travel/theme';
 import type { LatLng } from '@/features/travel/travel';
 import { useFacing } from '@/features/travel/useFacing';
+import { askAt, LEFT, type NearNames } from './ask';
 import { answerSpeech, hoursLine, SURE_LINE, visitLine } from './answer';
 import { choosePhoto, forClaude, takePhoto, type Photo } from './photo';
 import { Btn, Field, styles } from './parts';
-import { exactly, spotAt } from './where';
-
-const LEFT = ['questions-left'] as const;
+import { exactly } from './where';
 
 export type SavedAnswer = { answer: Answer; at: LatLng | null; photo: Photo | null };
 
@@ -40,7 +39,7 @@ export function WhatsThisView({
   at: LatLng | null;
   here: LatLng | null;
   /** The trip's places around a position, nearest first. */
-  near: (at: LatLng) => { name: string; metres: number }[];
+  near: NearNames;
   offline: boolean;
   onJournal: (s: SavedAnswer) => void;
   onIdea: (s: SavedAnswer) => void;
@@ -81,20 +80,15 @@ export function WhatsThisView({
     try {
       // The map's own position is rough; asking about the place itself needs a better one.
       const where = photo ? photo.at : (at ?? (await exactly(here)));
-      const spot = await spotAt(where);
-      const r = await askWhatsThis({
+      const a = await askAt(qc, {
         photo: photo ? await forClaude(photo) : null,
-        question: words.trim() || null,
+        question: words,
         at: where,
-        standing: !!where && !at && !photo?.fromLibrary,
+        standing: !at && !photo?.fromLibrary,
         heading: photo?.heading != null ? Math.round(photo.heading) % 360 : null,
-        address: spot.address,
-        town: spot.town,
-        country: spot.country,
-        near: where ? near(where) : [],
+        near,
       });
-      qc.setQueryData(LEFT, r.left);
-      if (open.current) setAnswer({ answer: r.answer, at: where, photo, day: new Date().toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) });
+      if (open.current) setAnswer({ answer: a, at: where, photo, day: new Date().toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) });
     } catch (e) {
       if (open.current) setError(e instanceof Error ? e.message : 'Claude did not answer. Try again in a minute.');
       void left.refetch();
@@ -209,7 +203,7 @@ export function WhatsThisView({
             </Card>
           ) : null}
           <View style={styles.row}>
-            <Btn grow label="Journal" icon="book.closed" onPress={() => onJournal(answer!)} />
+            <Btn grow label="Save to journal" icon="book.closed" onPress={() => onJournal(answer!)} />
             <Btn grow label="Save as idea" icon="star" disabled={offline} onPress={() => onIdea(answer!)} />
           </View>
           <Btn label="Ask something else" onPress={again} />

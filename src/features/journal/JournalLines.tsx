@@ -1,6 +1,6 @@
 // The journal of an entry in the website's details panel (V3.4): read only. Moments are added and
 // changed on the iPhone, and their photos stay there.
-import { StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 
 import { useJournal } from '@/data/journal';
 import { formatDate } from '@/domain/dates';
@@ -27,6 +27,22 @@ export function JournalLines({ list, format }: { list: Moment[]; format: TimeFor
             </Text>
             {m.had ? <Text style={styles.had}>{m.had}</Text> : null}
             {m.note ? <Text style={styles.text}>{m.note}</Text> : null}
+            {m.about ? (
+              <>
+                <Text style={styles.text}>{m.about.text}</Text>
+                <Text style={styles.when}>
+                  About {m.about.name}, written by AI{m.about.sources.length ? ' from ' : ''}
+                  {m.about.sources.map((s, i) => (
+                    <Text key={s.url}>
+                      {i ? ', ' : ''}
+                      <Text accessibilityRole="link" style={styles.link} onPress={() => void Linking.openURL(s.url)}>
+                        {s.name}
+                      </Text>
+                    </Text>
+                  ))}
+                </Text>
+              </>
+            ) : null}
             {m.has_photo ? <Text style={styles.when}>Its photo is on your iPhone and in Google Photos.</Text> : null}
           </View>
         );
@@ -39,5 +55,6 @@ const styles = StyleSheet.create({
   moment: { gap: 2, paddingVertical: 6 },
   when: { fontFamily: font.family, fontSize: 13, color: colors.mute },
   had: { fontFamily: font.family, fontSize: 15, fontWeight: '600', color: colors.ink },
+  link: { textDecorationLine: 'underline' },
   text: { fontFamily: font.family, fontSize: 15, color: colors.ink, lineHeight: 21 },
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { answerSpeech, hoursLine, ideaDescription, visitLine } from '../src/features/capture/answer';
+import { answerSpeech, hoursLine, ideaDescription, keptAnswer, visitLine } from '../src/features/capture/answer';
 
 const a = { sure: 'likely' as const, name: 'Old gate', local_name: null, story: 'A city gate, built in 1749', go_in: 'yes' as const, visiting: null, hours: '08:00 to 17:00.', fees: '30,000 VND', hours_source: 'https://example.com', others: [], sources: [] };
 
@@ -21,5 +21,9 @@ describe("What's this? on the phone", () => {
   });
   it('keeps the talk in a saved idea', () => {
     expect(ideaDescription({ ...a, visiting: 'Cover your shoulders.' })).toBe('A city gate, built in 1749\n\nCover your shoulders.');
+  });
+  it('keeps the talk and its pages in the journal, not the hours (change request 92)', () => {
+    const kept = keptAnswer({ ...a, hours: '9 to 5' }, new Date('2030-05-01T12:00:00Z'));
+    expect(kept).toEqual({ name: a.name, sure: a.sure, text: a.story, sources: a.sources, asked_at: '2030-05-01T12:00:00.000Z' });
   });
 });

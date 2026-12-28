@@ -11,17 +11,20 @@ import { ActivityIndicator, Alert, Switch, Text, View } from 'react-native';
 
 import type { Entry, TripDay } from '@/data/models';
 import { readJournalPhoto } from '@/data/whatsThis';
-import { finishFor, JOURNAL_KEY, matches, takenAt, takenWhere, type Moment, type Queued } from '@/domain/journal';
+import { finishFor, JOURNAL_KEY, matches, takenAt, takenWhere, type About, type Moment, type Queued } from '@/domain/journal';
 import { clearAiField, markAiFilled } from '@/domain/review';
 import { deviceTimeZone, utcToLocal } from '@/domain/time';
 import { Btn, Field, NEW_TYPES, Pick, styles, type NewType } from '@/features/capture/parts';
 import { choosePhoto, forClaude, takePhoto, type Photo } from '@/features/capture/photo';
+import { keptAnswer } from '@/features/capture/answer';
+import { askAt, type NearNames } from '@/features/capture/ask';
 import { spotAt } from '@/features/capture/where';
 import { draftToPayload, newDraft, type DraftContext } from '@/features/entries/draft';
 import { Card, Head, MenuPage } from '@/features/travel/MenuScreens';
 import { Tap } from '@/features/travel/Tap';
 import { t } from '@/features/travel/theme';
 import type { LatLng } from '@/features/travel/travel';
+import { AboutPart } from './AboutPart';
 import { keepPhoto, photoUri, toAlbum } from './photos';
 import { addMoment } from './queue';
 
@@ -32,9 +35,10 @@ export type MomentStart = {
   entryId?: string | null;
   /** A dropped pin or a What's this? position; null means where you are. */
   at?: LatLng | null;
-  /** From What's this?: its name and photo. */
+  /** From What's this?: its name and photo, and what Claude said. */
   title?: string;
   photo?: Photo | null;
+  about?: About | null;
   /** Changing one already made (with what is still waiting for it, if anything). */
   moment?: Moment;
   waiting?: Queued | null;
@@ -47,6 +51,7 @@ export function MomentView({
   entries,
   days,
   here,
+  near,
   ctx,
   offline,
   onClose,
@@ -57,6 +62,8 @@ export function MomentView({
   entries: Entry[];
   days: TripDay[];
   here: LatLng | null;
+  /** The trip's places around a position, nearest first. */
+  near: NearNames;
   ctx: DraftContext;
   offline: boolean;
   onClose: () => void;
@@ -72,12 +79,13 @@ export function MomentView({
   const [ai, setAi] = useState(old?.ai_fields ?? {});
   const [note, setNote] = useState(old?.note ?? '');
   const [rating, setRating] = useState<number | null>(old?.rating ?? null);
+  const [about, setAbout] = useState<About | null>(old ? (old.about ?? null) : (start.about ?? null));
   const [title, setTitle] = useState(start.waiting?.newEntry?.title ?? start.title ?? '');
   const [type, setType] = useState<NewType>((start.waiting?.newEntry?.type as NewType | undefined) ?? (start.title ? 'Sites' : 'Restaurants'));
   /** Chosen by you; null: the proposal stands. */
   const [chosen, setChosen] = useState<string | null>(old ? (old.entry_id ?? (start.waiting?.newEntry ? NEW : null)) : (start.entryId ?? null));
   const [done, setDone] = useState(true);
-  const [busy, setBusy] = useState<null | 'save' | 'read'>(null);
+  const [busy, setBusy] = useState<null | 'save' | 'read' | 'ask'>(null);
   const typed = useRef(!!start.title);
 
   const found = useMemo(() => matches(entries, at, when), [entries, at, when]);
@@ -139,8 +147,24 @@ export function MomentView({
     }
   };
 
+  // The place itself, by its name and pin: your photo may be of lunch, so it is not sent.
+  const placeName = entry?.title ?? (target === NEW ? title.trim() : '');
+  const pinned = entry?.latitude != null && entry.longitude != null && entry.pin_status !== 'missing' ? { lat: entry.latitude, lng: entry.longitude } : null;
+  const where = pinned ?? at;
+  const tell = async () => {
+    setBusy('ask');
+    try {
+      const a = await askAt(qc, { photo: null, question: placeName, at: where, standing: !old && !start.at && !pinned && !photo?.fromLibrary, heading: null, near });
+      setAbout(keptAnswer(a, new Date()));
+    } catch (e) {
+      Alert.alert('No answer', e instanceof Error ? e.message : 'Try again in a minute.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const save = async () => {
-    if (!photo && !shown && !had.trim() && !note.trim() && !rating) return Alert.alert('Nothing to save yet', 'Add a photo, what you had, a note or a rating.');
+    if (!photo && !shown && !had.trim() && !note.trim() && !rating && !about) return Alert.alert('Nothing to save yet', 'Add a photo, what you had, a note or a rating.');
     let newEntry: Queued['newEntry'] = null;
     if (target === NEW) {
       if (!title.trim()) return Alert.alert('Which place?', 'Give the new place a name, or choose one from the list.');
@@ -182,6 +206,7 @@ export function MomentView({
         longitude: at?.lng ?? null,
         has_photo: !!photo || !!old?.has_photo,
         ai_fields: ai,
+        about,
       };
       if (photo) await keepPhoto(id, photo);
       const finish = old ? (start.waiting?.finish ?? null) : entry && done ? finishFor(entry, moment, days) : null;
@@ -265,6 +290,18 @@ export function MomentView({
         )
       ) : null}
       <Field label="Note" value={note} onChangeText={setNote} maxLength={4000} multiline />
+      {about ? (
+        <Card>
+          <AboutPart about={about} onRemove={() => setAbout(null)} />
+        </Card>
+      ) : busy === 'ask' ? (
+        <View style={[styles.row, { alignItems: 'center' }]}>
+          <ActivityIndicator color={t.blue} />
+          <Text style={[styles.sub, { flex: 1 }]}>Claude is looking it up. This can take a minute; keep this page open.</Text>
+        </View>
+      ) : !offline && (placeName || where) ? (
+        <Btn label="Tell me about this place" icon="text.book.closed" disabled={!!busy} onPress={() => void tell()} />
+      ) : null}
 
       <View style={{ gap: 4 }}>
         <Text style={styles.label}>Rating</Text>

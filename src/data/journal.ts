@@ -5,7 +5,7 @@ import { JOURNAL_KEY, type Finish, type Moment, type SendApi } from '@/domain/jo
 import { saveEntry } from './repository';
 import { supabase } from './supabase/client';
 
-const COLUMNS = 'id,trip_id,entry_id,happened_at,time_zone,had,note,rating,latitude,longitude,has_photo,ai_fields';
+const COLUMNS = 'id,trip_id,entry_id,happened_at,time_zone,had,note,rating,latitude,longitude,has_photo,ai_fields,about';
 export const journalKey = (tripId: string) => ['journal', tripId] as const;
 
 export function useJournal(tripId: string | undefined, enabled = true) {

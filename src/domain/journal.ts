@@ -7,6 +7,15 @@ import { isValidTimeZone, localToUtc, utcToLocal } from './time';
 
 type LatLng = { lat: number; lng: number };
 
+/** What Claude said about the place (change request 92), kept beside your own note. Never edited: written by AI. */
+export type About = {
+  name: string;
+  sure: 'sure' | 'likely' | 'unsure';
+  text: string;
+  sources: { name: string; url: string }[];
+  asked_at: string;
+};
+
 export type Moment = {
   id: string;
   trip_id: string;
@@ -21,6 +30,8 @@ export type Moment = {
   /** Whether a photo was kept: on the iPhone it was added with, never on the server. */
   has_photo: boolean;
   ai_fields: Record<string, string>;
+  /** Missing in a copy kept on the phone by an older version. */
+  about?: About | null;
 };
 
 // ---------------------------------------------------------------------------------------------

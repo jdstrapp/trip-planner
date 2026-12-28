@@ -11,6 +11,7 @@ import { formatTime, utcToLocal, type TimeFormat } from '@/domain/time';
 import { Btn, styles } from '@/features/capture/parts';
 import { Card, Head, MenuPage } from '@/features/travel/MenuScreens';
 import { Tap } from '@/features/travel/Tap';
+import { AboutPart } from './AboutPart';
 import { photoUri, removePhoto } from './photos';
 import { removeMoment, useWaiting } from './queue';
 import type { MomentStart } from './MomentView';
@@ -56,6 +57,7 @@ export function JournalView({ tripId, entries, format, onAdd, onEdit, onClose }:
               {m.had ? <Text style={[styles.text, { fontWeight: '700' }]}>{m.had}</Text> : null}
               {m.rating ? <Text accessibilityLabel={`${m.rating} of 5`} style={styles.text}>{stars(m.rating)}</Text> : null}
               {m.note ? <Text style={styles.text}>{m.note}</Text> : null}
+              {m.about ? <AboutPart about={m.about} /> : null}
               {m.has_photo && !photo ? <Text style={styles.note}>The photo is not on this iPhone. Look in Google Photos.</Text> : null}
               <View style={[styles.row, { gap: 20 }]}>
                 <Tap accessibilityRole="button" onPress={() => onEdit({ moment: m, waiting: waiting.find((q) => q.moment.id === m.id) ?? null })} style={{ minHeight: 44, justifyContent: 'center' }}>

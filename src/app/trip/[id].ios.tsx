@@ -41,7 +41,7 @@ import { useBriefings } from '@/data/alerts';
 import { PlanView } from '@/features/travel/PlanView';
 import { useJournal } from '@/data/journal';
 import { stars, withQueued } from '@/domain/journal';
-import { ideaDescription } from '@/features/capture/answer';
+import { ideaDescription, keptAnswer } from '@/features/capture/answer';
 import { WhatsThisView, type SavedAnswer } from '@/features/capture/WhatsThisView';
 import { JournalView } from '@/features/journal/JournalView';
 import { MomentView, type MomentStart } from '@/features/journal/MomentView';
@@ -151,7 +151,7 @@ export default function TripIos() {
   const [dropped, setDropped] = useState<LatLng | null>(null);
   const [box, setBox] = useState<BoxTarget | null>(null);
   const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about' | 'alerts' | 'journal'>(null);
-  const [asking, setAsking] = useState<{ about: string; at: LatLng | null } | null>(null);
+  const [asking, setAsking] = useState<{ about: string; at: LatLng | null; entryId?: string } | null>(null);
   const [moment, setMoment] = useState<MomentStart | null>(null);
   const [planFor, setPlanFor] = useState<Entry | null>(null);
   const [settings, setSettings] = useTravelSettings();
@@ -574,7 +574,7 @@ export default function TripIos() {
                 onStar={() => star(row.entry)}
                 onPlan={canPlan(row.entry) ? () => setPlanFor(row.entry) : undefined}
                 onUnplan={canPlan(row.entry) ? () => change(unplanPayload(row.entry, context())) : undefined}
-                onWhatsThis={() => setAsking({ about: row.entry.title, at: pinOf(row.entry) })}
+                onWhatsThis={() => setAsking({ about: row.entry.title, at: pinOf(row.entry), entryId: row.entry.id })}
                 onJournal={row.entry.stay || row.entry.transport ? undefined : () => setMoment({ entryId: row.entry.id, at: pinOf(row.entry) })}
                 onFind={row.entry.transport ? undefined : () => void findPin(row.entry)}
                 town={townOf(row.entry)}
@@ -810,7 +810,7 @@ export default function TripIos() {
           here={you}
           near={nearNames}
           offline={offline}
-          onJournal={(s) => swap(() => setAsking(null), () => setMoment({ at: s.at, title: s.answer.name, photo: s.photo }))}
+          onJournal={(s) => swap(() => setAsking(null), () => setMoment({ entryId: asking.entryId, at: s.at, title: s.answer.name, photo: s.photo, about: keptAnswer(s.answer, new Date()) }))}
           onIdea={saveAnswer}
           onClose={() => setAsking(null)}
         />
@@ -826,7 +826,7 @@ export default function TripIos() {
         />
       ) : null}
       {moment ? (
-        <MomentView start={moment} tripId={id} tripName={trip.data.trip.name} entries={live} days={days} here={you} ctx={context()} offline={offline} onClose={() => setMoment(null)} />
+        <MomentView start={moment} tripId={id} tripName={trip.data.trip.name} entries={live} days={days} here={you} near={nearNames} ctx={context()} offline={offline} onClose={() => setMoment(null)} />
       ) : null}
       <AlertsView visible={screen === 'alerts'} tripId={id} today={today} onClose={() => setScreen(null)} />
     </View>
