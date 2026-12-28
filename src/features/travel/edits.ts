@@ -5,6 +5,7 @@
 // tests/travelEdits.test.ts. Saving needs a connection.
 import type { Entry } from '@/data/models';
 import { chosen } from '@/domain/addressCheck';
+import { localToUtc, utcToLocal } from '@/domain/time';
 import { draftToPayload, entryToDraft, type DraftContext, type DraftResult } from '@/features/entries/draft';
 import { stageAfterDateChange, toggleStar, unscheduledDraft } from '@/features/entries/panel';
 
@@ -19,12 +20,15 @@ export function starPayload(e: Entry, ctx: DraftContext): DraftResult {
 
 /**
  * Plan for a day, at a local time or with no time. The time is in the entry's own time zone, or the
- * place's time zone on that day if it has none yet. A new time replaces the end time.
+ * place's time zone on that day if it has none yet. A new time replaces the end time. A Done entry
+ * planned for a time still to come is Planned again: you are going back (change request 90).
  */
-export function planPayload(e: Entry, ctx: DraftContext, date: string, time: string | null): DraftResult {
+export function planPayload(e: Entry, ctx: DraftContext, date: string, time: string | null, now = new Date()): DraftResult {
   const before = entryToDraft(e, ctx);
   const zone = e.start_time_zone ?? ctx.zoneOn?.(date) ?? before.zone;
-  const after = stageAfterDateChange(before, { ...before, date, start_time: time ?? '', end_date: '', end_time: '', zone });
+  const ahead = time ? localToUtc(date, time, zone) > now.toISOString() : date > utcToLocal(now.toISOString(), zone).date;
+  const stage = before.stage === 'done' && ahead ? 'planned' : before.stage;
+  const after = stageAfterDateChange(before, { ...before, stage, date, start_time: time ?? '', end_date: '', end_time: '', zone });
   return draftToPayload(after, ctx, before);
 }
 

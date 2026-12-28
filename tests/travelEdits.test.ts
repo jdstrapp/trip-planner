@@ -72,6 +72,22 @@ describe('star on the iPhone (change request 50)', () => {
   });
 });
 
+describe('a Done entry given a new date (change request 90)', () => {
+  // A place saved from the journal is Done, with the time you were there.
+  const visited = entry({ stage: 'done', start_at: '2030-05-01T19:00:00.000Z', start_time_zone: 'Europe/Lisbon', day_id: 'd-2030-05-01' });
+  const now = new Date('2030-05-01T20:00:00.000Z'); // 21:00 in Lisbon
+  const stage = (date: string, time: string | null) => ok(planPayload(visited, ctx, date, time, now)).stage;
+  it('is Planned again when the new time is still to come', () => {
+    expect(stage('2030-05-02', '09:00')).toBe('planned');
+    expect(stage('2030-05-02', null)).toBe('planned');
+    expect(stage('2030-05-01', '21:30')).toBe('planned');
+  });
+  it('stays Done when the time has passed, or is today without a time', () => {
+    expect(stage('2030-05-01', '18:00')).toBe('done');
+    expect(stage('2030-05-01', null)).toBe('done');
+  });
+});
+
 describe('plan a time on the iPhone (change request 49)', () => {
   it('a day and local time make it Planned, in the place time zone', () => {
     const p = ok(planPayload(entry({ stage: 'shortlisted', type: 'Restaurants' }), ctx, '2030-05-02', '19:00'));

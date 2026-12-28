@@ -1,5 +1,5 @@
-// Gives iOS what the widget shows for the coming week (V3.4), each time the trip loads on the phone.
-// The widget reads only this; it never asks the server. Travel times for "Leave by" are looked up
+// Gives iOS what the widget shows for the coming week (V3.4), each time the trip loads on the phone
+// (WidgetKeeper). The widget reads only this; it never asks the server. Travel times for "Leave by" are looked up
 // here for the next plans and kept on the phone for a week (change request 88). A notification
 // marks the widget at once, also with the app closed (the push listener's background task).
 import AsyncStorage from '@react-native-async-storage/async-storage';

@@ -5,7 +5,6 @@
 // Long-press the map to drop a pin and save it as an idea. The phone also makes these changes:
 // Star, Plan a time and Unplan (change requests 49 and 50), which need a connection, and the
 // journal (V3.4), which does not. What's this? (V3.4) asks Claude about what is in front of you.
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
@@ -15,7 +14,7 @@ import { ActionSheetIOS, ActivityIndicator, Alert, Linking, ScrollView, StyleShe
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
 
-import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip, useTrips } from '@/data/hooks';
+import { useEntries, usePlaceGuides, useSaveEntry, useTimeFormat, useTrip } from '@/data/hooks';
 import type { Entry, TripDay } from '@/data/models';
 import { formatDate, todayIn } from '@/domain/dates';
 import { weekdayOf } from '@/domain/hours';
@@ -36,10 +35,9 @@ import { EntryView } from '@/features/travel/EntryView';
 import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
 import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
-import { syncWidget } from '@/features/widget/sync';
-import { widgetTrip } from '@/domain/widget';
+import { useMarkBriefingSeen } from '@/features/widget/WidgetKeeper.ios';
 import { widgetMarks } from '@/domain/alertMarks';
-import { useBriefings, useTripAlerts } from '@/data/alerts';
+import { useBriefings } from '@/data/alerts';
 import { PlanView } from '@/features/travel/PlanView';
 import { useJournal } from '@/data/journal';
 import { stars, withQueued } from '@/domain/journal';
@@ -95,7 +93,6 @@ import { usualMode, useTravelTimes } from '@/features/travel/useTravelTimes';
 import { useTripPhotosOffline } from '@/features/travel/usePhotos';
 
 /** The newest briefing opened on this phone. */
-const SEEN_BRIEFING = 'trip-planner.briefing.seen';
 
 /** Where you are, while the screen is open (only with permission; never stored). */
 function useYou(): LatLng | null {
@@ -437,27 +434,13 @@ export default function TripIos() {
     if (trip.data && entries.data) void syncNearby(trip.data.trip, entries.data).catch(() => undefined);
   }, [trip.data, entries.data]);
 
-  // The Home Screen widget (V3.4) shows the running trip, else the next one.
-  const trips = useTrips();
-  const forWidget = widgetTrip(trips.data ?? [], today)?.id === id;
-  // Its marks: urgent alerts, and a briefing not opened on this phone yet (change request 88).
+  // Opening Briefings and alerts takes the briefing mark off the widget (WidgetKeeper).
   const briefings = useBriefings(id);
-  const tripAlerts = useTripAlerts(id);
-  const [seen, setSeen] = useState<string | null | undefined>(undefined);
+  const markSeen = useMarkBriefingSeen();
+  const { briefingId } = widgetMarks(briefings.data, undefined, today, null);
   useEffect(() => {
-    void AsyncStorage.getItem(SEEN_BRIEFING).then(setSeen, () => setSeen(null));
-  }, []);
-  const { alerts: alertCount, briefingUntil, briefingId } = widgetMarks(briefings.data, tripAlerts.data, today, seen ?? null);
-  const marksReady = seen !== undefined && briefings.fetchStatus !== 'fetching' && tripAlerts.fetchStatus !== 'fetching';
-  useEffect(() => {
-    if (screen !== 'alerts' || !briefingId || seen === undefined || seen === briefingId) return;
-    void AsyncStorage.setItem(SEEN_BRIEFING, briefingId).then(() => setSeen(briefingId), () => undefined);
-  }, [screen, briefingId, seen]);
-  useEffect(() => {
-    if (!forWidget || !marksReady || !trip.data?.trip.exact_start_date || !entries.data || !guides.data) return;
-    const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data);
-    void syncWidget({ trip: trip.data.trip, entries: entries.data, days: trip.data.days, now: new Date(), format, units: settings.units, zoneOn: ctx.zoneOn!, alerts: alertCount, briefingUntil }).catch(() => undefined);
-  }, [forWidget, marksReady, trip.data, entries.data, guides.data, format, settings.units, alertCount, briefingUntil]);
+    if (screen === 'alerts' && briefingId) markSeen(briefingId);
+  }, [screen, briefingId, markSeen]);
 
   // A notification tap: open the briefings, or the entry (with its directions for Directions).
   const opened = useRef<string | null>(null);

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui';
 import { clearSavedLegs } from '@/data/maps';
 import { PushListener } from '@/features/alerts/push';
 import { clearWidget } from '@/features/widget/sync';
+import { WidgetKeeper } from '@/features/widget/WidgetKeeper';
 import { clearOfflineCopy, startOfflineCopy } from '@/features/travel/offlineSync';
 import { installErrorLog, logError } from '@/lib/errorLog';
 import { postChanged, useWindowMessages } from '@/lib/windows';
@@ -120,6 +121,7 @@ export default function RootLayout() {
           <WindowSync />
           {/* iPhone: push addresses and notification taps (V3.3); nothing on the website. */}
           <PushListener />
+          <WidgetKeeper />
           <RootNavigator />
         </AuthProvider>
       </QueryClientProvider>
