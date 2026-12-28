@@ -92,6 +92,12 @@ describe('leave by, marks and the next event (change request 88)', () => {
     expect(shown(make({ entries: [...entries, early, walk], days }), '2027-02-17T12:30:00Z')).toMatchObject({ when: 'TOMORROW 07:00', name: 'Bus' });
   });
 
+  it('gives times with am/pm (change request 91)', () => {
+    const list = make({ format: '12h', legs: { [cafe.id]: { mode: 'walk', minutes: 18 } } });
+    expect(list.some((x) => / \d{1,2}:\d{2} (AM|PM)$/.test(x.props.when))).toBe(true);
+    expect(list.find((x) => x.props.leave)?.props.leave).toMatch(/^Leave by \d{1,2}:\d{2} (am|pm) · 18 min walk$/);
+    expect(list[0].props.journalUrl).toMatch(/\?open=journal$/);
+  });
   it('marks alerts, and a briefing until its day ends', () => {
     const list = make({ alerts: 2, briefingUntil: '2027-02-17' });
     expect(shown(list, '2027-02-17T01:00:00Z')).toMatchObject({ alerts: 2, briefing: true, alertsUrl: 'tripplanner:///trip/t1?open=alerts', hereUrl: 'tripplanner:///trip/t1?open=here' });

@@ -459,6 +459,7 @@ export default function TripIos() {
       if (open === 'alerts') return setScreen('alerts');
       // The widget's What's here?: the page opens, and asks only when you tap.
       if (open === 'here') return setAsking({ about: '', at: null });
+      if (open === 'journal') return setMoment({});
       const e = list.find((x) => x.id === entryParam && !x.archived_at);
       if (!e) return;
       openFromItinerary(e, localStart(e)?.date ?? null);

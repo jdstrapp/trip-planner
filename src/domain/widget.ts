@@ -9,7 +9,7 @@ import { formatTime, localToUtc, utcToLocal, type TimeFormat } from './time';
 import { bufferMinutes, isPlannedStage, localWhen, type WhenEntry } from './when';
 
 export type WidgetProps = {
-  /** "TODAY 14:30", "THU, FEB 18 09:00" or "IN 12 DAYS". */
+  /** "TODAY 2:30 PM", "THU, FEB 18 9:00 AM" or "IN 12 DAYS". */
   when: string;
   name: string;
   /** "1.2 km from your hotel". */
@@ -17,23 +17,24 @@ export type WidgetProps = {
   url: string;
   /** Opens the entry with its directions; empty when it has no place to go to. */
   goUrl: string;
-  /** "TONIGHT" or "CHECK OUT BY 11:00". */
+  /** "TONIGHT" or "CHECK OUT BY 11:00 AM". */
   hotelLabel: string;
   hotel: string;
   hotelUrl: string;
-  /** "Leave by 13:35 · 18 min walk", or '' when the way there is not known. */
+  /** "Leave by 1:35 pm · 18 min walk", or '' when the way there is not known. */
   leave: string;
   /** Current urgent alerts. */
   alerts: number;
   /** A briefing you have not opened yet. */
   briefing: boolean;
-  /** Opens briefings and alerts, and What's here?; empty until a trip is loaded. */
+  /** Opens briefings and alerts, What's here?, and a new journal entry; empty until a trip is loaded. */
   alertsUrl: string;
   hereUrl: string;
+  journalUrl: string;
 };
 export type WidgetEntry = { at: string; props: WidgetProps };
 
-export const EMPTY_WIDGET: WidgetProps = { when: 'TRIP PLANNER', name: 'Open the app to load your trip', detail: '', url: 'tripplanner:///trips', goUrl: '', hotelLabel: '', hotel: '', hotelUrl: '', leave: '', alerts: 0, briefing: false, alertsUrl: '', hereUrl: '' };
+export const EMPTY_WIDGET: WidgetProps = { when: 'TRIP PLANNER', name: 'Open the app to load your trip', detail: '', url: 'tripplanner:///trips', goUrl: '', hotelLabel: '', hotel: '', hotelUrl: '', leave: '', alerts: 0, briefing: false, alertsUrl: '', hereUrl: '', journalUrl: '' };
 
 /** A plan stays on the widget this long after its start, in case you are late. */
 const KEEP_MIN = 15;
@@ -172,12 +173,12 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
     const leaveAt = leg && next ? minutesLater(next.when.at, -(Math.ceil(leg.minutes) + bufferMinutes(next.entry))) : null;
     const route = base?.transport ? [base.transport.origin, base.transport.destination].filter(Boolean).join(' to ') : '';
     return {
-      when: until > 1 ? `IN ${until} DAYS` : base ? [word(nextDate!), next && formatTime(next.when.time, format)].filter(Boolean).join(' ') : trip.name.toUpperCase(),
+      when: until > 1 ? `IN ${until} DAYS` : base ? [word(nextDate!), next && formatTime(next.when.time, format).toUpperCase()].filter(Boolean).join(' ') : trip.name.toUpperCase(),
       name: until > 1 ? trip.name : (base?.title ?? 'Nothing more planned'),
       detail: until > 1 ? (base ? `First: ${base.title}` : '') : metres != null ? `${km(metres)} from your hotel` : route,
       url: link(until > 1 ? null : base),
       goUrl: until <= 1 && base && (a || base.address) ? link(base, true) : '',
-      hotelLabel: hotel ? (morning ? (outTime(morning) ? `CHECK OUT BY ${formatTime(outTime(morning)!, format)}` : 'CHECK OUT TODAY') : 'TONIGHT') : '',
+      hotelLabel: hotel ? (morning ? (outTime(morning) ? `CHECK OUT BY ${formatTime(outTime(morning)!, format).toUpperCase()}` : 'CHECK OUT TODAY') : 'TONIGHT') : '',
       hotel: hotel ? hotel.stay!.accommodation_name || hotel.title : '',
       hotelUrl: hotel ? link(hotel) : '',
       leave: leg && leaveAt ? `Leave by ${formatTime(utcToLocal(leaveAt, next!.when.zone).time, format)} · ${durationText(Math.ceil(leg.minutes))} ${MODE_WORDS[leg.mode]}` : '',
@@ -185,6 +186,7 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
       briefing: !!opts.briefingUntil && today <= opts.briefingUntil,
       alertsUrl: `${link(null)}?open=alerts`,
       hereUrl: `${link(null)}?open=here`,
+      journalUrl: `${link(null)}?open=journal`,
     };
   };
 

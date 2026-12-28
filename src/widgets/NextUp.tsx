@@ -1,10 +1,10 @@
 // The widget "Next up" (V3.4): medium on the Home Screen, and a small one for the Lock Screen
 // (change request 88). The next thing with its time and when to leave, tonight's hotel, marks for
-// alerts and a new briefing, and a button to What's here?. iOS draws it from this function alone,
-// outside the app: no hooks, no other modules and nothing defined outside it. What it shows is
-// worked out in src/domain/widget.ts.
+// alerts and a new briefing, and buttons to What's here? and a new journal entry. iOS draws it from
+// this function alone, outside the app: no hooks, no other modules and nothing defined outside it.
+// What it shows is worked out in src/domain/widget.ts.
 import { Divider, HStack, Image, Link, Spacer, Text, VStack } from '@expo/ui/swift-ui';
-import { containerBackground, font, foregroundStyle, frame, lineLimit, padding, widgetURL } from '@expo/ui/swift-ui/modifiers';
+import { containerBackground, fixedSize, font, foregroundStyle, frame, lineLimit, padding, widgetURL } from '@expo/ui/swift-ui/modifiers';
 import { createWidget, type WidgetEnvironment } from 'expo-widgets';
 
 // A relative path: iOS also builds this file on its own, for the widget gallery, without the app's aliases.
@@ -94,11 +94,19 @@ const NextUp = (props: WidgetProps, env: WidgetEnvironment) => {
             <Spacer />
           )}
           <Link destination={props.hereUrl}>
-            <HStack spacing={5} modifiers={[padding({ vertical: 6 })]}>
+            <VStack spacing={2} modifiers={[padding({ horizontal: 4 })]}>
               <Image systemName="camera.viewfinder" size={18} color={blue} />
-              <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(blue), lineLimit(1)]}>What’s here?</Text>
-            </HStack>
+              <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(blue), lineLimit(1), fixedSize()]}>What’s here?</Text>
+            </VStack>
           </Link>
+          {props.journalUrl ? (
+            <Link destination={props.journalUrl}>
+              <VStack spacing={2} modifiers={[padding({ horizontal: 4 })]}>
+                <Image systemName="book.closed" size={18} color={blue} />
+                <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(blue), lineLimit(1), fixedSize()]}>Journal</Text>
+              </VStack>
+            </Link>
+          ) : null}
         </HStack>
       ) : null}
     </VStack>

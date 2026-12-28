@@ -6,7 +6,7 @@ import { useCallback, useEffect } from 'react';
 import { AppState } from 'react-native';
 
 import { useBriefings, useTripAlerts } from '@/data/alerts';
-import { useEntries, usePlaceGuides, useTimeFormat, useTrip, useTrips } from '@/data/hooks';
+import { useEntries, usePlaceGuides, useTrip, useTrips } from '@/data/hooks';
 import { widgetMarks } from '@/domain/alertMarks';
 import { todayIn } from '@/domain/dates';
 import { deviceTimeZone } from '@/domain/time';
@@ -42,7 +42,7 @@ export function useMarkBriefingSeen(): (id: string) => void {
   );
 }
 
-/** The widget shows the running trip, else the next one. */
+/** The widget shows the running trip, else the next one, always with am/pm (change request 91). */
 function Keeper() {
   const today = todayIn(deviceTimeZone());
   const trips = useTrips();
@@ -53,7 +53,6 @@ function Keeper() {
   const briefings = useBriefings(id || undefined);
   const tripAlerts = useTripAlerts(id || undefined);
   const seen = useSeenBriefing();
-  const format = useTimeFormat();
   const [{ units }] = useTravelSettings();
   const { alerts, briefingUntil } = widgetMarks(briefings.data, tripAlerts.data, today, seen ?? null);
   const marksReady = seen !== undefined && briefings.fetchStatus !== 'fetching' && tripAlerts.fetchStatus !== 'fetching';
@@ -61,8 +60,8 @@ function Keeper() {
   useEffect(() => {
     if (!marksReady || !trip.data?.trip.exact_start_date || !entries.data || !guides.data) return;
     const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data);
-    void syncWidget({ trip: trip.data.trip, entries: entries.data, days: trip.data.days, now: new Date(), format, units, zoneOn: ctx.zoneOn!, alerts, briefingUntil }).catch(() => undefined);
-  }, [marksReady, trip.data, entries.data, guides.data, format, units, alerts, briefingUntil]);
+    void syncWidget({ trip: trip.data.trip, entries: entries.data, days: trip.data.days, now: new Date(), format: '12h', units, zoneOn: ctx.zoneOn!, alerts, briefingUntil }).catch(() => undefined);
+  }, [marksReady, trip.data, entries.data, guides.data, units, alerts, briefingUntil]);
   return null;
 }
 
