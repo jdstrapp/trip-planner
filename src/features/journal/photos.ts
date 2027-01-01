@@ -1,6 +1,7 @@
 // Journal photos (owner, Dec 26, 2026): on this iPhone only. A smaller copy stays in the app, and a
 // photo taken here also goes into the iPhone album "Trip Planner · <trip>", which Google Photos
 // Backup uploads by itself. Nothing is sent to the trip's database.
+import type { EntryPhoto } from '@/features/travel/photos';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Album, Asset, requestPermissionsAsync } from 'expo-media-library';
 
@@ -29,11 +30,32 @@ export function removePhoto(momentId: string): void {
   if (f.exists) f.delete();
 }
 
+/** A photo of yours as the photo rows show it, with its caption where others have a credit. */
+export function ownPhoto(id: string, caption: string | null): EntryPhoto | null {
+  const uri = photoUri(id);
+  return uri ? { uri, credit: caption || 'Your photo', link: null, source: 'own' } : null;
+}
+
+/** Photos already put in the album, so one from What's here? saved in the journal is not added twice. */
+const filed = new Map<string, Promise<'album' | 'library' | 'off'>>();
+export function toAlbum(p: Photo, tripName: string): Promise<'album' | 'library' | 'off'> {
+  const before = filed.get(p.uri);
+  if (before) return before;
+  const now = put(p, tripName);
+  filed.set(p.uri, now);
+  // Not kept: the next save tries again.
+  void now.then(
+    (r) => r === 'off' && filed.delete(p.uri),
+    () => filed.delete(p.uri),
+  );
+  return now;
+}
+
 /**
  * Saves a photo taken here to the trip's iPhone album, full size. With access only to add photos
  * (or to some of them) it goes to the library without the album: Google Photos still backs it up.
  */
-export async function toAlbum(p: Photo, tripName: string): Promise<'album' | 'library' | 'off'> {
+async function put(p: Photo, tripName: string): Promise<'album' | 'library' | 'off'> {
   const full = await requestPermissionsAsync();
   if (full.granted && full.accessPrivileges !== 'limited') {
     const title = albumName(tripName);

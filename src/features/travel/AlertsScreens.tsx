@@ -1,15 +1,19 @@
-// Briefings and alerts on the iPhone (V3.3, doc 14 §8 and §9): the briefing card at the top of
-// the panel, Menu > Briefings and alerts, and the Notifications card in Settings.
+// Briefings and alerts on the iPhone (V3.3, doc 14 §8 and §9): the alerts at the top of the panel,
+// Menu > Briefings and alerts, and the Notifications card in Settings. Alerts are red (change
+// request 102); the page moves between briefings as the main screen moves between days.
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
-import { SymbolView } from 'expo-symbols';
+import { Alert, Linking, StyleSheet, Text, View } from 'react-native';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 
-import { currentAlerts, currentBriefing, sendTestPush, useBriefingNow, useBriefings, useDismiss, useTripAlerts, type Briefing } from '@/data/alerts';
+import { checkText, currentAlerts, newsList, sendTestPush, useBriefingNow, useBriefings, useCheckAlerts, useDismiss, useTripAlerts, type Briefing, type Listed, type TripAlert } from '@/data/alerts';
 import { formatDate } from '@/domain/dates';
-import { AlertCard, BriefingBodyView, type Palette } from '@/features/alerts/BriefingParts';
+import { Act, Btn, Line } from '@/features/capture/parts';
+import { BriefingBodyView, CATEGORY, SEVERITY, type Palette } from '@/features/alerts/BriefingParts';
 import { disableNearby, enableNearby, nearbyState, type NearbyState } from '@/features/alerts/nearby';
 import { enablePush, pushState, type PushState } from '@/features/alerts/push';
+import { DayLine } from './DayLine';
 import { Card, Head, MenuPage } from './MenuScreens';
+import { useSideSwipe } from './swipe';
 import { Tap } from './Tap';
 import { t } from './theme';
 
@@ -18,7 +22,6 @@ const p: Palette = { ink: t.ink, sub: t.sub, mute: t.mute, line: t.line, panel: 
 const KIND = { daily: 'Daily briefing', weekly: 'Weekly briefing' } as const;
 const whenLine = (b: Briefing) => `${KIND[b.kind]} · ${formatDate(b.for_date, { weekday: true })}`;
 
-/** Top of the panel: today's (or this week's) briefing headline and any current warnings. */
 /**
  * Urgent alerts at the top of the list (change request 77): the daily briefing no longer shows here
  * (it is in Menu > Briefings and alerts and comes as a notification). Each alert has an X that
@@ -34,8 +37,8 @@ export function AlertsCard({ tripId, onOpen }: { tripId: string; onOpen: () => v
       {warnings.map((a) => (
         <View key={a.id} style={[styles.card, styles.cardWarn]}>
           <Tap accessibilityRole="button" accessibilityHint="Opens briefings and alerts" onPress={onOpen} style={({ pressed }) => [styles.cardMain, pressed && { opacity: 0.7 }]}>
-            <SymbolView name="exclamationmark.triangle.fill" size={18} tintColor={t.amber} />
-            <Text style={[styles.cardTitle, { flex: 1 }]} numberOfLines={2}>
+            <SymbolView name="exclamationmark.triangle.fill" size={18} tintColor={t.red} />
+            <Text style={[styles.cardTitle, { flex: 1, color: t.red }]} numberOfLines={2}>
               {a.title}
             </Text>
           </Tap>
@@ -54,91 +57,185 @@ export function AlertsCard({ tripId, onOpen }: { tripId: string; onOpen: () => v
   );
 }
 
-function Button({ label, onPress, busy, primary }: { label: string; onPress: () => void; busy?: boolean; primary?: boolean }) {
+const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const stamp = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+const sign = (name: SFSymbol) => <SymbolView name={name} size={16} tintColor={t.blue} />;
+const BODY_ICONS = { copy: sign('doc.on.doc'), copied: sign('checkmark'), share: sign('square.and.arrow.up') };
+
+/** One alert: what, where it touches the plans, its source, and Dismiss. */
+function AlertBox({ alert: a, onDismiss }: { alert: TripAlert; onDismiss: (dismissed: boolean) => void }) {
   return (
-    <Tap accessibilityRole="button" disabled={busy} onPress={onPress} style={[styles.btn, primary && styles.btnOn, busy && { opacity: 0.5 }]}>
-      <Text style={[styles.btnText, primary && styles.btnTextOn]}>{label}</Text>
-    </Tap>
+    <View style={styles.alert}>
+      <View style={styles.alertHead}>
+        <SymbolView name="exclamationmark.triangle.fill" size={18} tintColor={t.red} />
+        <Text style={styles.alertKind}>{`${SEVERITY[a.severity]} · ${CATEGORY[a.category]}`}</Text>
+      </View>
+      <Text style={styles.alertTitle} selectable>
+        {a.title}
+      </Text>
+      {a.summary && a.summary !== `${a.title}.` ? (
+        <Text style={styles.text} selectable>
+          {a.summary}
+          {a.summary_ai ? <Text style={{ color: t.sub }}> (AI summary)</Text> : null}
+        </Text>
+      ) : null}
+      {a.affected_text ? <Line icon="mappin.and.ellipse">Affects: {a.affected_text}</Line> : null}
+      <Line icon="clock">
+        {a.official ? 'Official source' : a.confirmed ? `Confirmed by ${a.source_count} sources` : 'Unconfirmed: one source'} · {stamp(a.created_at)}
+      </Line>
+      <View style={[styles.row, { columnGap: 20 }]}>
+        {a.original_url ? <Act link icon="safari" label="Read the source" onPress={() => void Linking.openURL(a.original_url!)} /> : null}
+        {a.dismissed_at ? <Act icon="arrow.uturn.backward" label="Bring back" onPress={() => onDismiss(false)} /> : <Act icon="xmark.circle" label="Dismiss" onPress={() => onDismiss(true)} />}
+      </View>
+    </View>
   );
 }
 
-/** Menu > Briefings and alerts: current alerts, the newest briefing, earlier ones, and Dismissed. */
-export function AlertsView({ visible, tripId, today, onClose }: { visible: boolean; tripId: string; today: string; onClose: () => void }) {
+const SPOKEN = { prev: 'Previous briefing', next: 'Next briefing', pick: 'Choose a briefing or an alert', swipe: 'Swipe left or right to change briefing' };
+
+/**
+ * Menu > Briefings and alerts (change request 102): one briefing at a time, with the current alerts
+ * above it. Swipe right for the previous briefing and left for the next; tap the date for the list.
+ */
+export function AlertsView({ visible, tripId, onClose }: { visible: boolean; tripId: string; onClose: () => void }) {
   const briefings = useBriefings(tripId);
   const alerts = useTripAlerts(tripId);
   const dismiss = useDismiss(tripId);
   const now = useBriefingNow(tripId);
-  const [open, setOpen] = useState<string | null>(null);
-  const [showDismissed, setShowDismissed] = useState(false);
+  const check = useCheckAlerts(tripId);
+  /** The briefing chosen; null: the latest. */
+  const [chosen, setChosen] = useState<string | null>(null);
+  /** An alert chosen in the list comes first on the page. */
+  const [alertId, setAlertId] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   const list = briefings.data ?? [];
-  const latest = currentBriefing(list, today) ?? list.find((b) => !b.dismissed_at) ?? null;
-  const earlier = list.filter((b) => b.id !== latest?.id && !b.dismissed_at);
-  const live = currentAlerts(alerts.data);
-  const dismissedAlerts = (alerts.data ?? []).filter((a) => a.dismissed_at);
-  const dismissedBriefings = list.filter((b) => b.dismissed_at);
+  const kept = list.filter((b) => !b.dismissed_at || b.id === chosen);
+  const at = Math.max(
+    0,
+    kept.findIndex((b) => b.id === chosen),
+  );
+  const shown = kept[at] ?? null;
+  const go = (by: number) => {
+    const to = kept[at + by];
+    if (!to) return;
+    setAlertId(null);
+    setChosen(at + by === 0 ? null : to.id);
+  };
+  const older = () => go(1);
+  const newer = () => go(-1);
+  const swipe = useSideSwipe(newer, older);
+
+  const all = alerts.data ?? [];
+  const first = all.filter((a) => a.id === alertId);
+  const live = [...first, ...currentAlerts(all).filter((a) => a.id !== alertId)];
   const onDismiss = (table: 'briefings' | 'trip_alerts', id: string, dismissed: boolean) =>
-    dismiss.mutate({ table, id, dismissed }, { onError: (e) => Alert.alert('Could not save', e.message) });
+    dismiss.mutate({ table, id, dismissed }, { onSuccess: () => dismissed && id === chosen && setChosen(null), onError: (e) => Alert.alert('Could not save', e.message) });
+  const close = () => {
+    setPicking(false);
+    setChosen(null);
+    setAlertId(null);
+    onClose();
+  };
+
+  if (picking) {
+    const open = (x: Listed) => {
+      setPicking(false);
+      if (x.kind === 'alert') return setAlertId(x.alert.id);
+      setAlertId(null);
+      setChosen(x.briefing.id);
+    };
+    const row = (x: Listed, off: boolean) => {
+      const red = x.kind === 'alert';
+      const id = red ? x.alert.id : x.briefing.id;
+      const on = red ? id === alertId : !alertId && id === shown?.id;
+      return (
+        <View key={id} style={[styles.pick, red && { backgroundColor: t.redTint }, on && styles.pickOn, off && { opacity: 0.7 }]}>
+          <Tap accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => open(x)} style={styles.pickMain}>
+            <SymbolView name={red ? 'exclamationmark.triangle.fill' : 'newspaper.fill'} size={18} tintColor={red ? t.red : t.sub} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.note}>{red ? `Alert · ${stamp(x.alert.created_at)}` : whenLine(x.briefing)}</Text>
+              <Text style={[styles.cardTitle, red && { color: t.red }]} numberOfLines={2}>
+                {red ? x.alert.title : x.briefing.title}
+              </Text>
+            </View>
+          </Tap>
+          {off ? <Act icon="arrow.uturn.backward" label="Bring back" onPress={() => onDismiss(red ? 'trip_alerts' : 'briefings', id, false)} /> : null}
+        </View>
+      );
+    };
+    const gone = newsList(list, all, true);
+    const current = newsList(list, all, false);
+    return (
+      <MenuPage visible={visible} title="Choose a briefing or alert" scrollKey="list" onClose={() => setPicking(false)}>
+        {current.length ? null : <Text style={styles.sub}>No briefings or alerts yet.</Text>}
+        {current.map((x) => row(x, false))}
+        {gone.length ? <Head icon="tray">DISMISSED</Head> : null}
+        {gone.map((x) => row(x, true))}
+      </MenuPage>
+    );
+  }
 
   return (
-    <MenuPage visible={visible} title="Briefings and alerts" onClose={onClose}>
-      {live.length ? <Head>ALERTS</Head> : null}
-      {live.map((a) => (
-        <AlertCard key={a.id} alert={a} p={p} onDismiss={(d) => onDismiss('trip_alerts', a.id, d)} />
-      ))}
-      {latest ? (
-        <Card>
-          <Head>{whenLine(latest).toUpperCase()}</Head>
-          <Text style={styles.title}>{latest.title}</Text>
-          <BriefingBodyView briefing={latest} p={p} />
-          <Tap accessibilityRole="button" onPress={() => onDismiss('briefings', latest.id, true)} hitSlop={6}>
-            <Text style={styles.link}>Dismiss</Text>
-          </Tap>
-        </Card>
-      ) : (
-        <Card>
-          <Text style={styles.sub}>No briefing yet. Weekly briefings start 8 weeks before the trip, daily ones 7 days before.</Text>
-        </Card>
-      )}
-      <Button
-        label={now.isPending ? 'Starting…' : 'Write a briefing now'}
-        busy={now.isPending}
+    <MenuPage visible={visible} title="Briefings and alerts" scrollKey={`${shown?.id ?? ''}|${alertId ?? ''}`} onClose={close}>
+      <DayLine
+        title={shown ? formatDate(shown.for_date, { weekday: true }) : 'No briefing yet'}
+        sub={shown ? `${KIND[shown.kind]} · ${kept.length - at} of ${kept.length}` : 'Show all'}
+        hasPrev={at < kept.length - 1}
+        hasNext={at > 0}
+        onPrev={older}
+        onNext={newer}
+        onPick={() => setPicking(true)}
+        spoken={SPOKEN}
+      />
+      {at > 0 ? <Btn primary icon="arrow.forward.to.line" label="Latest briefing" onPress={() => (setAlertId(null), setChosen(null))} /> : null}
+      <View style={{ gap: 12 }} {...swipe}>
+        {live.map((a) => (
+          <AlertBox key={a.id} alert={a} onDismiss={(d) => onDismiss('trip_alerts', a.id, d)} />
+        ))}
+        {shown ? (
+          <Card>
+            <Head icon="newspaper">{whenLine(shown).toUpperCase()}</Head>
+            <Text style={styles.title}>{shown.title}</Text>
+            <BriefingBodyView key={shown.id} briefing={shown} p={p} icons={BODY_ICONS} />
+            {shown.dismissed_at ? (
+              <Act icon="arrow.uturn.backward" label="Bring back" onPress={() => onDismiss('briefings', shown.id, false)} />
+            ) : (
+              <Act icon="xmark.circle" label="Dismiss" onPress={() => onDismiss('briefings', shown.id, true)} />
+            )}
+          </Card>
+        ) : (
+          <Card>
+            <Text style={styles.sub}>No briefing yet. Weekly briefings start 8 weeks before the trip, daily ones 7 days before.</Text>
+          </Card>
+        )}
+      </View>
+      <Btn
+        label={check.isPending ? 'Checking…' : 'Check for alerts'}
+        icon="exclamationmark.triangle"
+        disabled={check.isPending}
+        onPress={() => check.mutate(undefined, { onError: (e) => Alert.alert('Could not check', e.message) })}
+      />
+      {check.data && !check.isPending ? (
+        <Text accessibilityLiveRegion="polite" style={styles.note}>
+          {checkText(check.data, clock(check.data.checked_at))}
+        </Text>
+      ) : null}
+      <Btn
+        label={now.isPending ? 'Starting…' : 'Write a new briefing'}
+        icon="square.and.pencil"
+        disabled={now.isPending}
         onPress={() =>
           now.mutate(undefined, {
-            onSuccess: () => Alert.alert('Briefing started', 'It takes a minute or two; it shows here when ready.'),
+            onSuccess: () => {
+              setChosen(null);
+              setAlertId(null);
+              Alert.alert('Briefing started', 'It takes a minute or two; it shows here when ready.');
+            },
             onError: (e) => Alert.alert('Could not start', e.message),
           })
         }
       />
-      {earlier.length ? <Head>EARLIER</Head> : null}
-      {earlier.map((b) => (
-        <Card key={b.id}>
-          <Tap accessibilityRole="button" accessibilityState={{ expanded: open === b.id }} onPress={() => setOpen(open === b.id ? null : b.id)}>
-            <Text style={styles.note}>{whenLine(b)}</Text>
-            <Text style={styles.cardTitle}>{b.title}</Text>
-          </Tap>
-          {open === b.id ? <BriefingBodyView briefing={b} p={p} /> : null}
-        </Card>
-      ))}
-      {dismissedAlerts.length || dismissedBriefings.length ? (
-        <Tap accessibilityRole="button" accessibilityState={{ expanded: showDismissed }} onPress={() => setShowDismissed(!showDismissed)} hitSlop={6}>
-          <Text style={styles.link}>{showDismissed ? 'Hide dismissed' : `Dismissed (${dismissedAlerts.length + dismissedBriefings.length})`}</Text>
-        </Tap>
-      ) : null}
-      {showDismissed
-        ? dismissedAlerts.map((a) => <AlertCard key={a.id} alert={a} p={p} onDismiss={(d) => onDismiss('trip_alerts', a.id, d)} />)
-        : null}
-      {showDismissed
-        ? dismissedBriefings.map((b) => (
-            <Card key={b.id}>
-              <Text style={styles.note}>{whenLine(b)}</Text>
-              <Text style={styles.cardTitle}>{b.title}</Text>
-              <Tap accessibilityRole="button" onPress={() => onDismiss('briefings', b.id, false)} hitSlop={6}>
-                <Text style={styles.link}>Bring back</Text>
-              </Tap>
-            </Card>
-          ))
-        : null}
       <Text style={styles.note}>Official sources: GDACS (CC BY 4.0), USGS, Government of Canada travel advice.</Text>
     </MenuPage>
   );
@@ -179,14 +276,15 @@ export function NotificationsCard({ visible }: { visible: boolean }) {
   };
   return (
     <Card>
-      <Head>NOTIFICATIONS</Head>
+      <Head icon="bell">NOTIFICATIONS</Head>
       <Text style={styles.sub}>{push ? PUSH_TEXT[push] : ' '}</Text>
       <View style={styles.row}>
-        {push === 'off' ? <Button primary label="Turn on" busy={busy} onPress={() => void run(async () => setPush(await enablePush()))} /> : null}
+        {push === 'off' ? <Btn primary icon="bell.badge" label="Turn on" disabled={busy} onPress={() => void run(async () => setPush(await enablePush()))} /> : null}
         {push === 'on' ? (
-          <Button
+          <Btn
+            icon="paperplane"
             label="Send a test"
-            busy={busy}
+            disabled={busy}
             onPress={() =>
               void run(async () => {
                 const r = await sendTestPush();
@@ -196,14 +294,15 @@ export function NotificationsCard({ visible }: { visible: boolean }) {
           />
         ) : null}
       </View>
-      <Head>NEARBY ALERTS</Head>
+      <Head icon="location">NEARBY ALERTS</Head>
       <Text style={styles.sub}>{near ? NEARBY_TEXT[near] : ' '}</Text>
       <View style={styles.row}>
-        {near === 'off' ? <Button primary label="Turn on" busy={busy} onPress={() => void run(async () => setNear(await enableNearby()))} /> : null}
+        {near === 'off' ? <Btn primary icon="location" label="Turn on" disabled={busy} onPress={() => void run(async () => setNear(await enableNearby()))} /> : null}
         {near === 'on' ? (
-          <Button
+          <Btn
+            icon="bell.slash"
             label="Turn off"
-            busy={busy}
+            disabled={busy}
             onPress={() =>
               void run(async () => {
                 await disableNearby();
@@ -231,16 +330,18 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     backgroundColor: t.blueTint,
   },
-  cardWarn: { backgroundColor: t.amberTint },
+  cardWarn: { backgroundColor: t.redTint },
   cardTitle: { color: t.ink, fontSize: 15, fontWeight: '700', lineHeight: 20 },
-  cardSub: { color: t.sub, fontSize: 13, lineHeight: 18 },
-  title: { color: t.ink, fontSize: 18, fontWeight: '800', lineHeight: 24 },
-  sub: { color: t.sub, fontSize: 14, lineHeight: 20 },
+  title: { color: t.ink, fontSize: 17, fontWeight: '800', lineHeight: 24 },
+  sub: { color: t.sub, fontSize: 15, lineHeight: 20 },
   note: { color: t.mute, fontSize: 13, lineHeight: 18 },
-  link: { color: t.blue, fontSize: 15, fontWeight: '600', paddingVertical: 6 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  btn: { minHeight: 44, paddingHorizontal: 16, borderRadius: 19, backgroundColor: t.chip, justifyContent: 'center', alignSelf: 'flex-start' },
-  btnOn: { backgroundColor: t.blue },
-  btnText: { color: t.ink, fontSize: 15, fontWeight: '600' },
-  btnTextOn: { color: t.onBlue },
+  text: { color: t.ink, fontSize: 15, lineHeight: 21 },
+  alert: { borderRadius: 16, borderWidth: 1, borderColor: t.red, backgroundColor: t.redTint, padding: 14, gap: 6 },
+  alertHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  alertKind: { color: t.red, fontSize: 13, fontWeight: '700' },
+  alertTitle: { color: t.red, fontSize: 17, fontWeight: '700', lineHeight: 22 },
+  pick: { borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.panel, paddingHorizontal: 12 },
+  pickOn: { borderColor: t.blue, borderWidth: 2 },
+  pickMain: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
 });

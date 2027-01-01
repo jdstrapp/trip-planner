@@ -12,7 +12,7 @@ export function useSheetHeights(): [number, number, number] {
   return [212, Math.round(height * 0.45), Math.round(height - 175)];
 }
 
-export function Sheet({ level, onLevel, children, footer }: { level: SheetLevel; onLevel: (l: SheetLevel) => void; children: ReactNode; footer?: ReactNode }) {
+export function Sheet({ level, onLevel, children, footer, hidden }: { level: SheetLevel; onLevel: (l: SheetLevel) => void; children: ReactNode; footer?: ReactNode; /** Something lies over the panel: VoiceOver skips it. */ hidden?: boolean }) {
   const heights = useSheetHeights();
   const [h] = useState(() => new Animated.Value(heights[level]));
   const reduceMotion = useReduceMotion();
@@ -66,7 +66,7 @@ export function Sheet({ level, onLevel, children, footer }: { level: SheetLevel;
   });
 
   return (
-    <Animated.View style={[styles.sheet, { height }]}>
+    <Animated.View accessibilityElementsHidden={hidden} style={[styles.sheet, { height }]}>
       <View {...pan.panHandlers}>
         <Pressable
           accessibilityRole="adjustable"

@@ -2,7 +2,7 @@
 // it"). The colours come from the caller, so the phone's day/night theme and the website's tokens
 // both work. AI-written parts are marked; every item keeps its source links.
 import * as Clipboard from 'expo-clipboard';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Linking, Platform, Pressable, Share, StyleSheet, Switch, Text, View, type ColorValue } from 'react-native';
 
 import type { Briefing, TripAlert } from '@/data/alerts';
@@ -11,8 +11,8 @@ import { useMoney } from '@/features/money/money';
 
 export type Palette = { ink: ColorValue; sub: ColorValue; mute: ColorValue; line: ColorValue; panel: ColorValue; accent: ColorValue; warnBg: ColorValue; warnInk: ColorValue };
 
-const SEVERITY: Record<TripAlert['severity'], string> = { warning: 'Warning', advisory: 'Advisory', information: 'Information' };
-const CATEGORY: Record<TripAlert['category'], string> = { weather: 'Weather', hazard: 'Hazard', advice: 'Official advice', strike: 'Strike', protest: 'Protest', news: 'News' };
+export const SEVERITY: Record<TripAlert['severity'], string> = { warning: 'Warning', advisory: 'Advisory', information: 'Information' };
+export const CATEGORY: Record<TripAlert['category'], string> = { weather: 'Weather', hazard: 'Hazard', advice: 'Official advice', strike: 'Strike', protest: 'Protest', news: 'News' };
 
 function ItemRow({ item, p }: { item: BItem; p: Palette }) {
   const money = useMoney();
@@ -38,7 +38,7 @@ function ItemRow({ item, p }: { item: BItem; p: Palette }) {
 }
 
 /** The briefing's sections, Ask the hotel, and Copy and Share (deadlines and prices left out unless switched on). */
-export function BriefingBodyView({ briefing, p }: { briefing: Briefing; p: Palette }) {
+export function BriefingBodyView({ briefing, p, icons }: { briefing: Briefing; p: Palette; /** The iPhone's symbols for the buttons. */ icons?: { copy: ReactNode; copied: ReactNode; share: ReactNode } }) {
   const [includePrivate, setIncludePrivate] = useState(false);
   const [copied, setCopied] = useState(false);
   const body = briefing.body;
@@ -84,10 +84,12 @@ export function BriefingBodyView({ briefing, p }: { briefing: Briefing; p: Palet
           }}
           style={[styles.btn, { borderColor: p.line }]}
         >
+          {copied ? icons?.copied : icons?.copy}
           <Text style={[styles.btnText, { color: p.accent }]}>{copied ? 'Copied' : 'Copy'}</Text>
         </Pressable>
         {Platform.OS !== 'web' ? (
           <Pressable accessibilityRole="button" onPress={() => void Share.share({ message: text() })} style={[styles.btn, { borderColor: p.line }]}>
+            {icons?.share}
             <Text style={[styles.btnText, { color: p.accent }]}>Share</Text>
           </Pressable>
         ) : null}
@@ -152,7 +154,7 @@ const styles = StyleSheet.create({
   askEn: { fontSize: 16, fontWeight: '600' },
   askLocal: { fontSize: 24, fontWeight: '700', lineHeight: 32 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
-  btn: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, justifyContent: 'center' },
+  btn: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 7, justifyContent: 'center' },
   btnText: { fontSize: 15, fontWeight: '600' },
   switch: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   switchText: { fontSize: 13 },

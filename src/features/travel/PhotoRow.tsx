@@ -11,17 +11,23 @@ import type { TravelSettings } from './settings';
 import { sidewaysRowTouch } from './swipe';
 import { t } from './theme';
 import { Tap } from './Tap';
+import type { EntryPhoto } from './photos';
 import { usePhotos } from './usePhotos';
 import { PhotoViewer } from './PhotoViewer';
 
-export function PhotoRow({ entry, setting }: { entry: Entry; setting: TravelSettings['googlePhotos'] }) {
-  const photos = usePhotos(entry, setting);
+/** An entry's photos: yours first (change request 104), then Wikimedia's and Google's. */
+export function PhotoRow({ entry, setting, own = [] }: { entry: Entry; setting: TravelSettings['googlePhotos']; own?: EntryPhoto[] }) {
+  const found = usePhotos(entry, setting);
+  return <PhotoStrip photos={[...own, ...found]} name={entry.title} />;
+}
+
+export function PhotoStrip({ photos, name }: { photos: EntryPhoto[]; name: string }) {
   const [open, setOpen] = useState<number | null>(null);
   if (!photos.length) return null;
   return (
     // The row keeps its own sideways swipe; the entry's back swipe works elsewhere (58).
     <View {...sidewaysRowTouch}>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityLabel={`${photos.length} photos of ${entry.title}`}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row} accessibilityLabel={`${photos.length} ${photos.length === 1 ? 'photo' : 'photos'} of ${name}`}>
       {photos.map((p, i) => (
         <View key={p.uri} style={styles.card}>
           <Tap accessibilityRole="imagebutton" accessibilityLabel={`Photo ${i + 1}, open full screen`} onPress={() => setOpen(i)}>

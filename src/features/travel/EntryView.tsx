@@ -2,8 +2,8 @@
 // address, leave-by, know before you go, the booking, travel times by mode, and the ways to get
 // there. Opening a provider's page never books, changes or cancels anything.
 import * as Clipboard from 'expo-clipboard';
-import { SymbolView } from 'expo-symbols';
-import { useState } from 'react';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
+import { useState, type ReactNode } from 'react';
 import { Alert, ActionSheetIOS, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
@@ -15,9 +15,11 @@ import { t } from './theme';
 import { directions } from './getThere';
 import { bufferMinutes, distanceLabel, leaveBy, MODE_ICON, rideApps, shortDuration, type LatLng, type PanelRow, type TravelChoice } from './travel';
 import { usualMode, useTravelTimes } from './useTravelTimes';
+import { Head } from './MenuScreens';
 import { Tap } from './Tap';
 import { useMoney } from '@/features/money/money';
 import { PhotoRow } from './PhotoRow';
+import type { EntryPhoto } from './photos';
 
 const MODE_WORD = {
   walk: 'walk',
@@ -50,6 +52,7 @@ export function EntryView({
   onFind,
   town,
   moments,
+  photos,
   busy,
 }: {
   row: PanelRow;
@@ -79,6 +82,8 @@ export function EntryView({
   town?: { name: string; country: string | null } | null;
   /** What the journal has for this entry, one line each. */
   moments?: string[];
+  /** Your own photos of it: from the journal, and from an idea saved in What's here?. */
+  photos?: EntryPhoto[];
   /** A change is being saved. */
   busy?: boolean;
 }) {
@@ -106,12 +111,30 @@ export function EntryView({
     lng: pin?.lng,
   };
   const copyText = e.local_address || e.address_lookup?.google || e.address || target.query;
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void Clipboard.setStringAsync(copyText);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
   const go = (mode: 'walk' | 'bike' | 'transit' | 'drive') => {
     onMode?.(mode);
     void directions(dest, GMODE[mode], settings.directionsApp);
   };
   // To book: its booking link, else its website (opening it books nothing).
-  const bookUrl = e.booking_status === 'to_book' ? e.reserve_url || e.website || null : null;
+  const bookUrl = e.reserve_url || e.website || null;
+  const openLink = (url: string) => void Linking.openURL(url).catch(() => Alert.alert('The link did not open', url));
+  // Reserve always leads somewhere (change request 100): the booking page, else the website, else a
+  // call or a search for it.
+  const reserve = () => {
+    if (bookUrl) return openLink(bookUrl);
+    const q = [e.title, town?.name, 'reservation'].filter(Boolean).join(' ');
+    Alert.alert('No booking page saved', `How would you like to reserve ${e.title}?`, [
+      ...(e.phone ? [{ text: 'Call', onPress: () => openLink(telUrl(e.phone!)) }] : []),
+      { text: 'Search the web', onPress: () => openLink(`https://www.google.com/search?q=${encodeURIComponent(q)}`) },
+      { text: 'Cancel', style: 'cancel' as const },
+    ]);
+  };
   const ride = () => {
     onMode?.('ride');
     const apps = pin ? rideApps(country, { ...pin, name: e.title }) : [];
@@ -196,7 +219,7 @@ export function EntryView({
         ) : null}
         <Text style={styles.meta}>{distanceLabel(row.metres, settings.units) + (row.metres != null && fromHotel ? ' from your hotel' : '')}</Text>
       </View>
-      <PhotoRow entry={e} setting={settings.googlePhotos} />
+      <PhotoRow entry={e} setting={settings.googlePhotos} own={photos} />
       {e.local_name || e.local_address ? <Text style={styles.local}>{[e.local_name, e.local_address].filter(Boolean).join(' · ')}</Text> : null}
       {leave ? (
         <Text style={styles.leave}>
@@ -225,6 +248,7 @@ export function EntryView({
           <Text style={styles.noPinText}>Not on the map yet. Directions search by {target.query === e.title || !(e.address || e.local_address) ? 'its name' : 'the address'}.</Text>
           {onFind ? (
             <Tap accessibilityRole="button" accessibilityLabel="Find it on the map" disabled={busy} onPress={onFind} style={styles.findBtn}>
+              <SymbolView name="mappin.and.ellipse" size={16} tintColor={t.onBlue} />
               <Text style={styles.findText}>Find it</Text>
             </Tap>
           ) : null}
@@ -233,13 +257,13 @@ export function EntryView({
 
       {e.description ? (
         <View style={styles.box}>
-          <Text style={styles.boxHead}>KNOW BEFORE YOU GO</Text>
+          <Head icon="info.circle">KNOW BEFORE YOU GO</Head>
           <Text style={styles.boxText}>{money.text(e.description)}</Text>
         </View>
       ) : null}
       {moments?.length ? (
         <View style={styles.box}>
-          <Text style={styles.boxHead}>JOURNAL</Text>
+          <Head icon="book.closed">JOURNAL</Head>
           {moments.map((m, i) => (
             <Text key={i} style={styles.boxText}>
               {m}
@@ -247,70 +271,57 @@ export function EntryView({
           ))}
         </View>
       ) : null}
-      {/* Under the description (change request 76): Local, the date, Call, Reserve or Booked; then Website and Copy address. */}
-      <View style={styles.small}>
-        <Tap accessibilityRole="button" accessibilityLabel="Local: show the name and address in the local language" onPress={askTheWay} style={[styles.smallBtn, styles.iconBtn]}>
-          <SymbolView name="character.bubble" size={16} tintColor={t.ink} />
-          <Text style={styles.smallText}>Local</Text>
-        </Tap>
-        {onPlan && !dated ? (
-          <Tap accessibilityRole="button" disabled={busy} onPress={onPlan} style={[styles.smallBtn, styles.iconBtn]}>
-            <SymbolView name="calendar.badge.plus" size={16} tintColor={t.ink} />
-            <Text style={styles.smallText}>Add date</Text>
-          </Tap>
-        ) : null}
-        {onPlan && dated && onUnplan ? (
-          <Tap accessibilityRole="button" accessibilityHint="The star stays on" disabled={busy} onPress={onUnplan} style={[styles.smallBtn, styles.iconBtn]}>
-            <SymbolView name="calendar.badge.minus" size={16} tintColor={t.ink} />
-            <Text style={styles.smallText}>Remove date</Text>
-          </Tap>
-        ) : null}
-        {e.phone ? (
-          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(telUrl(e.phone!))} style={[styles.smallBtn, styles.iconBtn]}>
-            <SymbolView name="phone.fill" size={15} tintColor={t.ink} />
-            <Text style={styles.smallText}>Call</Text>
-          </Tap>
-        ) : null}
-        {e.booking_status === 'booked' ? (
-          <Tap accessibilityRole="button" accessibilityHint="Shows the confirmation" onPress={showBooking} style={[styles.smallBtn, styles.bookedBtn, styles.iconBtn]}>
-            <SymbolView name="checkmark.seal.fill" size={15} tintColor={t.green} />
-            <Text style={[styles.smallText, styles.bookedText]}>Booked</Text>
-          </Tap>
-        ) : e.booking_status === 'to_book' ? (
-          <Tap
-            accessibilityRole="link"
-            accessibilityLabel={bookUrl ? `Reserve ${e.title} on its website` : 'Reserve: no booking link saved'}
-            disabled={!bookUrl}
-            onPress={() => bookUrl && void Linking.openURL(bookUrl)}
-            style={[styles.smallBtn, styles.bookBtn, styles.iconBtn, !bookUrl && { opacity: 0.6 }]}
-          >
-            <Text style={[styles.smallText, styles.bookText]}>Reserve</Text>
-            {bookUrl ? <SymbolView name="arrow.up.right" size={13} tintColor={t.onBlue} /> : null}
-          </Tap>
-        ) : null}
-      </View>
-      <View style={styles.links}>
-        {onJournal ? (
-          <Tap accessibilityRole="button" accessibilityLabel="Add to the journal" onPress={onJournal} style={styles.link}>
-            <Text style={styles.linkText}>Journal</Text>
-          </Tap>
-        ) : null}
-        {onWhatsThis ? (
-          <Tap accessibilityRole="button" accessibilityLabel={`Ask Claude about ${e.title}`} onPress={onWhatsThis} style={styles.link}>
-            <Text style={styles.linkText}>{"What's this?"}</Text>
-          </Tap>
-        ) : null}
-        {e.website ? (
-          <Tap accessibilityRole="link" onPress={() => void Linking.openURL(e.website!)} style={styles.link}>
-            <Text style={styles.linkText}>Website</Text>
-          </Tap>
-        ) : null}
-        <Tap accessibilityRole="button" onPress={() => void Clipboard.setStringAsync(copyText)} style={styles.link}>
-          <Text style={styles.linkText}>Copy address</Text>
-        </Tap>
-      </View>
+      {/* Three groups, each button with an icon and its text (change request 100). */}
+      {onPlan || e.booking_status !== 'not_needed' ? (
+        <Group icon="calendar" title="PLAN">
+          {e.booking_status === 'booked' ? <Action icon="checkmark.seal.fill" label="Booked" hint="Shows the confirmation" look="booked" onPress={showBooking} /> : null}
+          {e.booking_status === 'to_book' ? <Action icon="ticket.fill" label="Reserve" spoken={`Reserve ${e.title}`} look="main" onPress={reserve} /> : null}
+          {onPlan && !dated ? <Action icon="calendar.badge.plus" label="Add date" disabled={busy} onPress={onPlan} /> : null}
+          {onPlan && dated && onUnplan ? <Action icon="calendar.badge.minus" label="Remove date" hint="The star stays on" disabled={busy} onPress={onUnplan} /> : null}
+        </Group>
+      ) : null}
+      <Group icon="phone" title="CONTACT AND FIND">
+        {e.phone ? <Action icon="phone.fill" label="Call" spoken={`Call ${e.title}`} link onPress={() => openLink(telUrl(e.phone!))} /> : null}
+        {e.website ? <Action icon="safari" label="Website" link onPress={() => openLink(e.website!)} /> : null}
+        <Action icon="character.bubble" label="Local" spoken="Local: show the name and address in the local language" onPress={askTheWay} />
+        <Action icon={copied ? 'checkmark' : 'doc.on.doc'} label={copied ? 'Copied' : 'Copy address'} onPress={copy} />
+      </Group>
+      {onJournal || onWhatsThis ? (
+        <Group icon="book.closed" title="REMEMBER AND LEARN">
+          {onJournal ? <Action icon="book.closed" label="Add to journal" onPress={onJournal} /> : null}
+          {onWhatsThis ? <Action icon="camera.viewfinder" label="What's here?" spoken={`What's here? Ask Claude about ${e.title}`} onPress={onWhatsThis} /> : null}
+        </Group>
+      ) : null}
       <DriverCard card={driver} onClose={() => setDriver(null)} />
     </ScrollView>
+  );
+}
+
+function Group({ icon, title, children }: { icon: SFSymbol; title: string; children: ReactNode }) {
+  return (
+    <View style={{ gap: 6, marginTop: 4 }}>
+      <Head icon={icon}>{title}</Head>
+      <View style={styles.grid}>{children}</View>
+    </View>
+  );
+}
+
+function Action({ icon, label, spoken, hint, look, link, disabled, onPress }: { icon: SFSymbol; label: string; spoken?: string; hint?: string; look?: 'main' | 'booked'; link?: boolean; disabled?: boolean; onPress: () => void }) {
+  const ink = look === 'main' ? t.onBlue : look === 'booked' ? t.green : t.ink;
+  return (
+    <Tap
+      accessibilityRole={link ? 'link' : 'button'}
+      accessibilityLabel={spoken ?? label}
+      accessibilityHint={hint}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.action, look === 'main' && styles.bookBtn, look === 'booked' && styles.bookedBtn, disabled && { opacity: 0.5 }]}
+    >
+      <SymbolView name={icon} size={18} tintColor={ink} />
+      <Text style={[styles.smallText, { color: ink, flexShrink: 1 }]} numberOfLines={2}>
+        {label}
+      </Text>
+    </Tap>
   );
 }
 
@@ -321,9 +332,8 @@ const styles = StyleSheet.create({
   back: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
   backText: { color: t.blue, fontSize: 16, fontWeight: '600' },
   title: { color: t.ink, fontSize: 22, fontWeight: '800' },
-  meta: { color: t.sub, fontSize: 14, fontWeight: '600' },
+  meta: { color: t.sub, fontSize: 15, fontWeight: '600' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
-  iconBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   local: { color: t.ink, fontSize: 16 },
   leave: { color: t.amber, fontSize: 16, fontWeight: '700' },
   modes: { flexDirection: 'row', gap: 6 },
@@ -341,41 +351,15 @@ const styles = StyleSheet.create({
   modeLabel: { color: t.sub, fontSize: 11, fontWeight: '600' },
   modeTime: { color: t.ink, fontSize: 13, fontWeight: '700' },
   noPin: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 14, backgroundColor: t.amberTint, paddingLeft: 12, paddingRight: 6, paddingVertical: 6 },
-  noPinText: { flex: 1, color: t.ink, fontSize: 14, lineHeight: 19 },
-  findBtn: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 22, backgroundColor: t.blue },
+  noPinText: { flex: 1, color: t.ink, fontSize: 15, lineHeight: 19 },
+  findBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 22, backgroundColor: t.blue },
   findText: { color: t.onBlue, fontSize: 15, fontWeight: '700' },
-  small: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  smallBtn: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    backgroundColor: t.chip,
-    borderWidth: 1,
-    borderColor: t.border,
-    justifyContent: 'center',
-  },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  action: { width: '48.5%', minHeight: 48, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.chip, borderWidth: 1, borderColor: t.border },
   smallText: { color: t.ink, fontSize: 15, fontWeight: '700' },
   bookBtn: { backgroundColor: t.blue, borderColor: t.blue },
-  bookText: { color: t.onBlue },
   bookedBtn: { backgroundColor: t.greenTint, borderColor: t.green },
-  bookedText: { color: t.green },
   metaLink: { color: t.blue },
   box: { borderRadius: 14, backgroundColor: t.chip, padding: 12, gap: 4 },
-  boxHead: {
-    color: t.mute,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.5,
-  },
   boxText: { color: t.ink, fontSize: 15, lineHeight: 21 },
-  links: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  link: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: t.border,
-    justifyContent: 'center',
-  },
-  linkText: { color: t.ink, fontSize: 14, fontWeight: '600' },
 });

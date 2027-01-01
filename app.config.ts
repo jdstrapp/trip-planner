@@ -4,7 +4,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 // iOS shows one text for Photos, whichever part of the app asks.
-const PHOTOS = 'Trip Planner puts your journal photos in an album for the trip, so Google Photos can back them up. It does not look at your other photos.';
+const PHOTOS = 'Trip Planner puts the photos you take in it in an album for the trip, so Google Photos can back them up. It does not look at your other photos.';
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...(config as ExpoConfig),
@@ -20,12 +20,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         isIosBackgroundLocationEnabled: true,
       },
     ],
-    // V3.4: What's this? and the journal use the camera and Photos; the widget and Share are their
+    // V3.4: What's here? and the journal use the camera and Photos; the widget and Share are their
     // own small iOS targets that share an app group with the app.
     [
       'expo-image-picker',
       {
-        cameraPermission: "Trip Planner takes a photo when you ask What's this? or add to your journal.",
+        cameraPermission: "Trip Planner takes a photo when you ask What's here? or add to your journal.",
         photosPermission: PHOTOS,
         microphonePermission: false,
       },
@@ -34,7 +34,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-media-library',
       {
         photosPermission: PHOTOS,
-        savePhotosPermission: 'Trip Planner saves your journal photos to Photos, so Google Photos can back them up.',
+        savePhotosPermission: 'Trip Planner saves the photos you take in it to Photos, so Google Photos can back them up.',
       },
     ],
     [

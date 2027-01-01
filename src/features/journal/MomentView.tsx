@@ -1,11 +1,11 @@
-// Add to the journal, or change a moment (V3.4, docs/14): a photo, what you had, a note, a rating
-// and when, at a place on the trip or a new one. The place is proposed from where you are; nothing
+// Add to the journal, or change a moment (V3.4, docs/14): a photo with its caption, a description, a
+// rating and when (change request 96), at a place on the trip or a new one. The place is proposed from where you are; nothing
 // is saved until you press Save. It works without a connection.
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import { Image } from 'expo-image';
-import { SymbolView } from 'expo-symbols';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Switch, Text, View } from 'react-native';
 
@@ -13,17 +13,21 @@ import type { Entry, TripDay } from '@/data/models';
 import { readJournalPhoto } from '@/data/whatsThis';
 import { finishFor, JOURNAL_KEY, matches, takenAt, takenWhere, type About, type Moment, type Queued } from '@/domain/journal';
 import { clearAiField, markAiFilled } from '@/domain/review';
+import { phoneKind } from '@/domain/entryTypes';
 import { deviceTimeZone, utcToLocal } from '@/domain/time';
-import { Btn, Field, NEW_TYPES, Pick, styles, type NewType } from '@/features/capture/parts';
+import { Act, Btn, Field, KindRow, Label, styles } from '@/features/capture/parts';
 import { choosePhoto, forClaude, takePhoto, type Photo } from '@/features/capture/photo';
-import { keptAnswer } from '@/features/capture/answer';
+import { firstParagraph, keptAnswer } from '@/features/capture/answer';
 import { askAt, type NearNames } from '@/features/capture/ask';
 import { spotAt } from '@/features/capture/where';
 import { draftToPayload, newDraft, type DraftContext } from '@/features/entries/draft';
+import { typeIcon, typeSymbol } from '@/features/travel/itinerary';
 import { Card, Head, MenuPage } from '@/features/travel/MenuScreens';
+import { PhotoStrip } from '@/features/travel/PhotoRow';
 import { Tap } from '@/features/travel/Tap';
 import { t } from '@/features/travel/theme';
 import type { LatLng } from '@/features/travel/travel';
+import { useWikiPhotos } from '@/features/travel/usePhotos';
 import { AboutPart } from './AboutPart';
 import { keepPhoto, photoUri, toAlbum } from './photos';
 import { addMoment } from './queue';
@@ -75,17 +79,24 @@ export function MomentView({
   const [at, setAt] = useState<LatLng | null>(old ? (old.latitude != null && old.longitude != null ? { lat: old.latitude, lng: old.longitude } : null) : (start.at ?? here));
   const [when, setWhen] = useState(() => old?.happened_at ?? new Date().toISOString());
   const [zone, setZone] = useState(() => old?.time_zone ?? deviceTimeZone());
-  const [had, setHad] = useState(old?.had ?? '');
-  const [ai, setAi] = useState(old?.ai_fields ?? {});
-  const [note, setNote] = useState(old?.note ?? '');
+  // From What's here?: the place's name is the caption, and the first paragraph the description.
+  const told = old ? null : (start.about ?? null);
+  const [had, setHad] = useState(old?.had ?? (told ? told.name : ''));
+  const [ai, setAi] = useState(() => old?.ai_fields ?? (told ? markAiFilled({}, ['had', 'note']) : {}));
+  const [note, setNote] = useState(old?.note ?? (told ? firstParagraph(told.text) : ''));
   const [rating, setRating] = useState<number | null>(old?.rating ?? null);
   const [about, setAbout] = useState<About | null>(old ? (old.about ?? null) : (start.about ?? null));
   const [title, setTitle] = useState(start.waiting?.newEntry?.title ?? start.title ?? '');
-  const [type, setType] = useState<NewType>((start.waiting?.newEntry?.type as NewType | undefined) ?? (start.title ? 'Sites' : 'Restaurants'));
+  const [type, setType] = useState<string>(phoneKind(start.waiting?.newEntry?.type ?? (start.title ? 'Sites' : 'Restaurants')));
   /** Chosen by you; null: the proposal stands. */
   const [chosen, setChosen] = useState<string | null>(old ? (old.entry_id ?? (start.waiting?.newEntry ? NEW : null)) : (start.entryId ?? null));
   const [done, setDone] = useState(true);
-  const [busy, setBusy] = useState<null | 'save' | 'read' | 'ask'>(null);
+  const [busy, setBusy] = useState<null | 'save' | 'ask'>(null);
+  const [reading, setReading] = useState(false);
+  /** Something was typed, chosen or added here: leaving asks first. */
+  const [changed, setChanged] = useState(!!told || !!start.photo);
+  /** The latest photo and caption, for an answer that comes back later. */
+  const latest = useRef({ photo: start.photo ?? null, had });
   const typed = useRef(!!start.title);
 
   const found = useMemo(() => matches(entries, at, when), [entries, at, when]);
@@ -106,11 +117,34 @@ export function MomentView({
     };
   }, [at, old]);
 
+  const caption = (v: string, byAi: boolean) => {
+    latest.current.had = v;
+    setHad(v);
+    setAi((x) => (byAi ? markAiFilled(x, ['had']) : clearAiField(x, 'had')));
+  };
+  /** Claude's caption for the photo. Without being asked (auto), it never replaces yours and fails quietly. */
+  const suggest = async (p: Photo, auto = false) => {
+    setReading(true);
+    try {
+      const r = await readJournalPhoto(await forClaude(p), entry?.title ?? (title.trim() || null), entry?.type ?? type);
+      if (latest.current.photo?.uri !== p.uri || latest.current.had.trim()) return;
+      if (r.had) caption(r.had, true);
+      else if (!auto) Alert.alert('Not sure', 'Claude could not tell from this photo. Type a caption instead.');
+    } catch (e) {
+      if (!auto) Alert.alert('No answer', e instanceof Error ? e.message : 'Try again in a minute.');
+    } finally {
+      if (latest.current.photo?.uri === p.uri) setReading(false);
+    }
+  };
+
   const add = async (pick: () => Promise<Photo | null>) => {
     try {
       const p = await pick();
       if (!p) return;
       setPhoto(p);
+      setChanged(true);
+      latest.current.photo = p;
+      if (!offline && !latest.current.had.trim()) void suggest(p, true);
       if (!p.fromLibrary) return;
       // An older photo: its own time and place, where the trip was on that day.
       const device = deviceTimeZone();
@@ -130,23 +164,6 @@ export function MomentView({
 
   const shown = photo?.uri ?? (old?.has_photo ? photoUri(old.id) : null);
 
-  const read = async () => {
-    if (!photo) return;
-    setBusy('read');
-    try {
-      const r = await readJournalPhoto(await forClaude(photo), entry?.title ?? (title.trim() || null), entry?.type ?? type);
-      if (!r.had) Alert.alert('Not sure', 'Claude could not tell from this photo. Type it instead.');
-      else {
-        setHad(r.had);
-        setAi((a) => markAiFilled(a, ['had']));
-      }
-    } catch (e) {
-      Alert.alert('No answer', e instanceof Error ? e.message : 'Try again in a minute.');
-    } finally {
-      setBusy(null);
-    }
-  };
-
   // The place itself, by its name and pin: your photo may be of lunch, so it is not sent.
   const placeName = entry?.title ?? (target === NEW ? title.trim() : '');
   const pinned = entry?.latitude != null && entry.longitude != null && entry.pin_status !== 'missing' ? { lat: entry.latitude, lng: entry.longitude } : null;
@@ -155,7 +172,14 @@ export function MomentView({
     setBusy('ask');
     try {
       const a = await askAt(qc, { photo: null, question: placeName, at: where, standing: !old && !start.at && !pinned && !photo?.fromLibrary, heading: null, near });
-      setAbout(keptAnswer(a, new Date()));
+      const kept = keptAnswer(a, new Date());
+      setAbout(kept);
+      setChanged(true);
+      if (!latest.current.had.trim()) caption(kept.name, true);
+      if (!note.trim()) {
+        setNote(firstParagraph(kept.text));
+        setAi((x) => markAiFilled(x, ['note']));
+      }
     } catch (e) {
       Alert.alert('No answer', e instanceof Error ? e.message : 'Try again in a minute.');
     } finally {
@@ -164,7 +188,7 @@ export function MomentView({
   };
 
   const save = async () => {
-    if (!photo && !shown && !had.trim() && !note.trim() && !rating && !about) return Alert.alert('Nothing to save yet', 'Add a photo, what you had, a note or a rating.');
+    if (!photo && !shown && !had.trim() && !note.trim() && !rating && !about) return Alert.alert('Nothing to save yet', 'Add a photo, a caption, a description or a rating.');
     let newEntry: Queued['newEntry'] = null;
     if (target === NEW) {
       if (!title.trim()) return Alert.alert('Which place?', 'Give the new place a name, or choose one from the list.');
@@ -223,76 +247,110 @@ export function MomentView({
     }
   };
 
+  const leave = () => {
+    if (busy === 'save') return;
+    if (!changed) return onClose();
+    Alert.alert(old ? 'Discard your changes?' : 'Discard this entry?', photo && photo !== start.photo && !photo.fromLibrary && !old ? 'The photo and what you typed are not kept.' : 'What you changed is not kept.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
+  const choose = (v: string) => {
+    setChosen(v);
+    setChanged(true);
+  };
+  // With no photo of yours, the place's own, so you see which one it is.
+  const placePhotos = useWikiPhotos(shown ? null : entry);
+  const place = (key: string, name: string, icon: string) => (
+    <Tap key={key} accessibilityRole="radio" accessibilityState={{ checked: target === key }} onPress={() => choose(key)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <SymbolView name={icon as SFSymbol} size={18} tintColor={target === key ? t.blue : t.sub} />
+      <Text style={[styles.text, { flex: 1 }]} numberOfLines={2}>
+        {name}
+      </Text>
+      <SymbolView name={target === key ? 'checkmark.circle.fill' : 'circle'} size={22} tintColor={target === key ? t.blue : t.sub} />
+    </Tap>
+  );
+
   return (
-    <MenuPage visible title={old ? 'Journal moment' : 'Add to the journal'} onClose={onClose}>
-      {shown ? <Image source={{ uri: shown }} style={styles.photo} contentFit="cover" accessibilityLabel="The photo" /> : null}
+    <MenuPage visible title={old ? 'Edit journal' : 'Add to journal'} onClose={leave} save={{ label: busy === 'save' ? 'Saving…' : 'Save', run: () => void save(), disabled: !!busy }}>
+      {shown ? <Image source={{ uri: shown }} style={styles.photo} contentFit="cover" accessibilityLabel={had || 'The photo'} /> : null}
       <View style={styles.row}>
         <Btn grow label={shown ? 'Take another' : 'Take a photo'} icon="camera.fill" primary={!shown} disabled={!!busy} onPress={() => void add(takePhoto)} />
         <Btn grow label="Choose one" icon="photo" disabled={!!busy} onPress={() => void add(choosePhoto)} />
       </View>
 
+      <Field icon="text.quote" label="Caption" value={had} onChangeText={(v) => (setChanged(true), caption(v, false))} maxLength={500} placeholder="A few words for the photo" returnKeyType="done" />
+      {reading ? (
+        <View style={[styles.row, { alignItems: 'center' }]}>
+          <ActivityIndicator color={t.blue} />
+          <Text style={styles.sub}>Suggesting a caption…</Text>
+        </View>
+      ) : ai.had && had ? (
+        <Text style={styles.note}>Suggested by AI: check it, or edit it.</Text>
+      ) : photo && !offline && !had.trim() ? (
+        <Act icon="sparkles" label="Suggest a caption" disabled={!!busy} onPress={() => void suggest(photo)} />
+      ) : null}
+      <Field
+        icon="text.alignleft"
+        label="Description"
+        value={note}
+        onChangeText={(v) => {
+          setChanged(true);
+          setNote(v);
+          setAi((x) => clearAiField(x, 'note'));
+        }}
+        maxLength={4000}
+        multiline
+      />
+      {ai.note && note ? <Text style={styles.note}>Written by AI: check it, or edit it.</Text> : null}
+
       <Card>
-        <Head>WHERE</Head>
-        {choices.map((e) => (
-          <Tap key={e.id} accessibilityRole="radio" accessibilityState={{ checked: target === e.id }} onPress={() => setChosen(e.id)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <SymbolView name={target === e.id ? 'checkmark.circle.fill' : 'circle'} size={22} tintColor={target === e.id ? t.blue : t.sub} />
-            <Text style={[styles.text, { flex: 1 }]} numberOfLines={2}>
-              {e.title}
-            </Text>
-          </Tap>
-        ))}
-        {!old || start.waiting?.newEntry ? (
-          <Tap accessibilityRole="radio" accessibilityState={{ checked: target === NEW }} onPress={() => setChosen(NEW)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            <SymbolView name={target === NEW ? 'checkmark.circle.fill' : 'circle'} size={22} tintColor={target === NEW ? t.blue : t.sub} />
-            <Text style={[styles.text, { flex: 1 }]}>A new place</Text>
-          </Tap>
-        ) : null}
+        <Head icon="mappin.and.ellipse">WHERE</Head>
+        {choices.map((e) => place(e.id, e.title, typeSymbol(e)))}
+        {!old || start.waiting?.newEntry ? place(NEW, 'A new place', 'plus') : null}
         {target === NEW ? (
           <>
             <Field
+              icon={typeIcon(type) as SFSymbol}
               label="Its name"
               value={title}
               onChangeText={(v) => {
                 typed.current = true;
+                setChanged(true);
                 setTitle(v);
               }}
               maxLength={200}
               returnKeyType="done"
             />
-            <Pick options={NEW_TYPES} value={type} onPick={setType} />
+            <KindRow
+              value={type}
+              onPick={(v) => {
+                setChanged(true);
+                setType(v);
+              }}
+            />
           </>
         ) : null}
+        <PhotoStrip photos={placePhotos} name={entry?.title ?? ''} />
         {entry && !old && entry.stage !== 'done' ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 }}>
-            <Text style={styles.text}>Mark it Done</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 }}>
+            <SymbolView name="checkmark.circle" size={18} tintColor={t.sub} />
+            <Text style={[styles.text, { flex: 1 }]}>Mark it Done</Text>
             <Switch value={done} onValueChange={setDone} accessibilityLabel="Mark it Done" />
           </View>
         ) : null}
       </Card>
 
-      <Field
-        label="What I had or saw"
-        value={had}
-        onChangeText={(v) => {
-          setHad(v);
-          setAi((a) => clearAiField(a, 'had'));
-        }}
-        maxLength={500}
-        placeholder="Bun cha and an iced coffee"
-        returnKeyType="done"
-      />
-      {ai.had ? <Text style={styles.note}>Read from your photo by AI: check it, or edit it.</Text> : null}
-      {photo && !offline ? (
-        busy === 'read' ? (
-          <ActivityIndicator color={t.blue} accessibilityLabel="Reading the photo" />
-        ) : (
-          <Btn label="Ask Claude what is in the photo" icon="text.viewfinder" disabled={!!busy} onPress={() => void read()} />
-        )
-      ) : null}
-      <Field label="Note" value={note} onChangeText={setNote} maxLength={4000} multiline />
       {about ? (
         <Card>
-          <AboutPart about={about} onRemove={() => setAbout(null)} />
+          <AboutPart
+            about={about}
+            brief={!!note.trim()}
+            onRemove={() => {
+              setChanged(true);
+              setAbout(null);
+            }}
+          />
         </Card>
       ) : busy === 'ask' ? (
         <View style={[styles.row, { alignItems: 'center' }]}>
@@ -304,10 +362,20 @@ export function MomentView({
       ) : null}
 
       <View style={{ gap: 4 }}>
-        <Text style={styles.label}>Rating</Text>
+        <Label icon="star">Rating</Label>
         <View style={styles.row}>
           {[1, 2, 3, 4, 5].map((n) => (
-            <Tap key={n} accessibilityRole="button" accessibilityLabel={`${n} of 5`} accessibilityState={{ selected: rating === n }} onPress={() => setRating(rating === n ? null : n)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}>
+            <Tap
+              key={n}
+              accessibilityRole="button"
+              accessibilityLabel={`${n} of 5`}
+              accessibilityState={{ selected: rating === n }}
+              onPress={() => {
+                setChanged(true);
+                setRating(rating === n ? null : n);
+              }}
+              style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}
+            >
               <SymbolView name={rating && n <= rating ? 'star.fill' : 'star'} size={26} tintColor={rating && n <= rating ? t.blue : t.sub} />
             </Tap>
           ))}
@@ -315,12 +383,21 @@ export function MomentView({
       </View>
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={styles.label}>When (local time there)</Text>
-        <DateTimePicker value={new Date(when)} mode="datetime" display="compact" timeZoneName={zone} maximumDate={new Date()} onChange={(_e, d) => d && setWhen(d.toISOString())} />
+        <Label icon="clock">When (local time there)</Label>
+        <DateTimePicker
+          value={new Date(when)}
+          mode="datetime"
+          display="compact"
+          timeZoneName={zone}
+          maximumDate={new Date()}
+          onChange={(_e, d) => {
+            if (!d) return;
+            setChanged(true);
+            setWhen(d.toISOString());
+          }}
+        />
       </View>
-
-      <Btn primary label={busy === 'save' ? 'Saving…' : 'Save'} disabled={!!busy} onPress={() => void save()} />
-      <Text style={styles.note}>Photos stay on this iPhone, and the ones you take here go to the album “Trip Planner · {tripName}” in Photos.{offline ? ' No connection: this is sent to your trip when you are online.' : ''}</Text>
+      {offline ? <Text style={styles.note}>No connection: this is sent to your trip when you are online.</Text> : null}
     </MenuPage>
   );
 }

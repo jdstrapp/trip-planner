@@ -1,11 +1,11 @@
 // The directions box (V3.2, change request 31): opened by a row's Directions button or a dropped
 // pin. The place, its closing time (amber when it closes within an hour of arriving, red when
 // closed by then), Walk, Transit, Car and Ride with icons and times, Ask the way, copy the
-// address. The maps app is the one chosen in Settings (owner, Dec 18, 2026). Opening a maps or ride app never books anything.
+// address. It covers only the panel, so the map above it still moves (change request 35). The maps app is the one chosen in Settings (owner, Dec 18, 2026). Opening a maps or ride app never books anything.
 import * as Clipboard from 'expo-clipboard';
 import { SymbolView, type SFSymbol } from 'expo-symbols';
-import { useMemo, useState } from 'react';
-import { Animated, Linking, Modal, PanResponder, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { AccessibilityInfo, Animated, Linking, PanResponder, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { OpeningHours } from '@/domain/hours';
@@ -28,7 +28,29 @@ const MODES = [
 
 const APP_INDEX: Record<DirectionsApp, number> = { google: 0, apple: 1, waze: 2 };
 
-export function DirectionsBox({
+type BoxProps = {
+  target: BoxTarget;
+  origin: LatLng | null;
+  country: string | null;
+  isToday: boolean;
+  weekday: number;
+  nowTime: string;
+  settings: TravelSettings;
+  /** At least this tall: it covers the panel under it. */
+  minHeight: number;
+  /** The way of getting there just chosen (change request 41). */
+  onMode?: (mode: TravelChoice) => void;
+  onClose: () => void;
+};
+
+export function DirectionsBox({ target, ...rest }: Omit<BoxProps, 'target'> & { target: BoxTarget | null }) {
+  // Each place opens anew.
+  return target ? <Box key={`${target.name}|${target.copyText}`} target={target} {...rest} /> : null;
+}
+
+const AWAY = 420;
+
+function Box({
   target,
   origin,
   country,
@@ -36,43 +58,38 @@ export function DirectionsBox({
   weekday,
   nowTime,
   settings,
+  minHeight,
   onMode,
   onClose,
-}: {
-  target: BoxTarget | null;
-  origin: LatLng | null;
-  country: string | null;
-  isToday: boolean;
-  weekday: number;
-  nowTime: string;
-  settings: TravelSettings;
-  /** The way of getting there just chosen (change request 41). */
-  onMode?: (mode: TravelChoice) => void;
-  onClose: () => void;
-}) {
+}: BoxProps) {
   const insets = useSafeAreaInsets();
-  const dest = target?.dest;
-  const pin = dest && dest.lat != null && dest.lng != null ? { lat: dest.lat, lng: dest.lng } : null;
+  const dest = target.dest;
+  const pin = dest.lat != null && dest.lng != null ? { lat: dest.lat, lng: dest.lng } : null;
   const times = useTravelTimes(origin, pin);
   const usual = usualMode(times.data);
   const [driver, setDriver] = useState<DriverText | null>(null);
   // Swipe down to close (HIG, Sheets: "Support swiping to dismiss a sheet").
-  const [drag] = useState(() => new Animated.Value(0));
+  const [drag] = useState(() => new Animated.Value(AWAY));
   const reduceMotion = useReduceMotion();
+  useEffect(() => {
+    if (reduceMotion) drag.setValue(0);
+    else Animated.spring(drag, { toValue: 0, useNativeDriver: true, bounciness: 0, speed: 16 }).start();
+  }, [drag, reduceMotion]);
+  const { name } = target;
+  useEffect(() => AccessibilityInfo.announceForAccessibility(`Directions to ${name}`), [name]);
   const swipe = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_e, g) => g.dy > 10 && g.dy > Math.abs(g.dx) * 1.5,
         onPanResponderMove: (_e, g) => drag.setValue(Math.max(0, g.dy)),
         onPanResponderRelease: (_e, g) => {
-          if (g.dy > 90 || g.vy > 0.8) onClose();
+          if (g.dy > 90 || g.vy > 0.8) return onClose();
           Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start();
         },
         onPanResponderTerminate: () => Animated.spring(drag, { toValue: 0, useNativeDriver: true }).start(),
       }),
     [drag, onClose],
   );
-  if (!target || !dest) return null;
 
   const closing = isToday ? closingAlert(target.hours, weekday, nowTime, usual?.minutes ?? null) : null;
   const dayHours = !isToday ? hoursText(target.hours, weekday) : null;
@@ -103,9 +120,9 @@ export function DirectionsBox({
   );
 
   return (
-    <Modal visible transparent animationType={reduceMotion ? 'fade' : 'slide'} onRequestClose={onClose}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Close" style={styles.backdrop} onPress={onClose} />
-      <Animated.View style={[styles.box, { paddingBottom: insets.bottom + 12, transform: [{ translateY: drag }] }]} {...swipe.panHandlers}>
+    <>
+      <Animated.View onAccessibilityEscape={onClose} style={[styles.box, { minHeight, paddingBottom: insets.bottom + 12, transform: [{ translateY: drag }] }]} {...swipe.panHandlers}>
+        <View style={styles.handle} />
         <View style={styles.head}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title} numberOfLines={2}>
@@ -153,23 +170,24 @@ export function DirectionsBox({
               void Clipboard.setStringAsync(target.copyText);
               onClose();
             }}
-            style={styles.small}
+            style={[styles.small, styles.iconBtn]}
           >
+            <SymbolView name="doc.on.doc" size={16} tintColor={t.ink} />
             <Text style={styles.smallText}>Copy address</Text>
           </Tap>
         </View>
       </Animated.View>
       <DriverCard card={driver} onClose={() => setDriver(null)} />
-    </Modal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: t.overlay },
-  box: { backgroundColor: t.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingTop: 14, gap: 12 },
+  handle: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: t.handle },
+  box: { position: 'absolute', left: 0, right: 0, bottom: 0, borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.line, backgroundColor: t.panel, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: 16, paddingTop: 12, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   title: { color: t.ink, fontSize: 20, fontWeight: '800' },
-  sub: { color: t.sub, fontSize: 14, marginTop: 2 },
+  sub: { color: t.sub, fontSize: 15, marginTop: 2 },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   alert: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: t.chip, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
   soon: { backgroundColor: t.amberTint },
@@ -184,5 +202,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   small: { minHeight: 44, paddingHorizontal: 14, borderRadius: 20, backgroundColor: t.chip, borderWidth: 1, borderColor: t.border, justifyContent: 'center' },
   iconBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  smallText: { color: t.ink, fontSize: 14, fontWeight: '700' },
+  smallText: { color: t.ink, fontSize: 15, fontWeight: '700' },
 });

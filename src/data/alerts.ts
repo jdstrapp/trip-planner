@@ -116,6 +116,40 @@ export function useBriefingNow(tripId: string) {
   });
 }
 
+export type AlertCheck = { found: number; /** Sources that did not answer. */ missed: string[]; news: 'looking' | 'recent' | 'none'; checked_at: string };
+
+/** Looks for alerts now (change request 102). A news search goes on for a minute or two: what it finds is fetched later. */
+export function useCheckAlerts(tripId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => callAlerts<AlertCheck>({ action: 'check_alerts', trip_id: tripId }),
+    onSuccess: (r) => {
+      const again = () => void qc.invalidateQueries({ queryKey: alertsKey(tripId) });
+      again();
+      if (r.news === 'looking') for (const s of [45, 90, 150, 240]) setTimeout(again, s * 1000);
+    },
+  });
+}
+
+/** What a check found, in words. */
+export function checkText(r: AlertCheck, time: string): string {
+  const found = r.found ? `${r.found} new ${r.found === 1 ? 'alert' : 'alerts'}.` : 'Nothing new.';
+  const missed = r.missed.length ? ` No answer from: ${r.missed.join(', ')}. Try again in a few minutes.` : '';
+  return `Checked ${time}. ${found}${missed}${r.news === 'looking' ? ' Still looking for strikes and protests: anything found shows here in a few minutes.' : ''}`;
+}
+
+/** Briefings and alerts in one list, newest first (change request 102). */
+export type Listed = { kind: 'briefing'; at: string; briefing: Briefing } | { kind: 'alert'; at: string; alert: TripAlert };
+export function newsList(briefings: Briefing[], alerts: TripAlert[], dismissed: boolean): Listed[] {
+  return [
+    ...briefings.map((b): Listed & { off: boolean } => ({ kind: 'briefing', at: b.created_at, briefing: b, off: !!b.dismissed_at })),
+    ...alerts.map((a): Listed & { off: boolean } => ({ kind: 'alert', at: a.created_at, alert: a, off: !!a.dismissed_at })),
+  ]
+    .filter((x) => x.off === dismissed)
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map(({ off: _off, ...x }) => x as Listed);
+}
+
 /** The briefing to show at the top of Today: the newest ready one from the last day, not dismissed. */
 export function currentBriefing(list: Briefing[] | undefined, today: string): Briefing | null {
   const b = (list ?? []).find((x) => x.status !== 'failed' && !x.dismissed_at);

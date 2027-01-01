@@ -305,6 +305,9 @@ export function newsDue(here: { date: string; hour: number; zone: string }, last
   return w.date < here.date || (w.date === here.date && w.hour < slot);
 }
 
+/** Whether the owner may look again now: not within `minutes` of the last look. */
+export const checkAgain = (last: string | null, now: Date, minutes: number): boolean => !last || now.getTime() - Date.parse(last) >= minutes * 60_000;
+
 // ---------------------------------------------------------------------------------------------
 // What Claude is asked
 // ---------------------------------------------------------------------------------------------

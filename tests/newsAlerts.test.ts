@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { BEntry, BTrip } from '../src/domain/briefing';
-import { cleanNews, instantOf, newsDue, newsKey, newsStep, occasions, sameStory, touchedBy, touchedText, whereNow, type KnownAlert, type NewsItem } from '../supabase/functions/alerts/news';
+import { checkAgain, cleanNews, instantOf, newsDue, newsKey, newsStep, occasions, sameStory, touchedBy, touchedText, whereNow, type KnownAlert, type NewsItem } from '../supabase/functions/alerts/news';
 
 const VN = 'Asia/Ho_Chi_Minh';
 const trip: BTrip = { name: 'Test', exact_start_date: '2027-02-15', exact_end_date: '2027-02-25', home_time_zone: 'America/Toronto' };
@@ -129,5 +129,14 @@ describe('when to look', () => {
   it('turns a local time into an instant, across a clock change', () => {
     expect(instantOf('2027-02-18', '14:00', VN)).toBe('2027-02-18T07:00:00.000Z');
     expect(instantOf('2027-07-01', '09:00', 'America/Toronto')).toBe('2027-07-01T13:00:00.000Z');
+  });
+});
+
+describe('Check for alerts by hand (change request 102)', () => {
+  it('searches again only after the wait', () => {
+    const at = new Date('2027-02-15T12:00:00Z');
+    expect(checkAgain(null, at, 60)).toBe(true);
+    expect(checkAgain('2027-02-15T11:00:00Z', at, 60)).toBe(true);
+    expect(checkAgain('2027-02-15T11:01:00Z', at, 60)).toBe(false);
   });
 });

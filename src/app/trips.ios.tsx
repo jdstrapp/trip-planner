@@ -83,7 +83,7 @@ export default function TripsIos() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: c.bg },
-  title: { fontSize: 32, fontWeight: '700', color: c.ink, paddingHorizontal: space.lg, marginBottom: space.md },
+  title: { fontSize: 34, fontWeight: '700', color: c.ink, paddingHorizontal: space.lg, marginBottom: space.md },
   heading: { fontSize: 13, color: c.mute, paddingHorizontal: space.xl, marginTop: space.lg, marginBottom: space.xs },
   group: { marginHorizontal: space.lg, borderRadius: 10, backgroundColor: c.panel, overflow: 'hidden' },
   row: {
@@ -97,7 +97,7 @@ const styles = StyleSheet.create({
   },
   pressed: { backgroundColor: c.chip },
   name: { fontSize: 17, fontWeight: '600', color: c.ink },
-  sub: { fontSize: 14, color: c.mute, marginTop: 2 },
+  sub: { fontSize: 15, color: c.mute, marginTop: 2 },
   error: { fontSize: 15, color: c.ink, padding: space.lg },
   note: { fontSize: 13, color: c.mute, paddingHorizontal: space.xl, marginTop: space.lg },
   signOut: { marginHorizontal: space.lg, marginTop: space.xl, minHeight: 44, borderRadius: 10, backgroundColor: c.panel, alignItems: 'center', justifyContent: 'center' },

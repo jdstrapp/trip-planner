@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Entry } from '../src/data/models';
-import { alreadySaved, pageWorthReading, placeFromMapUrl, readPage, readShare, sameName, splitNameAddress, withPage } from '../src/domain/share';
+import { alreadySaved, guessTrip, openTrips, pageWorthReading, placeFromMapUrl, readPage, readShare, sameName, splitNameAddress, withPage } from '../src/domain/share';
 
 describe('what another app shares', () => {
   it('reads Google Maps: the name with a short link, or the name behind it', () => {
@@ -80,5 +80,35 @@ describe('what the shared page or map says (change request 86)', () => {
     expect(sameName('Temple of Literature', 'Temple Of Literature - Van Mieu')).toBe(true);
     expect(sameName('CN Tower', 'Ripley’s Aquarium')).toBe(false);
     expect(sameName('Art', 'Smart Bar')).toBe(false);
+  });
+});
+
+describe('the trip a share goes to (change request 95)', () => {
+  const trip = (id: string, name: string, start: string | null, end: string | null, places: string[], archived: string | null = null) => ({ id, name, exact_start_date: start, exact_end_date: end, archived_at: archived, places: places.map((p) => ({ name: p })) });
+  const trips = [
+    trip('undated', 'Portugal', null, null, ['Lisbon']),
+    trip('later', 'Vietnam', '2027-02-15', '2027-03-02', ['Hanoi', 'In flight']),
+    trip('next', 'Toronto', '2027-01-10', '2027-01-12', ['Toronto']),
+    trip('past', 'Italy', '2026-05-01', '2026-05-09', ['Rome']),
+    trip('archived', 'Japan', '2027-06-01', '2027-06-09', ['Kyoto'], 'x'),
+  ];
+  const open = openTrips(trips, '2027-01-01');
+  const said = (title: string, address = '') => guessTrip(open, { title, address, note: '', url: '' })?.id;
+
+  it('offers only trips running or coming, the next one first', () => {
+    expect(open.map((t) => t.id)).toEqual(['next', 'later', 'undated']);
+  });
+  it('takes the trip whose place or country is in what was shared, else the next one', () => {
+    expect(said('Bun Cha 34', '34 Hang Than, Ba Dinh, Ha Noi')).toBe('later');
+    expect(said('Cafe', 'Some street, Việt Nam')).toBe('later');
+    expect(said('Time Out Market Lisbon')).toBe('undated');
+    expect(said('A bakery')).toBe('next');
+    expect(said('Romeo and Juliet')).toBe('next');
+    expect(guessTrip([], { title: 'x', address: '', note: '', url: '' })).toBeNull();
+  });
+  it('takes the picture a page gives for itself, over https only', () => {
+    const page = (src: string) => readPage(`<title>CN Tower</title><meta property="og:image" content="${src}">`);
+    expect(page('https://x.ca/a.jpg')?.image).toBe('https://x.ca/a.jpg');
+    expect(page('http://x.ca/a.jpg')).toEqual({ title: 'CN Tower', address: '' });
   });
 });

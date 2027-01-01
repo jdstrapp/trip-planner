@@ -12,7 +12,8 @@ export type EntryPhoto = {
   credit: string;
   /** Where the credit links: the photo's Commons page, or the photographer's Google page. */
   link: string | null;
-  source: 'wikimedia' | 'google';
+  /** own: taken or chosen by you, on this phone only. */
+  source: 'wikimedia' | 'google' | 'own';
 };
 
 const API = 'format=json&formatversion=2&origin=*';
@@ -93,6 +94,24 @@ export function matchingArticle(json: unknown, e: Pick<Entry, 'title' | 'local_n
     .sort((a, b) => a.dist - b.dist);
   return hits[0]?.title ?? null;
 }
+
+/** The English Wikipedia article among an answer's pages, when its title names the place asked about. */
+export function articleAmong(sources: { url: string }[], names: (string | null | undefined)[]): string | null {
+  for (const s of sources) {
+    const m = /^https:\/\/en\.(?:m\.)?wikipedia\.org\/wiki\/([^?#]+)/.exec(s.url);
+    if (!m) continue;
+    try {
+      const title = decodeURIComponent(m[1]).replace(/_/g, ' ');
+      if (sameName(names, title)) return title;
+    } catch {
+      // A broken link names nothing.
+    }
+  }
+  return null;
+}
+
+/** A position good to about 100 m: enough to find the article, without saying exactly where you stand. */
+export const roughly = (at: { lat: number; lng: number }) => ({ lat: Math.round(at.lat * 1000) / 1000, lng: Math.round(at.lng * 1000) / 1000 });
 
 const stripHtml = (s: string) =>
   s

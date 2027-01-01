@@ -15,6 +15,19 @@ export const STANDARD_TYPES = [
   'To buy or try',
 ] as const;
 
+/** Kinds offered for a new place on the iPhone (change request 99); the website has them all. */
+export const PHONE_KINDS = [
+  { value: 'Restaurants', label: 'Restaurant' },
+  { value: 'Sites', label: 'Sight' },
+  { value: 'Museums and galleries', label: 'Museum' },
+  { value: 'Shopping', label: 'Shop' },
+  { value: 'Nature and walks', label: 'Nature' },
+  { value: 'Activities', label: 'Activity' },
+] as const;
+
+/** A guessed type as the phone saves it: a café with the restaurants, a market with the shops. */
+export const phoneKind = (type: string): string => (type === 'Cafés and treats' ? 'Restaurants' : type === 'Markets' ? 'Shopping' : type);
+
 export type StandardType = (typeof STANDARD_TYPES)[number];
 
 /** Types that start as To book; every other type (including owner-defined) starts Not needed. */

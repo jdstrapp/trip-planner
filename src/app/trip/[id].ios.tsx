@@ -4,7 +4,7 @@
 // starred places and the rest, nearest first; tap one for its details and the ways to get there.
 // Long-press the map to drop a pin and save it as an idea. The phone also makes these changes:
 // Star, Plan a time and Unplan (change requests 49 and 50), which need a connection, and the
-// journal (V3.4), which does not. What's this? (V3.4) asks Claude about what is in front of you.
+// journal (V3.4), which does not. What's here? (V3.4) asks Claude about what is in front of you.
 import * as Clipboard from 'expo-clipboard';
 import * as Location from 'expo-location';
 import { useQueryClient } from '@tanstack/react-query';
@@ -32,7 +32,7 @@ import { DayLine } from '@/features/travel/DayLine';
 import { itineraryDays } from '@/features/travel/itinerary';
 import { ItineraryView } from '@/features/travel/ItineraryView';
 import { EntryView } from '@/features/travel/EntryView';
-import { AboutView, EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
+import { EmergencyView, GuideView, SettingsView, TripDaysView } from '@/features/travel/MenuScreens';
 import { AlertsCard, AlertsView, NotificationsCard } from '@/features/travel/AlertsScreens';
 import { syncNearby } from '@/features/alerts/nearby';
 import { FarRecheck } from '@/features/maps/FarRecheck';
@@ -46,12 +46,15 @@ import { ideaDescription, keptAnswer } from '@/features/capture/answer';
 import { WhatsThisView, type SavedAnswer } from '@/features/capture/WhatsThisView';
 import { JournalView } from '@/features/journal/JournalView';
 import { MomentView, type MomentStart } from '@/features/journal/MomentView';
+import { keepPhoto, ownPhoto } from '@/features/journal/photos';
+import type { EntryPhoto } from '@/features/travel/photos';
 import { useSendWaiting, useWaiting } from '@/features/journal/queue';
 import { canPlan, pinPayload, planPayload, unplanPayload } from '@/features/travel/edits';
 import { useQuickStar } from '@/features/travel/useQuickStar';
 import { MoneyProvider, useTripMoney } from '@/features/money/money';
 import type { DraftResult } from '@/features/entries/draft';
 import { TripMenu, type TripMenuItem } from '@/features/travel/TripMenu';
+import { Glass } from '@/features/travel/Glass';
 import { Tap } from '@/features/travel/Tap';
 import { goDirect } from '@/features/travel/getThere';
 import { useSideSwipe } from '@/features/travel/swipe';
@@ -91,9 +94,7 @@ import {
 } from '@/features/travel/travel';
 import { TravelMap } from '@/features/travel/TravelMap';
 import { usualMode, useTravelTimes } from '@/features/travel/useTravelTimes';
-import { useTripPhotosOffline } from '@/features/travel/usePhotos';
-
-/** The newest briefing opened on this phone. */
+import { usePinPhotos, useTripPhotosOffline } from '@/features/travel/usePhotos';
 
 /** Where you are, while the screen is open (only with permission; never stored). */
 function useYou(): LatLng | null {
@@ -151,7 +152,12 @@ export default function TripIos() {
   const [selected, setSelected] = useState<string | null>(null);
   const [dropped, setDropped] = useState<LatLng | null>(null);
   const [box, setBox] = useState<BoxTarget | null>(null);
-  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'about' | 'alerts' | 'journal'>(null);
+  /** Directions lie over the panel, never over the map (change request 35). */
+  const showBox = (b: BoxTarget) => {
+    setLevel((l) => Math.min(l, 1) as SheetLevel);
+    setBox(b);
+  };
+  const [screen, setScreen] = useState<null | 'tripdays' | 'emergency' | 'settings' | 'guide' | 'alerts' | 'journal'>(null);
   const [asking, setAsking] = useState<{ about: string; at: LatLng | null; entryId?: string } | null>(null);
   const [moment, setMoment] = useState<MomentStart | null>(null);
   const [planFor, setPlanFor] = useState<Entry | null>(null);
@@ -244,6 +250,7 @@ export default function TripIos() {
     setDayId(d.id);
     setSelected(null);
     setDropped(null);
+    setBox(null);
     setScreen(null);
   };
   const dayIndex = day ? days.findIndex((d) => d.id === day.id) : -1;
@@ -258,6 +265,7 @@ export default function TripIos() {
     setChips([]);
     setSearch('');
     setDropped(null);
+    setBox(null);
     setSelected(e.id);
     setLevel((l) => Math.max(l, 1) as SheetLevel);
     setSettings({ view: 'map' });
@@ -265,19 +273,18 @@ export default function TripIos() {
 
   // The ☰ menu (change requests 40 and 45): Itinerary (or Map) first; All bookings is gone, as the
   // Itinerary shows every booking.
+  // Seven items in three sections (change request 101). Trip days opens from the date, What's here?
+  // from the map, and About is in Settings.
   const menuItems: TripMenuItem[] = [
     view === 'map'
-      ? { id: 'view', label: 'Itinerary', icon: 'list.bullet', run: () => setSettings({ view: 'itinerary' }) }
-      : { id: 'view', label: 'Map', icon: 'map', run: () => setSettings({ view: 'map' }) },
-    { id: 'whats', label: "What's this?", icon: 'camera.viewfinder', run: () => setAsking({ about: '', at: null }) },
-    { id: 'journal', label: 'Journal', icon: 'book.closed', run: () => setScreen('journal') },
-    { id: 'alerts', label: 'Briefings and alerts', icon: 'bell', run: () => setScreen('alerts') },
-    { id: 'tripdays', label: 'Trip days', icon: 'calendar', run: () => setScreen('tripdays') },
-    { id: 'guide', label: 'Guide', icon: 'book', run: () => setScreen('guide') },
-    { id: 'emergency', label: 'Emergency', icon: 'staroflife.fill', run: () => setScreen('emergency') },
-    { id: 'settings', label: 'Settings', icon: 'gearshape', run: () => setScreen('settings') },
-    { id: 'about', label: 'About', icon: 'info.circle', run: () => setScreen('about') },
-    { id: 'trips', label: 'Trips', icon: 'suitcase', run: () => router.replace('/trips') },
+      ? { id: 'view', section: 'trip', label: 'Itinerary', icon: 'list.bullet', run: () => setSettings({ view: 'itinerary' }) }
+      : { id: 'view', section: 'trip', label: 'Map', icon: 'map', run: () => setSettings({ view: 'map' }) },
+    { id: 'journal', section: 'trip', label: 'Journal', icon: 'book.closed', run: () => setScreen('journal') },
+    { id: 'guide', section: 'trip', label: 'Guide', icon: 'book', run: () => setScreen('guide') },
+    { id: 'alerts', section: 'trip', label: 'Briefings and alerts', icon: 'newspaper', run: () => setScreen('alerts') },
+    { id: 'emergency', section: 'help', label: 'Emergency', icon: 'staroflife.fill', red: true, run: () => setScreen('emergency') },
+    { id: 'trips', section: 'app', label: 'All trips', icon: 'suitcase', run: () => router.replace('/trips') },
+    { id: 'settings', section: 'app', label: 'Settings', icon: 'gearshape', run: () => setScreen('settings') },
   ];
   const refresh = () => {
     for (const key of [['trips'], ['trip', id], ['entries', id], ['guides', id], ['profile'], ['briefings', id], ['trip_alerts', id], ['journal', id]]) void qc.invalidateQueries({ queryKey: key });
@@ -287,11 +294,11 @@ export default function TripIos() {
   // Star, Plan and Unplan (change requests 49 and 50), with the website's rules.
   const context = () => tripContexts(trip.data!.trip, trip.data!.days, trip.data!.places, guides.data ?? []).ctx;
   const star = useQuickStar(id, context, offline);
-  const change = (r: DraftResult, after?: () => void) => {
+  const change = (r: DraftResult, after?: (id: string) => void) => {
     if (offline) return Alert.alert('No connection', 'Changes need a connection. Try again when you are online.');
     if (!r.ok) return Alert.alert('Could not save', Object.values(r.errors).join('\n'));
     save.mutate(r.payload, {
-      onSuccess: () => after?.(),
+      onSuccess: (saved) => after?.(saved),
       onError: (err) => Alert.alert('Could not save', err.message),
     });
   };
@@ -351,7 +358,7 @@ export default function TripIos() {
     });
   };
 
-  // The journal and What's this? (V3.4). One page closes before the next opens: iOS cannot slide
+  // The journal and What's here? (V3.4). One page closes before the next opens: iOS cannot slide
   // two in at once.
   useSendWaiting();
   const journal = useJournal(id);
@@ -360,6 +367,9 @@ export default function TripIos() {
     withQueued(journal.data ?? [], waiting, id)
       .filter((m) => m.entry_id === entryId)
       .map((m) => [formatDate(utcToLocal(m.happened_at, m.time_zone).date), stars(m.rating), m.had, m.note].filter(Boolean).join(' · '));
+  /** Your photos of an entry: its journal's, and the one an idea was saved with (change request 104). */
+  const ownPhotos = (entryId: string) =>
+    [ownPhoto(entryId, null), ...withQueued(journal.data ?? [], waiting, id).filter((m) => m.entry_id === entryId && m.has_photo).map((m) => ownPhoto(m.id, m.had))].filter((p): p is EntryPhoto => !!p);
   const swap = (close: () => void, open: () => void) => {
     close();
     setTimeout(open, 600);
@@ -373,7 +383,7 @@ export default function TripIos() {
       .sort((a, b) => a.metres - b.metres)
       .slice(0, 8);
   /** An answer kept as an idea at its place on the map; everything Claude wrote is marked To check. */
-  const saveAnswer = ({ answer, at }: SavedAnswer) => {
+  const saveAnswer = ({ answer, at, photo }: SavedAnswer) => {
     if (!trip.data || !day) return;
     const ctx = context();
     const now2 = new Date().toISOString();
@@ -391,7 +401,11 @@ export default function TripIos() {
       source_url: answer.sources[0]?.url ?? '',
       ai_fields: Object.fromEntries(['title', 'type', 'description', ...(answer.local_name ? ['local_name'] : [])].map((f) => [f, now2])),
     });
-    change(draftToPayload(draft, ctx), () => Alert.alert('Saved as an idea', `"${answer.name}" is under ${place?.name ?? 'the trip'}, marked To check.`));
+    change(draftToPayload(draft, ctx), (entryId) => {
+      const told = () => Alert.alert('Saved as an idea', `"${answer.name}" is under ${place?.name ?? 'the trip'}, marked To check.`);
+      if (!photo) return told();
+      void keepPhoto(entryId, photo).then(told, () => Alert.alert('Saved as an idea', `"${answer.name}" is under ${place?.name ?? 'the trip'}, but its photo could not be kept with it.`));
+    });
   };
 
   // Sideways swipes (change request 37): ← next day, → previous day; on an entry, the next or
@@ -403,6 +417,7 @@ export default function TripIos() {
       setDayId(d.id);
       setSelected(null);
       setDropped(null);
+      setBox(null);
     },
     [days, dayIndex],
   );
@@ -411,6 +426,7 @@ export default function TripIos() {
   const backToList = useCallback(() => {
     setSelected(null);
     setDropped(null);
+    setBox(null);
   }, []);
   const backToMap = useCallback(() => setSettings({ view: 'map' }), [setSettings]);
   // On an entry (change request 71): ← the next entry on the list, → the previous one; nothing at
@@ -421,7 +437,10 @@ export default function TripIos() {
       selected,
       by,
     );
-    if (to) setSelected(to);
+    if (to) {
+      setBox(null);
+      setSelected(to);
+    }
   };
   const nextEntry = () => goEntry(1);
   const prevEntry = () => goEntry(-1);
@@ -467,7 +486,7 @@ export default function TripIos() {
       if (!go) return;
       const pin = pinOf(e);
       const target = mapTarget(e, townOf(e));
-      setBox({
+      showBox({
         name: e.title,
         dest: { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng },
         hours: hoursOf(e),
@@ -526,15 +545,17 @@ export default function TripIos() {
           selectedId={selected}
           dropped={dropped}
           fitKey={day?.place_id ?? day?.id ?? ''}
-          bottomInset={heights[Math.min(level, 1)]}
+          bottomInset={heights[box ? 1 : Math.min(level, 1)]}
           you={you}
           onSelect={(mid) => {
             setDropped(null);
+            setBox(null);
             setSelected(mid);
             setLevel((l) => Math.max(l, 1) as SheetLevel);
           }}
           onDrop={(at) => {
             setSelected(null);
+            setBox(null);
             setDropped(at);
             setLevel((l) => Math.max(l, 1) as SheetLevel);
           }}
@@ -544,7 +565,7 @@ export default function TripIos() {
       ) : null}
 
       {view === 'map' ? (
-        <Sheet level={level} onLevel={setLevel}>
+        <Sheet level={level} onLevel={setLevel} hidden={!!box}>
           {day ? (
             <DayLine
               title={`${formatDate(day.date, { weekday: true })}${isToday ? ' · Today' : ''}`}
@@ -557,7 +578,7 @@ export default function TripIos() {
             />
           ) : null}
           {dropped ? (
-            <DroppedView key={`${dropped.lat},${dropped.lng}`} at={dropped} origin={origin.at} units={settings.units} onDirections={setBox} saving={save.isPending} onSave={nameDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
+            <DroppedView key={`${dropped.lat},${dropped.lng}`} at={dropped} origin={origin.at} units={settings.units} onDirections={showBox} saving={save.isPending} onSave={nameDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
           ) : row ? (
             <View style={styles.fill} {...entrySwipe}>
               <EntryView
@@ -580,6 +601,7 @@ export default function TripIos() {
                 onFind={row.entry.transport ? undefined : () => void findPin(row.entry)}
                 town={townOf(row.entry)}
                 moments={journalLines(row.entry.id)}
+                photos={ownPhotos(row.entry.id)}
                 busy={save.isPending}
               />
             </View>
@@ -638,7 +660,7 @@ export default function TripIos() {
                     const target = mapTarget(r.entry, townOf(r.entry));
                     const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
                     const openBox = () =>
-                      setBox({
+                      showBox({
                         name: r.entry.title,
                         dest,
                         hours: hoursOf(r.entry),
@@ -745,20 +767,29 @@ export default function TripIos() {
 
       <View style={[styles.top, { paddingTop: insets.top + 6 }, view === 'itinerary' && styles.topSolid]}>
         <View style={styles.topRow}>
-          <TextInput
+          <Glass style={styles.searchBox}>
+            <SymbolView name="magnifyingglass" size={16} tintColor={t.sub} />
+            <TextInput
             value={search}
             onChangeText={setSearch}
-            onFocus={() => view === 'map' && setLevel(2)}
+            onFocus={() => {
+              if (view !== 'map') return;
+              setBox(null);
+              setLevel(2);
+            }}
             placeholder="Search all entries"
             placeholderTextColor={t.mute}
             style={styles.search}
             clearButtonMode="always"
             returnKeyType="search"
             accessibilityLabel="Search all entries of this trip"
-          />
+            />
+          </Glass>
           <TripMenu items={menuItems}>
-            <View accessible accessibilityRole="button" accessibilityLabel="Menu" style={styles.menuBtn}>
-              <SymbolView name="line.3.horizontal" size={20} tintColor={t.ink} />
+            <View accessible accessibilityRole="button" accessibilityLabel="Menu">
+              <Glass touch style={styles.menuBtn}>
+                <SymbolView name="line.3.horizontal" size={20} tintColor={t.ink} />
+              </Glass>
             </View>
           </TripMenu>
         </View>
@@ -768,7 +799,8 @@ export default function TripIos() {
       <View style={[styles.edge, { top: topBar }]} {...edgeSwipe} />
 
       <DirectionsBox
-        target={box}
+        target={view === 'map' ? box : null}
+        minHeight={heights[1]}
         origin={origin.at}
         country={country}
         isToday={isToday}
@@ -781,7 +813,6 @@ export default function TripIos() {
       <TripDaysView visible={screen === 'tripdays'} days={days} places={places} today={today} current={day?.id ?? null} onPick={pickDay2} onClose={() => setScreen(null)} />
       <EmergencyView visible={screen === 'emergency'} country={country} hotel={hotel} onClose={() => setScreen(null)} />
       <GuideView visible={screen === 'guide'} places={places} guides={guides.data ?? []} placeKey={place?.place_key ?? null} onClose={() => setScreen(null)} />
-      <AboutView visible={screen === 'about'} onClose={() => setScreen(null)} />
       <PlanView
         key={planFor?.id ?? 'none'}
         visible={!!planFor}
@@ -806,6 +837,7 @@ export default function TripIos() {
       />
       {asking ? (
         <WhatsThisView
+          tripName={trip.data.trip.name}
           about={asking.about}
           at={asking.at}
           here={you}
@@ -830,7 +862,7 @@ export default function TripIos() {
         <MomentView start={moment} tripId={id} tripName={trip.data.trip.name} entries={live} days={days} here={you} near={nearNames} ctx={context()} offline={offline} onClose={() => setMoment(null)} />
       ) : null}
       <FarRecheck tripId={id} entries={entries.data} days={days} places={places} />
-      <AlertsView visible={screen === 'alerts'} tripId={id} today={today} onClose={() => setScreen(null)} />
+      <AlertsView visible={screen === 'alerts'} tripId={id} onClose={() => setScreen(null)} />
     </View>
     </MoneyProvider>
   );
@@ -864,6 +896,7 @@ function DroppedView({
   const coords = `${at.lat.toFixed(6)}, ${at.lng.toFixed(6)}`;
   // Where the pin is, in words (Apple's own address lookup, as for the journal).
   const [spot, setSpot] = useState<Spot | null>(null);
+  const pictures = usePinPhotos(at, spot?.name ?? null, !!spot);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     let gone = false;
@@ -886,7 +919,9 @@ function DroppedView({
       title={title}
       sub={title ? [...(spot?.address?.split(', ').slice(1) ?? []), spot?.town].filter((x, i, all) => x && all.indexOf(x) === i).join(', ') || coords : coords}
       distance={distanceLabel(metres, units)}
-      trip={usual ? { icon: MODE_ICON[usual.mode], text: `${durationText(usual.minutes)} ${usual.mode === 'walk' ? 'walk' : usual.mode === 'transit' ? 'by transit' : 'by car'}` } : null}
+      trip={usual ? { icon: MODE_ICON[usual.mode], text: durationText(usual.minutes), spoken: `${durationText(usual.minutes)} ${usual.mode === 'walk' ? 'walk' : usual.mode === 'transit' ? 'by transit' : 'by car'}` } : null}
+      photos={pictures.photos}
+      photosNear={pictures.near}
       copied={copied}
       saving={saving}
       onDirections={() => onDirections({ name: title ?? 'Dropped pin', dest: { query: coords, lat: at.lat, lng: at.lng }, hours: null, copyText: coords, driver: null, metres })}
@@ -920,20 +955,7 @@ const styles = StyleSheet.create({
     borderBottomColor: t.line,
   },
   topRow: { flexDirection: 'row', gap: 8 },
-  menuBtn: {
-    width: 48,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: t.panel,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: t.line,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
+  menuBtn: { width: 48, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
   offline: {
     color: t.amber,
     fontSize: 12,
@@ -941,21 +963,8 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   chipRow: { flexGrow: 0, flexShrink: 0 },
-  search: {
-    flex: 1,
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: t.panel,
-    color: t.ink,
-    paddingHorizontal: 14,
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: t.line,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-  },
+  searchBox: { flex: 1, height: 46, borderRadius: 23, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 14, paddingRight: 8 },
+  search: { flex: 1, height: 46, color: t.ink, fontSize: 17 },
   chips: { gap: 8, paddingVertical: 10 },
   chipBtn: {
     minHeight: 34,
@@ -971,7 +980,7 @@ const styles = StyleSheet.create({
     borderColor: t.border,
     backgroundColor: 'transparent',
   },
-  chipText: { color: t.ink, fontSize: 14, fontWeight: '600' },
+  chipText: { color: t.ink, fontSize: 15, fontWeight: '600' },
   chipTextOn: { color: t.onBlue },
   note: { color: t.mute, fontSize: 13, paddingVertical: 6 },
   topLine: { borderBottomWidth: 2, borderBottomColor: t.border },
@@ -1012,10 +1021,10 @@ const styles = StyleSheet.create({
   },
   rowPressed: { backgroundColor: t.line },
   rowTime: { width: 86, gap: 2, paddingRight: 4 },
-  tag: { fontSize: 10, fontWeight: '800', letterSpacing: 0.5 },
+  tag: { fontSize: 11, fontWeight: '800', letterSpacing: 0.5 },
   tagNext: { color: t.blue },
   tagHotel: { color: t.sub },
-  time: { color: t.ink, fontSize: 14, fontWeight: '700', flexShrink: 1 },
+  time: { color: t.ink, fontSize: 15, fontWeight: '700', flexShrink: 1 },
   rowText: { flex: 1 },
   name: { color: t.ink, fontSize: 16, fontWeight: '600' },
   sub: { color: t.sub, fontSize: 13, marginTop: 1 },

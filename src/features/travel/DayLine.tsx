@@ -15,6 +15,7 @@ export function DayLine({
   onPrev,
   onNext,
   onPick,
+  spoken = { prev: 'Previous day', next: 'Next day', pick: 'Choose the day', swipe: 'Swipe left or right to change day' },
 }: {
   title: string;
   sub: string;
@@ -23,6 +24,8 @@ export function DayLine({
   onPrev: () => void;
   onNext: () => void;
   onPick: () => void;
+  /** VoiceOver's words, when the line is not about a day of the trip. */
+  spoken?: { prev: string; next: string; pick: string; swipe: string };
 }) {
   const swipe = useMemo(
     () =>
@@ -38,13 +41,13 @@ export function DayLine({
   );
   return (
     <View style={styles.line} {...swipe.panHandlers}>
-      <Tap accessibilityRole="button" accessibilityLabel="Previous day" disabled={!hasPrev} onPress={onPrev} hitSlop={8} style={styles.arrow}>
+      <Tap accessibilityRole="button" accessibilityLabel={spoken.prev} disabled={!hasPrev} onPress={onPrev} hitSlop={8} style={styles.arrow}>
         <SymbolView name="chevron.left" size={20} weight="semibold" tintColor={hasPrev ? t.blue : t.line} />
       </Tap>
       <Tap
         accessibilityRole="button"
-        accessibilityLabel={`${title}, ${sub}. Choose the day`}
-        accessibilityHint="Swipe left or right to change day"
+        accessibilityLabel={`${title}, ${sub}. ${spoken.pick}`}
+        accessibilityHint={spoken.swipe}
         onPress={onPick}
         style={styles.mid}
       >
@@ -55,7 +58,7 @@ export function DayLine({
           {sub}
         </Text>
       </Tap>
-      <Tap accessibilityRole="button" accessibilityLabel="Next day" disabled={!hasNext} onPress={onNext} hitSlop={8} style={styles.arrow}>
+      <Tap accessibilityRole="button" accessibilityLabel={spoken.next} disabled={!hasNext} onPress={onNext} hitSlop={8} style={styles.arrow}>
         <SymbolView name="chevron.right" size={20} weight="semibold" tintColor={hasNext ? t.blue : t.line} />
       </Tap>
     </View>

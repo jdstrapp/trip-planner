@@ -212,11 +212,11 @@ const styles = StyleSheet.create({
   title: { color: t.ink, fontSize: 17, fontWeight: '700' },
   timeLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   time: { color: t.ink, fontSize: 15, fontWeight: '600' },
-  address: { color: t.sub, fontSize: 14 },
+  address: { color: t.sub, fontSize: 15 },
   english: { color: t.mute, fontSize: 13 },
   empty: {
     color: t.mute,
-    fontSize: 14,
+    fontSize: 15,
     paddingHorizontal: 56,
     paddingVertical: 10,
   },

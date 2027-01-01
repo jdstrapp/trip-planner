@@ -10,7 +10,7 @@ import { useEffect } from 'react';
 
 import type { Entry } from '@/data/models';
 import { mapTarget } from '@/features/entries/facts';
-import { googlePlacePhotos, pinOf, wikimediaPhotos } from './photoLookup';
+import { googlePlacePhotos, photosNear, photosOfPlace, pinOf, wikimediaPhotos, type PlaceAsked } from './photoLookup';
 import type { EntryPhoto } from './photos';
 import type { TravelSettings } from './settings';
 
@@ -49,6 +49,39 @@ export function usePhotos(e: Entry, setting: TravelSettings['googlePhotos']): En
     queryFn: () => google(placeId, setting).catch(() => []),
   });
   return [...(wiki.data ?? []), ...(goo.data ?? [])].slice(0, 8);
+}
+
+/** Only the free photos of an entry (the journal lists many entries; Google's are billed one by one). */
+export function useWikiPhotos(e: Entry | null): EntryPhoto[] {
+  const q = useQuery({ queryKey: wikiKey(e?.id ?? ''), queryFn: () => wikimedia(e!), staleTime: WIKI_STALE, retry: false, enabled: !!e && !!pinOf(e) });
+  return e ? (q.data ?? []) : [];
+}
+
+/** Photos of a place that is not an entry: one Claude named, or null for none. */
+export function usePlacePhotos(q: PlaceAsked | null): EntryPhoto[] {
+  const r = useQuery({
+    queryKey: ['placephotos', q?.name ?? '', q?.at ? `${q.at.lat.toFixed(3)},${q.at.lng.toFixed(3)}` : ''],
+    queryFn: () => photosOfPlace(q!),
+    enabled: !!q,
+    staleTime: WIKI_STALE,
+    retry: false,
+  });
+  return q ? (r.data ?? []) : [];
+}
+
+/** At a dropped pin: photos of its landmark, else ones taken around it (near: true). */
+export function usePinPhotos(at: { lat: number; lng: number }, name: string | null, ready: boolean): { photos: EntryPhoto[]; near: boolean } {
+  const r = useQuery({
+    queryKey: ['pinphotos', at.lat, at.lng, name ?? ''],
+    enabled: ready,
+    staleTime: WIKI_STALE,
+    retry: false,
+    queryFn: async () => {
+      const own = name ? await photosOfPlace({ name, at }).catch(() => []) : [];
+      return own.length ? { photos: own, near: false } : { photos: await photosNear(at), near: true };
+    },
+  });
+  return r.data ?? { photos: [], near: false };
 }
 
 /** On Wi-Fi, fetch the Wikimedia photos of every entry of the trip in the background, two at a time. */

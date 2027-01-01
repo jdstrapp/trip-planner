@@ -103,7 +103,12 @@ export function typeSymbol(e: Entry): string {
   if (mode === 'ferry') return 'ferry.fill';
   if (mode === 'ride') return 'car.side.fill';
   if (mode === 'rental_car') return 'car.fill';
-  switch (e.type) {
+  return typeIcon(e.type);
+}
+
+/** The same symbols by the type's name alone. */
+export function typeIcon(type: string): string {
+  switch (type) {
     case 'Stay':
       return 'bed.double.fill';
     case 'Restaurants':

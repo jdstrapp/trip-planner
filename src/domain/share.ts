@@ -73,7 +73,7 @@ export function splitNameAddress(text: string): { name: string; address: string 
 }
 
 /** What a page says about itself. */
-export type PageFacts = { title: string; address: string };
+export type PageFacts = { title: string; address: string; /** The page's own picture, shown on the form only. */ image?: string };
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—', rsquo: '’', lsquo: '‘', eacute: 'é', egrave: 'è', agrave: 'à', ccedil: 'ç' };
 const decode = (s: string) =>
@@ -146,7 +146,8 @@ export function readPage(html: string): PageFacts | null {
   const names = new Set(places.map((p) => normalize(p.name as string)));
   const own = names.size === 1 ? places[0] : places.find((p) => normalize(p.name as string) === normalize(title));
   const facts = own ? { title: decode(own.name as string).slice(0, 120), address: addressText(own.address) } : { title, address: '' };
-  return facts.title ? facts : null;
+  const image = meta('og:image');
+  return facts.title ? { ...facts, ...(/^https:\/\/[^\s"<>]+$/.test(image) ? { image } : {}) } : null;
 }
 
 /** The share with what its page says: a name in place of the web address, and a street address. */
@@ -157,6 +158,24 @@ export function withPage(s: Shared, page: PageFacts | null): Shared {
   const guess = parseQuickAdd(page.title);
   const type = s.type === 'Sites' && guess?.kind === 'text' && guess.type !== 'Stay' && guess.type !== 'Getting around' ? guess.type : s.type;
   return { ...s, title: page.title, address: page.address, type };
+}
+
+type GuessTrip = { id: string; name: string; exact_start_date: string | null; exact_end_date: string | null; archived_at: string | null; places: { name: string }[] };
+
+/** Trips something can be saved to (change request 95): running, coming or without dates yet; the next first. */
+export function openTrips<T extends GuessTrip>(trips: T[], today: string): T[] {
+  return trips
+    .filter((t) => !t.archived_at && (!t.exact_end_date || t.exact_end_date >= today))
+    .sort((a, b) => (a.exact_start_date ?? '9999').localeCompare(b.exact_start_date ?? '9999') || a.name.localeCompare(b.name));
+}
+
+/** The trip meant: one with a place, or a name such as "Vietnam", in what was shared; else the first. */
+export function guessTrip<T extends GuessTrip>(open: T[], s: Pick<Shared, 'title' | 'address' | 'note' | 'url'>): T | null {
+  const said = ` ${normalize([s.title, s.address, s.note, s.url].join(' '))} `;
+  // "Ha Noi" in an address is the trip's "Hanoi".
+  const names = (t: T) => [t.name, ...t.places.map((p) => p.name)].map(normalize).filter((n) => n.length >= 3 && n !== 'in flight');
+  const spaced = (n: string) => new RegExp(` ${[...n.replace(/ /g, '')].join(' ?')} `).test(said);
+  return open.find((t) => names(t).some(spaced)) ?? open[0] ?? null;
 }
 
 /** Is this Google result the place that was shared? Its name is in the other's, word for word. */

@@ -18,6 +18,7 @@ const NextUp = (props: WidgetProps, env: WidgetEnvironment) => {
   const sub = dark ? '#A3AEBD' : '#4A5567';
   const blue = dark ? '#5AB0FF' : '#0A66C2';
   const amber = dark ? '#FFB020' : '#8A5300';
+  const red = dark ? '#FF6B6B' : '#A11F1F';
   const panel = dark ? '#161B23' : '#FFFFFF';
   const wide = frame({ maxWidth: 10000, alignment: 'leading' });
 
@@ -52,8 +53,8 @@ const NextUp = (props: WidgetProps, env: WidgetEnvironment) => {
         {props.alerts || props.briefing ? (
           <Link destination={props.alertsUrl}>
             <HStack spacing={8}>
-              {props.alerts ? <Image systemName="exclamationmark.triangle.fill" size={17} color={amber} /> : null}
-              {props.alerts > 1 ? <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(amber)]}>{String(props.alerts)}</Text> : null}
+              {props.alerts ? <Image systemName="exclamationmark.triangle.fill" size={17} color={red} /> : null}
+              {props.alerts > 1 ? <Text modifiers={[font({ size: 13, weight: 'bold' }), foregroundStyle(red)]}>{String(props.alerts)}</Text> : null}
               {props.briefing ? <Image systemName="newspaper.fill" size={17} color={blue} /> : null}
             </HStack>
           </Link>
@@ -72,7 +73,10 @@ const NextUp = (props: WidgetProps, env: WidgetEnvironment) => {
         </Link>
         {props.goUrl ? (
           <Link destination={props.goUrl}>
-            <Image systemName="arrow.triangle.turn.up.right.diamond.fill" size={32} color={blue} modifiers={[padding({ all: 4 })]} />
+            <VStack spacing={1} modifiers={[padding({ horizontal: 4 })]}>
+              <Image systemName="arrow.triangle.turn.up.right.diamond.fill" size={27} color={blue} />
+              <Text modifiers={[font({ size: 11, weight: 'semibold' }), foregroundStyle(blue), lineLimit(1), fixedSize()]}>Directions</Text>
+            </VStack>
           </Link>
         ) : null}
       </HStack>

@@ -4,7 +4,7 @@
 import type { Entry, Place, TripDay } from '@/data/models';
 import { datedOnDay, isPlanned } from '@/domain/alerts';
 import { mapGroup } from '@/domain/entryTypes';
-import { HOURS_KEY, type OpeningHours, type Period } from '@/domain/hours';
+import { HOURS_KEY, weekdayOf, type OpeningHours, type Period } from '@/domain/hours';
 import { metresBetween } from '@/domain/route';
 import { timeFixed } from '@/domain/timing';
 import { utcToLocal } from '@/domain/time';
@@ -527,4 +527,16 @@ export function neighbourId(ids: readonly string[], current: string | null, by: 
   const i = current ? ids.indexOf(current) : -1;
   if (i < 0) return null;
   return ids[i + by] ?? null;
+}
+
+/** The trip's days in calendar weeks, Monday to Sunday (change request 103). */
+export function weeksOf(days: TripDay[]): TripDay[][] {
+  const monday = (date: string) => addDays(date, -((weekdayOf(date) + 6) % 7));
+  const weeks: TripDay[][] = [];
+  for (const d of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    const last = weeks[weeks.length - 1];
+    if (last && monday(last[0].date) === monday(d.date)) last.push(d);
+    else weeks.push([d]);
+  }
+  return weeks;
 }

@@ -2,38 +2,70 @@
 // Settings. All of them work from the offline copy, so they open without a signal.
 import * as Application from 'expo-application';
 import * as Clipboard from 'expo-clipboard';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Linking, Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { Entry, Place, PlaceGuide, TripDay } from '@/data/models';
 import { GUIDE_SECTIONS } from '@/features/plan/guideFields';
-import { formatDate } from '@/domain/dates';
+import { formatDate, formatDateRange } from '@/domain/dates';
+import { weekdayOf } from '@/domain/hours';
 import { formatTime, type TimeFormat } from '@/domain/time';
 import { EWRC, emergencyFor, telLink } from './emergency';
 import { googleUntil } from './offline';
 import { offlineSavedAt } from './offlineSync';
 import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
 import { t } from './theme';
-import { bookingList, dayOfTrip } from './travel';
+import { bookingList, dayOfTrip, weeksOf } from './travel';
 import { Tap } from './Tap';
 import { useMoney } from '@/features/money/money';
 
-/** A full-screen dark page with a title and Done. */
-export function MenuPage({ visible, title, onClose, children }: { visible: boolean; title: string; onClose: () => void; children: ReactNode }) {
+/**
+ * A full-screen page with a title and Done. A form has `save` instead: Cancel on the left (onClose)
+ * and Save on the right, so leaving never loses what was typed by accident (change request 97).
+ */
+export function MenuPage({
+  visible,
+  title,
+  onClose,
+  save,
+  scrollKey,
+  children,
+}: {
+  visible: boolean;
+  title: string;
+  onClose: () => void;
+  save?: { label: string; run: () => void; disabled?: boolean };
+  /** A new value starts the page at its top again. */
+  scrollKey?: string;
+  children: ReactNode;
+}) {
   const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       <View style={[styles.page, { paddingTop: insets.top }]}>
         <View style={styles.bar}>
-          <Text style={styles.barTitle} numberOfLines={1}>
+          {save ? (
+            <Tap accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.side}>
+              <Text style={[styles.doneText, { fontWeight: '400' }]}>Cancel</Text>
+            </Tap>
+          ) : null}
+          <Text accessibilityRole="header" style={[styles.barTitle, save && { textAlign: 'center' }]} numberOfLines={1}>
             {title}
           </Text>
-          <Tap accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.done}>
-            <Text style={styles.doneText}>Done</Text>
-          </Tap>
+          {save ? (
+            <Tap accessibilityRole="button" disabled={save.disabled} onPress={save.run} hitSlop={10} style={[styles.side, { alignItems: 'flex-end' }, save.disabled && { opacity: 0.5 }]}>
+              <Text style={styles.doneText}>{save.label}</Text>
+            </Tap>
+          ) : (
+            <Tap accessibilityRole="button" onPress={onClose} hitSlop={10} style={styles.done}>
+              <Text style={styles.doneText}>Done</Text>
+            </Tap>
+          )}
         </View>
         <ScrollView
+          key={scrollKey}
           automaticallyAdjustKeyboardInsets
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
@@ -53,8 +85,20 @@ export function Card({ children }: { children: ReactNode }) {
   return <View style={styles.card}>{children}</View>;
 }
 
-export function Head({ children }: { children: ReactNode }) {
-  return <Text style={styles.head}>{children}</Text>;
+/** A small heading over a part of a page, with its icon. */
+export function Head({ icon, children }: { icon?: SFSymbol; children: ReactNode }) {
+  const text = (
+    <Text accessibilityRole="header" style={styles.head}>
+      {children}
+    </Text>
+  );
+  if (!icon) return text;
+  return (
+    <View style={styles.headRow}>
+      <SymbolView name={icon} size={14} tintColor={t.mute} />
+      {text}
+    </View>
+  );
 }
 
 function Call({ label, phone }: { label: string; phone: string }) {
@@ -224,18 +268,34 @@ export function TripDaysView({
 }) {
   return (
     <MenuPage visible={visible} title="Trip days" onClose={onClose}>
-      {days.map((d) => {
-        const on = d.id === current;
-        return (
-          <Tap key={d.id} accessibilityRole="button" accessibilityState={{ selected: on }} onPress={() => onPick(d)} style={[styles.dayRow, on && styles.dayOn]}>
-            <Text style={styles.title}>
-              {formatDate(d.date, { weekday: true })}
-              {d.date === today ? '  · Today' : ''}
-            </Text>
-            <Text style={styles.sub}>{[dayOfTrip(days, d), places.find((p) => p.id === d.place_id)?.name].filter(Boolean).join(' · ')}</Text>
-          </Tap>
-        );
-      })}
+      {weeksOf(days).map((week, n) => (
+        <View key={week[0].id} style={{ gap: 6 }}>
+          <Text accessibilityRole="header" style={styles.weekHead}>
+            {`Week ${n + 1} · ${formatDateRange(week[0].date, week[week.length - 1].date)}`}
+          </Text>
+          <View style={styles.week}>
+            {week.map((d, i) => {
+              const on = d.id === current;
+              const weekend = [0, 6].includes(weekdayOf(d.date));
+              return (
+                <Tap
+                  key={d.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  onPress={() => onPick(d)}
+                  style={[styles.dayRow, i > 0 && styles.dayLine, weekend && styles.weekend, on && styles.dayOn]}
+                >
+                  <Text style={styles.title}>
+                    {formatDate(d.date, { weekday: true })}
+                    {d.date === today ? '  · Today' : ''}
+                  </Text>
+                  <Text style={styles.sub}>{[dayOfTrip(days, d), places.find((p) => p.id === d.place_id)?.name].filter(Boolean).join(' · ')}</Text>
+                </Tap>
+              );
+            })}
+          </View>
+        </View>
+      ))}
     </MenuPage>
   );
 }
@@ -290,7 +350,7 @@ export function SettingsView({
     <MenuPage visible={visible} title="Settings" onClose={onClose}>
       {extra}
       <Card>
-        <Head>DIRECTIONS APP</Head>
+        <Head icon="map">DIRECTIONS APP</Head>
         <Choice<DirectionsApp>
           value={settings.directionsApp}
           onChange={(v) => onChange({ directionsApp: v })}
@@ -302,7 +362,7 @@ export function SettingsView({
         <Text style={styles.note}>Walk, Transit and Car open this app. Waze has no transit or walking: it drives.</Text>
       </Card>
       <Card>
-        <Head>DISTANCES</Head>
+        <Head icon="ruler">DISTANCES</Head>
         <Choice
           value={settings.units}
           onChange={(v) => onChange({ units: v })}
@@ -313,7 +373,7 @@ export function SettingsView({
         />
       </Card>
       <Card>
-        <Head>GOOGLE PHOTOS</Head>
+        <Head icon="photo">GOOGLE PHOTOS</Head>
         <Choice
           value={settings.googlePhotos}
           onChange={(v) => onChange({ googlePhotos: v })}
@@ -328,7 +388,7 @@ export function SettingsView({
         </Text>
       </Card>
       <Card>
-        <Head>OFFLINE COPY</Head>
+        <Head icon="arrow.down.circle">OFFLINE COPY</Head>
         <Text style={styles.sub}>
           {savedAt
             ? `Saved on this phone ${fmt(savedAt)}. Your bookings, confirmation numbers and local addresses stay. Google's addresses, hours and pins stay until ${fmt(googleUntil(savedAt).toISOString())}, then return when the phone is online.`
@@ -345,6 +405,7 @@ export function SettingsView({
           <Text style={[styles.chipText, styles.chipTextOn]}>Update now</Text>
         </Tap>
       </Card>
+      <AboutCard />
     </MenuPage>
   );
 }
@@ -416,18 +477,16 @@ export function GuideView({
   );
 }
 
-/** Menu > About (change request 46): the version and build number, read from the installed app. */
-export function AboutView({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+/** At the end of Settings (change requests 46 and 101): the version and build number, read from the installed app. */
+function AboutCard() {
   const version = Application.nativeApplicationVersion ?? '?';
   const build = Application.nativeBuildVersion ?? '?';
   return (
-    <MenuPage visible={visible} title="About" onClose={onClose}>
-      <Card>
-        <Text style={styles.title}>{Application.applicationName ?? 'Trip Planner'}</Text>
-        <Text style={styles.big} selectable>{`Version ${version} (${build})`}</Text>
-        <Text style={styles.note}>The number in brackets is the build, as TestFlight shows it.</Text>
-      </Card>
-    </MenuPage>
+    <Card>
+      <Head icon="info.circle">ABOUT</Head>
+      <Text style={styles.title} selectable>{`${Application.applicationName ?? 'Trip Planner'} ${version} (${build})`}</Text>
+      <Text style={styles.note}>The number in brackets is the build, as TestFlight shows it.</Text>
+    </Card>
   );
 }
 
@@ -441,7 +500,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: t.line,
   },
-  barTitle: { flex: 1, color: t.ink, fontSize: 18, fontWeight: '800' },
+  barTitle: { flex: 1, color: t.ink, fontSize: 17, fontWeight: '800' },
   done: { minHeight: 44, justifyContent: 'center' },
   doneText: { color: t.blue, fontSize: 17, fontWeight: '600' },
   card: {
@@ -452,9 +511,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: t.line,
   },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  side: { minHeight: 44, minWidth: 64, justifyContent: 'center' },
   head: { color: t.mute, fontSize: 11, fontWeight: '800', letterSpacing: 0.6 },
   title: { color: t.ink, fontSize: 17, fontWeight: '700' },
-  sub: { color: t.sub, fontSize: 14, lineHeight: 20 },
+  sub: { color: t.sub, fontSize: 15, lineHeight: 20 },
   local: { color: t.ink, fontSize: 15, lineHeight: 21 },
   big: { color: t.ink, fontSize: 22, fontWeight: '700', lineHeight: 29 },
   note: { color: t.mute, fontSize: 13, lineHeight: 18 },
@@ -469,7 +530,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   callLabel: { color: t.sub, fontSize: 12, fontWeight: '600' },
-  callNumber: { color: t.blue, fontSize: 18, fontWeight: '800' },
+  callNumber: { color: t.blue, fontSize: 17, fontWeight: '800' },
   conf: { backgroundColor: t.chip, borderRadius: 12, padding: 10 },
   confLabel: {
     color: t.mute,
@@ -479,18 +540,16 @@ const styles = StyleSheet.create({
   },
   confNumber: {
     color: t.ink,
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: '800',
     letterSpacing: 1,
   },
-  dayRow: {
-    backgroundColor: t.panel,
-    borderRadius: 14,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: t.line,
-  },
-  dayOn: { borderColor: t.blue, borderWidth: 2 },
+  weekHead: { color: t.sub, fontSize: 13, fontWeight: '600', marginTop: 4 },
+  week: { backgroundColor: t.panel, borderRadius: 16, borderWidth: 1, borderColor: t.line, overflow: 'hidden' },
+  dayRow: { padding: 12 },
+  dayLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.line },
+  weekend: { backgroundColor: t.chip },
+  dayOn: { borderColor: t.blue, borderTopColor: t.blue, borderWidth: 2, borderTopWidth: 2, borderRadius: 14 },
   chip: {
     minHeight: 44,
     paddingHorizontal: 14,
@@ -499,6 +558,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   chipOn: { backgroundColor: t.blue },
-  chipText: { color: t.ink, fontSize: 14, fontWeight: '600' },
+  chipText: { color: t.ink, fontSize: 15, fontWeight: '600' },
   chipTextOn: { color: t.onBlue },
 });

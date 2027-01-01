@@ -32,5 +32,8 @@ export function visitLine(a: Pick<Answer, 'go_in' | 'visiting'>): string | null 
 /** A description for the idea saved from an answer. */
 export const ideaDescription = (a: Answer): string => [a.story, a.visiting ?? ''].filter(Boolean).join('\n\n').slice(0, 4000);
 
+/** The first paragraph of a talk: the journal's description, to edit (change request 96). */
+export const firstParagraph = (text: string): string => text.trim().split(/\n\s*\n/)[0].trim();
+
 /** The part of an answer the journal keeps: the talk and its pages. Hours and fees go out of date. */
 export const keptAnswer = (a: Answer, now: Date): About => ({ name: a.name, sure: a.sure, text: a.story, sources: a.sources.filter((s) => s.url.length <= 1000), asked_at: now.toISOString() });

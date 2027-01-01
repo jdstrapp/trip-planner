@@ -3,7 +3,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useIncomingShare } from 'expo-sharing';
-import { SymbolView } from 'expo-symbols';
+import { Image } from 'expo-image';
+import { SymbolView, type SFSymbol } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,15 +12,18 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useEntries, usePlaceGuides, useSaveEntry, useTrip, useTrips } from '@/data/hooks';
 import { findPlaces, type Found } from '@/data/maps';
 import { chosen } from '@/domain/addressCheck';
-import { todayIn } from '@/domain/dates';
+import { formatDateRange, todayIn } from '@/domain/dates';
 import { markAiFilled } from '@/domain/review';
-import { alreadySaved, pageWorthReading, readShare, sameName, withPage, type Shared } from '@/domain/share';
+import { alreadySaved, guessTrip, openTrips, pageWorthReading, readShare, sameName, withPage, type Shared } from '@/domain/share';
 import { deviceTimeZone } from '@/domain/time';
-import { widgetTrip } from '@/domain/widget';
+import { phoneKind } from '@/domain/entryTypes';
 import { draftToPayload, newDraft } from '@/features/entries/draft';
 import { pageFacts } from '@/features/capture/page';
-import { Btn, Field, NEW_TYPES, Pick, styles as s } from '@/features/capture/parts';
+import { Btn, Field, KindRow, Label, Line, MenuRow, Pick, styles as s } from '@/features/capture/parts';
+import { typeIcon } from '@/features/travel/itinerary';
 import { Tap } from '@/features/travel/Tap';
+import { TripPhoto } from '@/features/trips/TripPhoto';
+import type { TripWithPlaces } from '@/data/models';
 import { t } from '@/features/travel/theme';
 import { centreOf, pickDay, pinOf, type LatLng } from '@/features/travel/travel';
 import { tripContexts } from '@/features/trip/tripContexts';
@@ -55,7 +59,7 @@ export default function ShareIos() {
           <ActivityIndicator color={t.blue} accessibilityLabel="Reading what was shared" />
         ) : shared ? (
           // A new share while this is open starts a new form.
-          <ShareForm key={`${shared.url}|${shared.title}`} shared={shared} onDone={() => share.clearSharedPayloads()} />
+          <ShareForm key={`${shared.url}|${shared.title}`} shared={shared} image={page.data?.image ?? null} onDone={() => share.clearSharedPayloads()} />
         ) : (
           <Text style={s.sub}>There is no link or text in what was shared. Trip Planner can save links and text.</Text>
         )}
@@ -64,14 +68,19 @@ export default function ShareIos() {
   );
 }
 
-function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
+/** "Vietnam · Feb 15 – Mar 2" */
+const tripLine = (x: TripWithPlaces) => [x.name, x.exact_start_date && x.exact_end_date ? formatDateRange(x.exact_start_date, x.exact_end_date) : null].filter(Boolean).join(' · ');
+
+function ShareForm({ shared, image, onDone }: { shared: Shared; image: string | null; onDone: () => void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const trips = useTrips();
   const today = todayIn(deviceTimeZone());
-  const open = (trips.data ?? []).filter((x) => !x.archived_at && (!x.exact_end_date || x.exact_end_date >= today));
+  // Only trips running or still to come; one is guessed, the others are in a menu (change request 95).
+  const open = openTrips(trips.data ?? [], today);
   const [tripChoice, setTripChoice] = useState<string | null>(null);
-  const tripId = tripChoice ?? widgetTrip(open, today)?.id ?? open[0]?.id ?? '';
+  const chosenTrip = open.find((x) => x.id === tripChoice) ?? guessTrip(open, shared);
+  const tripId = chosenTrip?.id ?? '';
   const trip = useTrip(tripId);
   const entries = useEntries(tripId);
   const guides = usePlaceGuides(tripId);
@@ -81,7 +90,7 @@ function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
   const [placeChoice, setPlaceChoice] = useState<string | null>(null);
   const placeId = places.find((p) => p.id === placeChoice)?.id ?? pickDay(trip.data?.days ?? [], today)?.place_id ?? places[0]?.id ?? null;
   const [title, setTitle] = useState(shared.title);
-  const [type, setType] = useState(shared.type);
+  const [type, setType] = useState(phoneKind(shared.type));
   const [note, setNote] = useState(shared.note);
   const [found, setFound] = useState<Found | null>(null);
   const [options, setOptions] = useState<Found[] | null>(null);
@@ -90,7 +99,6 @@ function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
   const [autoFound, setAutoFound] = useState(false);
 
   const old = alreadySaved(entries.data ?? [], shared.url);
-  const types = NEW_TYPES.some((x) => x.value === type) ? NEW_TYPES : [...NEW_TYPES, { value: type, label: type }];
 
   /** A name that is still only a web address ("cntower.ca") becomes the place's own name. */
   const take = (f: Found, auto: boolean) => {
@@ -139,7 +147,7 @@ function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
     const { ctx } = tripContexts(trip.data.trip, trip.data.days, trip.data.places, guides.data ?? []);
     const link = shared.url && !shared.place ? shared.url : '';
     // Only what was guessed and left as it was is To check; what you typed or chose is yours.
-    const guessed = [shared.guessed && title.trim() === shared.title ? 'title' : null, type === shared.type ? 'type' : null, (found ? autoFound : !!shared.address) ? 'address' : null].filter((f): f is string => !!f);
+    const guessed = [shared.guessed && title.trim() === shared.title ? 'title' : null, type === phoneKind(shared.type) ? 'type' : null, (found ? autoFound : !!shared.address) ? 'address' : null].filter((f): f is string => !!f);
     const r = draftToPayload(
       newDraft(tripId, ctx.defaultZone, {
         title: title.trim(),
@@ -176,13 +184,11 @@ function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
   if (!open.length) return <Text style={s.sub}>There is no current or coming trip to save this to. Add one on the website first.</Text>;
   return (
     <>
-      {shared.url ? (
-        <Text style={s.note} numberOfLines={2}>
-          {shared.url}
-        </Text>
-      ) : null}
+      {image ? <Image source={{ uri: image }} style={styles.page1} contentFit="cover" transition={150} accessible={false} /> : null}
+      {shared.url ? <Line icon="link">{shared.url.length > 90 ? `${shared.url.slice(0, 90)}…` : shared.url}</Line> : null}
       {old ? <Text style={s.error}>This link is already on the trip, as “{old.title}”.</Text> : null}
       <Field
+        icon="textformat"
         label="Name"
         value={title}
         onChangeText={(v) => {
@@ -193,33 +199,44 @@ function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
         placeholder="What is it?"
         returnKeyType="done"
       />
-      <Text style={s.label}>Kind</Text>
-      <Pick options={types} value={type} onPick={setType} />
-      {open.length > 1 ? (
-        <>
-          <Text style={s.label}>Trip</Text>
-          <Pick
-            options={open.map((x) => ({ value: x.id, label: x.name }))}
-            value={tripId}
-            onPick={(v) => {
-              setTripChoice(v);
-              setPlaceChoice(null);
-              setFound(null);
-              setOptions(null);
-            }}
-          />
-        </>
+      <Label icon="tag">Kind</Label>
+      <KindRow value={type} onPick={setType} />
+      <Label icon="suitcase">Trip</Label>
+      {chosenTrip ? (
+        <View style={styles.trip}>
+          <TripPhoto trip={chosenTrip} height={110} creditColor={t.mute} />
+          {open.length > 1 ? (
+            <MenuRow
+              label="Trip"
+              value={tripLine(chosenTrip)}
+              items={open.map((x) => ({
+                id: x.id,
+                label: tripLine(x),
+                on: x.id === tripId,
+                run: () => {
+                  setTripChoice(x.id);
+                  setPlaceChoice(null);
+                  setFound(null);
+                  setOptions(null);
+                },
+              }))}
+            />
+          ) : (
+            <Text style={s.text}>{tripLine(chosenTrip)}</Text>
+          )}
+        </View>
       ) : null}
       {places.length ? (
         <>
-          <Text style={s.label}>Place on {trip.data?.trip.name}</Text>
+          <Label icon="mappin.and.ellipse">{`Place on ${trip.data?.trip.name ?? 'the trip'}`}</Label>
           <Pick options={places.map((p) => ({ value: p.id, label: p.name }))} value={placeId} onPick={setPlaceChoice} />
         </>
       ) : null}
-      <Text style={s.label}>On the map (optional)</Text>
+      <Label icon="map">On the map (optional)</Label>
       {found ? (
         <>
           <Row
+            icon={typeIcon(type)}
             text={`${found.name}\n${found.address}`}
             on
             onPress={() => {
@@ -237,14 +254,15 @@ function ShareForm({ shared, onDone }: { shared: Shared; onDone: () => void }) {
           {options?.map((o) => (
             <Row
               key={o.placeId}
+              icon={typeIcon(type)}
               text={`${o.name}\n${o.address}`}
               onPress={() => take(o, false)}
             />
           ))}
         </>
       )}
-      <Field label="Notes" value={note} onChangeText={setNote} multiline maxLength={2000} />
-      <Btn primary label={save.isPending ? 'Saving…' : 'Save as idea'} disabled={save.isPending || !title.trim() || !trip.data} onPress={keep} />
+      <Field icon="text.alignleft" label="Notes" value={note} onChangeText={setNote} multiline maxLength={2000} />
+      <Btn primary icon="lightbulb" label={save.isPending ? 'Saving…' : 'Save as idea'} disabled={save.isPending || !title.trim() || !trip.data} onPress={keep} />
       <Text style={s.note}>Saving books nothing. What was guessed is marked To check.</Text>
     </>
   );
@@ -256,11 +274,12 @@ function placed(f: Found) {
   return { address_lookup: o.lookup, latitude: o.latitude, longitude: o.longitude, pin_status: o.pin_status };
 }
 
-function Row({ text, on, onPress }: { text: string; on?: boolean; onPress: () => void }) {
+function Row({ icon, text, on, onPress }: { icon: string; text: string; on?: boolean; onPress: () => void }) {
   return (
     <Tap accessibilityRole="radio" accessibilityState={{ checked: !!on }} onPress={onPress} style={styles.row}>
-      <SymbolView name={on ? 'checkmark.circle.fill' : 'circle'} size={22} tintColor={on ? t.blue : t.sub} />
+      <SymbolView name={icon as SFSymbol} size={18} tintColor={on ? t.blue : t.sub} />
       <Text style={[s.text, { flex: 1 }]}>{text}</Text>
+      <SymbolView name={on ? 'checkmark.circle.fill' : 'circle'} size={22} tintColor={on ? t.blue : t.sub} />
     </Tap>
   );
 }
@@ -268,7 +287,9 @@ function Row({ text, on, onPress }: { text: string; on?: boolean; onPress: () =>
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: t.bg },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: t.line },
-  title: { flex: 1, color: t.ink, fontSize: 18, fontWeight: '800' },
+  trip: { gap: 10, padding: 10, borderRadius: 16, backgroundColor: t.panel, borderWidth: 1, borderColor: t.line },
+  page1: { width: '100%', height: 180, borderRadius: 16, backgroundColor: t.chip },
+  title: { flex: 1, color: t.ink, fontSize: 17, fontWeight: '800' },
   cancel: { minHeight: 44, justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 56, padding: 10, borderRadius: 14, backgroundColor: t.panel, borderWidth: 1, borderColor: t.line },
 });

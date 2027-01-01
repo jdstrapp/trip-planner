@@ -8,7 +8,8 @@
 //     planned entry by place and date (code), stores them and pushes the ones that matter.
 //     Three times a day it also looks for strikes and protests (news.ts; owner, Dec 27, 2026):
 //     Claude searches the news, code keeps those at the trip's own places and times.
-//   * the owner's own calls: a test notification, and "write today's briefing now".
+//   * the owner's own calls: a test notification, "write today's briefing now" and "check for alerts
+//     now" (change request 102): the official feeds at once, the news search at most once an hour.
 // Schedules call it with the shared cron secret (GCAL_CRON_SECRET). Owner calls need their sign-in.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@^1.21.0';
@@ -58,6 +59,7 @@ import {
 import { BRIEFING_MODEL, DAILY_SCHEMA, dailyFormatPrompt, dailyResearchPrompt, FORMAT_SYSTEM, localLanguage, WEEKLY_SCHEMA, weeklyFormatPrompt, weeklyResearchPrompt } from './prompts.ts';
 import {
   CALLED_OFF,
+  checkAgain,
   cleanNews,
   instantOf,
   NEWS_SCHEMA,
@@ -365,11 +367,13 @@ async function urgentCron(now: Date) {
   for (const t of trips) await newsCheck(t, now).catch((e) => console.error('news check failed', t.id, e));
 }
 
-async function officialCheck(trips: TripRow[], now: Date) {
+/** Reads the official feeds for these trips; returns the ones that did not answer. */
+async function officialCheck(trips: TripRow[], now: Date): Promise<string[]> {
+  const missed: string[] = [];
   const [quakes, disasters, advice] = await Promise.all([
-    getJson(USGS_FEED).then(usgsItems).catch((e) => (console.error('usgs', e), [] as FeedItem[])),
-    getText(GDACS_FEED).then(gdacsItems).catch((e) => (console.error('gdacs', e), [] as FeedItem[])),
-    getJson(ADVICE_FEED).catch((e) => (console.error('advice', e), null)),
+    getJson(USGS_FEED).then(usgsItems).catch((e) => (console.error('usgs', e), missed.push('USGS earthquakes'), [] as FeedItem[])),
+    getText(GDACS_FEED).then(gdacsItems).catch((e) => (console.error('gdacs', e), missed.push('GDACS disasters'), [] as FeedItem[])),
+    getJson(ADVICE_FEED).catch((e) => (console.error('advice', e), missed.push('Canada’s travel advice'), null)),
   ]);
   for (const t of trips) {
     try {
@@ -411,8 +415,10 @@ async function officialCheck(trips: TripRow[], now: Date) {
       if (advice) await checkAdvice(t, l, advice, now);
     } catch (e) {
       console.error('urgent failed', t.id, e);
+      missed.push(t.name);
     }
   }
+  return missed;
 }
 
 async function checkAdvice(t: TripRow, l: Loaded, feed: unknown, now: Date) {
@@ -460,6 +466,39 @@ async function claimNews(tripId: string, before: string | null, at: string): Pro
   const { data, error } = await (before ? q.eq('last_news_at', before) : q.is('last_news_at', null)).select('trip_id');
   if (error) throw error;
   return !!data?.length;
+}
+
+/**
+ * The owner's "Check for alerts". The official feeds are read at once, unless they were in the last
+ * two minutes; the news search, which costs, runs at most once an hour and goes on in the background.
+ */
+async function checkNow(t: TripRow, now: Date): Promise<{ found: number; missed: string[]; news: 'looking' | 'recent' | 'none' }> {
+  const count = async () => {
+    const { count: n, error } = await admin.from('trip_alerts').select('id', { count: 'exact', head: true }).eq('trip_id', t.id);
+    if (error) throw error;
+    return n ?? 0;
+  };
+  const { data, error } = await admin.from('alert_watch').select('last_official_at,last_news_at').eq('trip_id', t.id).maybeSingle();
+  if (error) throw error;
+  const watch = data as { last_official_at: string | null; last_news_at: string | null } | null;
+  const before = await count();
+  const missed = checkAgain(watch?.last_official_at ?? null, now, 2) ? await officialCheck([t], now) : [];
+  const found = Math.max(0, (await count()) - before);
+  if (!anthropic || BRIEFING_LIMITS.has(t.id)) return { found, missed, news: 'none' };
+  const last = watch?.last_news_at ?? null;
+  if (!checkAgain(last, now, 60)) return { found, missed, news: 'recent' };
+  const l = await loadTrip(t.id);
+  const here = whereNow(l.trip, l.entries, now);
+  const all = occasions(l.trip, l.entries, l.days, l.places, now, here.date);
+  if (!all.length) return { found, missed, news: 'none' };
+  if (!(await claimNews(t.id, last, now.toISOString()))) return { found, missed, news: 'looking' };
+  EdgeRuntime.waitUntil(
+    findNews(t, l, all, here).catch(async (e) => {
+      console.error('news check now failed', t.id, e);
+      await admin.from('alert_watch').update({ last_news_at: last }).eq('trip_id', t.id);
+    }),
+  );
+  return { found, missed, news: 'looking' };
 }
 
 async function newsCheck(t: TripRow, now: Date) {
@@ -585,6 +624,15 @@ const ownerCall = pipeline([withSupabase({ auth: 'user' })], async (req: Request
         // Written in the background: it can take a minute or two with web research.
         EdgeRuntime.waitUntil(writeBriefing(l, due, { replace: true }).catch((e) => console.error('briefing_now failed', e)));
         return json({ started: true, kind: due.kind, for_date: due.forDate });
+      }
+      case 'check_alerts': {
+        const { data: t } = await userClient.from('trips').select('id').eq('id', body.trip_id ?? '').maybeSingle();
+        if (!t) throw new Plain('Trip not found.');
+        const now = new Date();
+        const { trip } = await loadTrip(t.id);
+        if (trip.archived_at || !trip.exact_start_date || !trip.exact_end_date) throw new Plain('Alerts need a trip with exact dates.');
+        if (homeToday(trip, now) > addDays(trip.exact_end_date, 1)) throw new Plain('This trip is over.');
+        return json({ ...(await checkNow(trip, now)), checked_at: now.toISOString() });
       }
       default:
         return json({ error: 'Unknown action.' }, 400);

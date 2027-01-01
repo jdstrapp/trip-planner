@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { googlePhotos, matchingArticle, nearbyPhotosFit, sameName, wikiPhotosFrom } from '../src/features/travel/photos';
+import { articleAmong, googlePhotos, matchingArticle, nearbyPhotosFit, roughly, sameName, wikiPhotosFrom } from '../src/features/travel/photos';
 import { fileUrl, imageFileFrom, itemFrom, photoNames } from '../src/features/trips/tripPhotoLookup';
 import { parseRequest, photoFrom, photoMediaUrl, photoRefsFrom } from '../supabase/functions/maps/logic';
 
@@ -105,5 +105,17 @@ describe('the trip picture (change request 56)', () => {
     expect(imageFileFrom({ claims: { P18: [{ mainsnak: { datavalue: { value: 'Toronto skyline.jpg' } } }] } })).toBe('Toronto skyline.jpg');
     expect(imageFileFrom({ claims: {} })).toBeNull();
     expect(fileUrl('Toronto skyline.jpg')).toContain('titles=File%3AToronto%20skyline.jpg');
+  });
+});
+
+describe('photos of a place Claude named (change request 94)', () => {
+  it('takes the article among the pages it read, only when it is about that place', () => {
+    const pages = [{ url: 'https://vietnam.travel/x' }, { url: 'https://en.wikipedia.org/wiki/Hanoi' }, { url: 'https://en.wikipedia.org/wiki/Ho%C3%A0n_Ki%E1%BA%BFm_Lake#History' }];
+    expect(articleAmong(pages, ['Hoan Kiem Lake', null])).toBe('Hoàn Kiếm Lake');
+    expect(articleAmong(pages, ['Turtle Tower'])).toBeNull();
+    expect(articleAmong([{ url: 'https://en.wikipedia.org/wiki/%E0%A4%A' }], ['x'])).toBeNull();
+  });
+  it('asks with a rough position, not where you stand', () => {
+    expect(roughly({ lat: 21.028511, lng: 105.852049 })).toEqual({ lat: 21.029, lng: 105.852 });
   });
 });

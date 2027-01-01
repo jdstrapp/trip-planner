@@ -10,10 +10,10 @@ import { Alert, StyleSheet, Text, useColorScheme, View } from "react-native";
 import MapView, { Marker, PROVIDER_GOOGLE } from "react-native-maps";
 
 import type { TravelMapProps } from "./mapTypes";
+import { GlassButton } from "./Glass";
 import { t } from "./theme";
 import { clusterMarks, labelShown, zoomOf } from "./mapLayout";
 import { fitPoints } from "./travel";
-import { Tap } from "./Tap";
 import { compassTap, northOnScreen, type CompassMode } from "./compass";
 import { useFacing } from "./useFacing";
 
@@ -307,7 +307,7 @@ export function TravelMap({
           />
         ) : null}
       </MapView>
-      <Tap
+      <GlassButton
         accessibilityRole="button"
         accessibilityLabel={
           mode === "follow"
@@ -318,11 +318,8 @@ export function TravelMap({
         }
         onPress={tapCompass}
         hitSlop={8}
-        style={[
-          styles.mapBtn,
-          mode === "follow" && styles.compassOn,
-          { top: topInset + 10 },
-        ]}
+        style={[styles.at, { top: topInset + 10 }]}
+        glass={[styles.round, mode === "follow" && styles.compassOn]}
       >
         {/* Real north on the screen: from the phone's compass, else the map's north. */}
         <View
@@ -332,64 +329,69 @@ export function TravelMap({
         >
           <SymbolView name="location.north.fill" size={22} tintColor={t.red} />
         </View>
-      </Tap>
+      </GlassButton>
       {onJournal ? (
-        <Tap
+        <GlassButton
           accessibilityRole="button"
-          accessibilityLabel="Add to the journal"
+          accessibilityLabel="Add to journal"
           onPress={onJournal}
-          hitSlop={4}
-          style={[styles.mapBtn, { bottom: bottomInset + 116 }]}
+          style={[styles.at, { bottom: bottomInset + 126 }]}
+          glass={styles.named}
         >
-          <SymbolView name="book.closed" size={20} tintColor={t.ink} />
-        </Tap>
+          <View>
+            <SymbolView name="book.closed" size={20} tintColor={t.ink} />
+            <View style={styles.plus}>
+              <SymbolView
+                name="plus.circle.fill"
+                size={12}
+                tintColor={t.blue}
+              />
+            </View>
+          </View>
+          <Text style={styles.name} maxFontSizeMultiplier={1.2}>
+            Add to journal
+          </Text>
+        </GlassButton>
       ) : null}
       {onWhatsThis ? (
-        <Tap
+        <GlassButton
           accessibilityRole="button"
-          accessibilityLabel="What's this?"
-          accessibilityHint="Take a photo and ask Claude what it is"
+          accessibilityLabel="What's here?"
+          accessibilityHint="Ask Claude about this place or a photo"
           onPress={onWhatsThis}
-          hitSlop={4}
-          style={[styles.mapBtn, { bottom: bottomInset + 64 }]}
+          style={[styles.at, { bottom: bottomInset + 66 }]}
+          glass={styles.named}
         >
-          <SymbolView name="camera.viewfinder" size={22} tintColor={t.ink} />
-        </Tap>
+          <SymbolView name="camera.viewfinder" size={20} tintColor={t.ink} />
+          <Text style={styles.name} maxFontSizeMultiplier={1.2}>
+            {"What's here?"}
+          </Text>
+        </GlassButton>
       ) : null}
-      <Tap
+      <GlassButton
         accessibilityRole="button"
         accessibilityLabel="Centre the map on where you are"
         onPress={centreOnMe}
         hitSlop={8}
-        style={[styles.mapBtn, { bottom: bottomInset + 12 }]}
+        style={[styles.at, { bottom: bottomInset + 12 }]}
+        glass={styles.round}
       >
         <SymbolView
           name={you ? "location.fill" : "location.slash"}
           size={20}
           tintColor={you ? t.blue : t.sub}
         />
-      </Tap>
+      </GlassButton>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  mapBtn: {
-    position: "absolute",
-    right: 12,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: t.panel,
-    borderWidth: 1,
-    borderColor: t.line,
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-  },
+  at: { position: "absolute", right: 12 },
+  round: { width: 44, height: 44, borderRadius: 22 },
+  named: { width: 92, height: 52, borderRadius: 18 },
+  name: { color: t.ink, fontSize: 11, fontWeight: "600", marginTop: 2 },
+  plus: { position: "absolute", right: -7, bottom: -3 },
   compassOn: { borderColor: t.blue, borderWidth: 2 },
   mark: { alignItems: "center", width: 150, paddingTop: 4 },
   markOn: { width: 170 },

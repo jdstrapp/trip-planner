@@ -24,6 +24,7 @@ import {
   spokenAddress,
   toggleChip,
   tripMatches,
+  weeksOf,
   dayHotel,
   dayHotelRows,
   dayJourneys,
@@ -380,5 +381,12 @@ describe('a travel day (change request 53)', () => {
     expect(dayHotel(all, day, '2030-05-01', '23:00')?.title).toBe('Lisbon hotel');
     expect(dayHotel(all, day, '2030-05-03', '08:00')?.title).toBe('Porto hotel');
     expect(dayHotel([lisbon, porto], day, day.date, '08:00')?.title).toBe('Porto hotel');
+  });
+});
+
+describe('Trip days by week (change request 103)', () => {
+  it('starts each week on a Monday, with short first and last weeks', () => {
+    const days = ['2027-02-20', '2027-02-21', '2027-02-22', '2027-02-28', '2027-03-01'].map((date) => ({ id: date, date }) as TripDay);
+    expect(weeksOf([...days].reverse()).map((w) => w.map((d) => d.date.slice(5)))).toEqual([['02-20', '02-21'], ['02-22', '02-28'], ['03-01']]);
   });
 });
