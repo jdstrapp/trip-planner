@@ -1,7 +1,7 @@
 // iPhone trip (V3.1 and V3.2, doc 14 and the iPhone mockup): a map of the day with a panel under
 // it, or the whole trip as an Itinerary (chosen in the ☰ menu, beside the search).
-// The panel lists the day's flights, trains and ferries and the hotel, then what is next, the
-// starred places and the rest, nearest first; tap one for its details and the ways to get there.
+// The panel lists the day's flights, trains and ferries and the hotel, then the day's timed
+// stops in order, then the starred places and the rest, nearest first; tap one for its details and the ways to get there.
 // Long-press the map to drop a pin and save it as an idea. The phone also makes these changes:
 // Star, Plan a time and Unplan (change requests 49 and 50), which need a connection, and the
 // journal (V3.4), which does not. What's here? (V3.4) asks Claude about what is in front of you.
@@ -77,6 +77,7 @@ import {
   dayOfTrip,
   distanceLabel,
   originFor,
+  otherDate,
   emptyMessage,
   hoursOf,
   isStarred,
@@ -677,6 +678,7 @@ export default function TripIos() {
                     const lastTop = r.group === 'top' && rows[i + 1] && rows[i + 1].group !== 'top';
                     const status = isToday ? openStatus(hoursOf(r.entry), weekdayOf(day!.date), now.time) : null;
                     const tag = r.role === 'next' ? 'NEXT' : r.role === 'checkout' ? 'CHECK-OUT' : r.role === 'hotel' ? (rows.some((x) => x.role === 'journey') ? 'TONIGHT' : 'HOTEL') : r.role === 'journey' ? (r.entry.transport?.transport_mode ?? '').toUpperCase() : null;
+                    const other = otherDate(r.entry, day!, days);
                     const pin = pinOf(r.entry);
                     const target = mapTarget(r.entry, townOf(r.entry));
                     const dest = { query: target.query, placeId: target.placeId, lat: pin?.lat, lng: pin?.lng };
@@ -730,7 +732,7 @@ export default function TripIos() {
                               </Text>
                             </View>
                             <Text style={styles.sub} numberOfLines={1}>
-                              {[r.entry.type, status].filter(Boolean).join(' · ')}
+                              {[other ? formatDate(other, { weekday: true }) : null, r.entry.type, status].filter(Boolean).join(' · ')}
                             </Text>
                           </View>
                           <Text style={styles.dist}>{distanceLabel(r.metres, settings.units)}</Text>

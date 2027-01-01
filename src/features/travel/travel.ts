@@ -249,11 +249,19 @@ export function dayHotelRows(entries: Entry[], day: TripDay, today: string, nowT
 /** Starred: the star is on for Shortlisted, Planned and Done (change set B). */
 export const isStarred = (e: Entry) => e.stage !== 'idea';
 
+/** The date of an entry planned for another day than this one; null when it has no day, or is on this one. */
+export function otherDate(e: Entry, day: TripDay, days: TripDay[]): string | null {
+  if (datedOnDay(day, e)) return null;
+  const date = localStart(e)?.date ?? days.find((d) => d.id === e.day_id)?.date ?? null;
+  return date === day.date ? null : date;
+}
+
 /**
- * The panel's list (change requests 47, 50, 53 and 69): first, always, the hotels and the day's
- * flights, trains and ferries (check-out, journeys, tonight); then what the chips allow: the next timed entry, the other starred entries
- * nearest first, then the rest nearest first. "Next" is the first Planned timed entry on the day
- * that has not started (on today only; on another day, the day's first).
+ * The panel's list (change requests 47, 50, 53, 69 and 112): first, always, the hotels and the day's
+ * flights, trains and ferries (check-out, journeys, tonight); then what the chips allow: the day's
+ * timed entries in time order, rides too, the other starred entries nearest first, then the rest
+ * nearest first. "Next" is the first Planned timed entry on the day that has not started (on today
+ * only; on another day, the day's first); it keeps its place in the order.
  */
 export function panelRows(opts: { day: TripDay; entries: Entry[]; originOf: (to: LatLng) => LatLng | null; isToday: boolean; nowTime: string; chips: readonly Chip[]; today?: string }): PanelRow[] {
   const { day, originOf, isToday, nowTime, chips } = opts;
@@ -281,10 +289,14 @@ export function panelRows(opts: { day: TripDay; entries: Entry[]; originOf: (to:
   const journeys = dayJourneys(day, live).map((j) => row(j.entry, 'journey', 'top'));
   const hotels = dayHotelRows(live, day, today, nowTime);
   const topIds = new Set(journeys.map((j) => j.entry.id));
-  const timed = live.filter((e) => !e.stay && !topIds.has(e.id) && isPlanned(e) && datedOnDay(day, e) && startOn(e)).sort((a, b) => startOn(a)!.localeCompare(startOn(b)!));
-  const next = timed.find((e) => !isToday || startOn(e)! >= nowTime) ?? null;
+  const timed = live
+    .filter((e) => !e.stay && !topIds.has(e.id) && datedOnDay(day, e) && startOn(e))
+    .sort((a, b) => startOn(a)!.localeCompare(startOn(b)!) || a.title.localeCompare(b.title));
+  const next = timed.find((e) => isPlanned(e) && (!isToday || startOn(e)! >= nowTime)) ?? null;
+  // A hotel breakfast shows only while it is next.
+  const inOrder = timed.filter((e) => e === next || !e.breakfast_of);
 
-  const seen = new Set<string>([next?.id, hotels.checkout?.id, hotels.tonight?.id].filter(Boolean) as string[]);
+  const seen = new Set<string>(timed.map((e) => e.id));
   const atPlace = live.filter(
     (e) => !seen.has(e.id) && !e.stay && !e.transport && !e.breakfast_of && (datedOnDay(day, e) || (!!day.place_id && e.place_id === day.place_id)) && chipMatches(chips, e),
   );
@@ -301,7 +313,7 @@ export function panelRows(opts: { day: TripDay; entries: Entry[]; originOf: (to:
   if (hotels.checkout) out.push(row(hotels.checkout, 'checkout', 'top'));
   out.push(...journeys);
   if (hotels.tonight) out.push(row(hotels.tonight, 'hotel', 'top'));
-  if (next && chipMatches(chips, next)) out.push(row(next, 'next', 'starred'));
+  out.push(...inOrder.filter((e) => chipMatches(chips, e)).map((e) => row(e, e === next ? 'next' : 'near', isStarred(e) ? 'starred' : 'other')));
   return [...out, ...starred, ...other];
 }
 

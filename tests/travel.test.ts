@@ -28,6 +28,7 @@ import {
   dayHotel,
   dayHotels,
   originFor,
+  otherDate,
   dayHotelRows,
   dayJourneys,
   MEDICAL,
@@ -182,7 +183,7 @@ describe('the panel', () => {
   const all = [lunch, museum, hotel, cafe, shop, elsewhere];
   const origin = { lat: 38.71, lng: -9.14 };
 
-  it('puts the hotel first, then the next timed entry, the starred nearest first, then the rest (change requests 47 and 50)', () => {
+  it('puts the hotel first, then the timed entries, the starred nearest first, then the rest (change requests 47, 50 and 112)', () => {
     const rows = panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '10:00', chips: [] });
     expect(rows.map((r) => [r.entry.title, r.role, r.group])).toEqual([
       ['Hotel', 'hotel', 'top'],
@@ -201,8 +202,27 @@ describe('the panel', () => {
 
   it('moves on to the next entry once one has started', () => {
     const rows = panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '13:00', chips: [] });
-    expect(rows[1]).toMatchObject({ role: 'next' });
-    expect(rows[1].entry.title).toBe('Museum');
+    // The day stays in time order (change request 112).
+    expect(rows.slice(1, 3).map((r) => [r.entry.title, r.role])).toEqual([
+      ['Lunch', 'near'],
+      ['Museum', 'next'],
+    ]);
+  });
+
+  it('keeps the timed stops in time order, and the other places below them (change request 112)', () => {
+    const timed = (title: string, utc: string, lat: number, over = {}) => entry({ title, start_at: utc, start_time_zone: 'Europe/Lisbon', ...at(lat, -9.14), ...over });
+    const early = timed('Early but far', '2030-05-01T09:00:00Z', 38.8);
+    const late = timed('Late but close', '2030-05-01T18:00:00Z', 38.7101);
+    const maybe = timed('Shortlisted at 4 pm', '2030-05-01T15:00:00Z', 38.73, { stage: 'shortlisted' });
+    const ride = entry({ title: 'Ride', type: 'Getting around', transport: { transport_mode: 'ride', departure_at: '2030-05-01T16:00:00Z', departure_time_zone: 'Europe/Lisbon' } as Entry['transport'] });
+    const tomorrow = timed('Tomorrow', '2030-05-02T11:00:00Z', 38.7102, { place_id: 'lis' });
+    const rows = panelRows({ day, entries: [late, ...all, maybe, ride, tomorrow, early], originOf: () => origin, isToday: false, nowTime: '23:00', chips: [] });
+    expect(rows.map((r) => r.entry.title)).toEqual(['Hotel', 'Early but far', 'Lunch', 'Museum', 'Shortlisted at 4 pm', 'Ride', 'Late but close', 'Tomorrow', 'Shop', 'Café']);
+    expect(rows.filter((r) => r.role === 'next').map((r) => r.entry.title)).toEqual(['Early but far']);
+    expect(otherDate(tomorrow, day, days)).toBe('2030-05-02');
+    expect(otherDate(entry({ title: 'Day only', day_id: days[0].id }), day, days)).toBe(days[0].date);
+    expect(otherDate(lunch, day, days)).toBeNull();
+    expect(otherDate(shop, day, days)).toBeNull();
   });
 
   it("on another day, starts with that day's first entry", () => {
