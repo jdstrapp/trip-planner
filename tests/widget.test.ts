@@ -37,6 +37,12 @@ describe('the Home Screen widget', () => {
     expect(shown(list, '2027-02-17T12:30:00Z')).toMatchObject({ name: 'Nothing more planned' });
   });
 
+  it('measures from the closer hotel on a travel day (change request 111)', () => {
+    const view = entry('View', { start_at: '2027-02-18T08:00:00Z', start_time_zone: VN, latitude: 22.34, longitude: 105.85, pin_status: 'verified' }); // 15:00 on the 18th, near Sapa Lodge
+    const list = widgetTimeline({ trip, entries: [...entries, view], now: new Date('2027-02-18T01:00:00Z'), format: '24h', units: 'km', zoneOn });
+    expect(list[0].props).toMatchObject({ name: 'View', detail: '1.1 km from your hotel' });
+  });
+
   it('shows your own leaving time before the check-out rule (change request 110)', () => {
     const early = { ...stay('Old Quarter', '2027-02-16', 2, '11:00:00'), end_at: '2027-02-17T23:00:00Z', end_time_zone: VN }; // 06:00
     const list = widgetTimeline({ trip, entries: [early], now: new Date('2027-02-17T18:00:00Z'), format: '24h', units: 'km', zoneOn });

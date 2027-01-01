@@ -167,11 +167,11 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
 
     const until = daysBetween(today, start);
     const base = useLoose ? loose!.entry : (timed?.entry ?? null);
-    // Distances only on the day itself, from where you wake up.
-    const from = next && next.when.date === today ? (stays.find((e) => sleeps(e, addDays(today, -1))) ?? tonight) : null;
+    // Distances only on the day itself, from the closer of the hotel you wake up in and tonight's
+    // (change request 111).
     const a = base ? pin(base) : null;
-    const b = from ? pin(from) : null;
-    const metres = a && b && base && !base.transport ? metresBetween(b, a) : null;
+    const hotels = next && next.when.date === today ? [stays.find((e) => sleeps(e, addDays(today, -1))), tonight].flatMap((e) => (e && pin(e)) || []) : [];
+    const metres = a && hotels.length && base && !base.transport ? Math.min(...hotels.map((h) => metresBetween(h, a))) : null;
     const leg = next && until <= 1 ? opts.legs?.[next.entry.id] : undefined;
     const leaveAt = leg && next ? minutesLater(next.when.at, -(Math.ceil(leg.minutes) + bufferMinutes(next.entry))) : null;
     const route = base?.transport ? [base.transport.origin, base.transport.destination].filter(Boolean).join(' to ') : '';

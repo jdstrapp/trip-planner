@@ -26,6 +26,8 @@ import {
   tripMatches,
   weeksOf,
   dayHotel,
+  dayHotels,
+  originFor,
   dayHotelRows,
   dayJourneys,
   MEDICAL,
@@ -181,7 +183,7 @@ describe('the panel', () => {
   const origin = { lat: 38.71, lng: -9.14 };
 
   it('puts the hotel first, then the next timed entry, the starred nearest first, then the rest (change requests 47 and 50)', () => {
-    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: [] });
+    const rows = panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '10:00', chips: [] });
     expect(rows.map((r) => [r.entry.title, r.role, r.group])).toEqual([
       ['Hotel', 'hotel', 'top'],
       ['Lunch', 'next', 'starred'],
@@ -194,23 +196,23 @@ describe('the panel', () => {
   });
 
   it('keeps the hotel whatever the chips (change request 47)', () => {
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['shops'] }).map((r) => r.entry.title)).toEqual(['Hotel', 'Shop']);
+    expect(panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '10:00', chips: ['shops'] }).map((r) => r.entry.title)).toEqual(['Hotel', 'Shop']);
   });
 
   it('moves on to the next entry once one has started', () => {
-    const rows = panelRows({ day, entries: all, origin, isToday: true, nowTime: '13:00', chips: [] });
+    const rows = panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '13:00', chips: [] });
     expect(rows[1]).toMatchObject({ role: 'next' });
     expect(rows[1].entry.title).toBe('Museum');
   });
 
   it("on another day, starts with that day's first entry", () => {
-    const rows = panelRows({ day, entries: all, origin, isToday: false, nowTime: '23:00', chips: [] });
+    const rows = panelRows({ day, entries: all, originOf: () => origin, isToday: false, nowTime: '23:00', chips: [] });
     expect(rows[1].entry.title).toBe('Lunch');
   });
 
   it('filters with the chips', () => {
     // One Food chip for restaurants and cafés (owner, Dec 18, 2026).
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['food'] }).map((r) => r.entry.title)).toEqual(['Hotel', 'Lunch', 'Café']);
+    expect(panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '10:00', chips: ['food'] }).map((r) => r.entry.title)).toEqual(['Hotel', 'Lunch', 'Café']);
     expect(emptyMessage(['food'], false)).toBe('No food saved for this day.');
     expect(emptyMessage(['food', 'sights'], false)).toBe('No food or sights saved for this day.');
     expect(emptyMessage([], false)).toBe('Nothing saved for this day.');
@@ -226,7 +228,7 @@ describe('the panel', () => {
   });
 
   it('turns chips on and off; none on shows everything (change request 38)', () => {
-    expect(panelRows({ day, entries: all, origin, isToday: true, nowTime: '10:00', chips: ['food', 'sights'] }).length).toBeGreaterThanOrEqual(2);
+    expect(panelRows({ day, entries: all, originOf: () => origin, isToday: true, nowTime: '10:00', chips: ['food', 'sights'] }).length).toBeGreaterThanOrEqual(2);
     expect(chipMatches([], shop)).toBe(true);
     expect(toggleChip([], 'sights')).toEqual(['sights']);
     expect(toggleChip(['sights'], 'food')).toEqual(['food', 'sights']);
@@ -362,7 +364,7 @@ describe('a travel day (change request 53)', () => {
       ['Flight', '09:00'],
       ['Train to Porto', '18:00'],
     ]);
-    const rows = panelRows({ day, entries: all, origin: null, isToday: true, nowTime: '07:00', chips: ['food'], today: day.date });
+    const rows = panelRows({ day, entries: all, originOf: () => null, isToday: true, nowTime: '07:00', chips: ['food'], today: day.date });
     expect(rows.slice(0, 4).map((r) => [r.entry.title, r.role, r.group])).toEqual([
       ['Lisbon hotel', 'checkout', 'top'],
       ['Flight', 'journey', 'top'],
@@ -378,6 +380,31 @@ describe('a travel day (change request 53)', () => {
     expect(titles(dayHotelRows(all, day, day.date, '09:00'))).toEqual([null, 'Porto hotel']);
     expect(titles(dayHotelRows([lisbon, porto], day, day.date, '08:00'))).toEqual([null, 'Porto hotel']); // no journey
     expect(titles(dayHotelRows([lisbon, flight], day, day.date, '08:00'))).toEqual(['Lisbon hotel', null]); // flying home
+  });
+
+  it('measures each stop from the closest of the two hotels (change request 111)', () => {
+    const taipei = { ...stay('Taipei hotel', '2030-05-01', 1), latitude: 25.05, longitude: 121.51 };
+    const saigon = { ...stay('Saigon hotel', '2030-05-02', 2), latitude: 10.772, longitude: 106.694 };
+    const site = (title: string, utc: string, latitude: number, longitude: number) => entry({ title, type: 'Sites', stage: 'planned', start_at: utc, start_time_zone: 'Europe/Lisbon', latitude, longitude });
+    const cathedral = site('Cathedral', '2030-05-02T14:00:00Z', 10.78, 106.699);
+    const temple = site('Temple', '2030-05-02T05:00:00Z', 25.04, 121.5);
+    const entries = [taipei, saigon, flight, cathedral, temple];
+    const pins = dayHotels(entries, day).map((e) => ({ lat: e.latitude!, lng: e.longitude! }));
+    expect(dayHotels(entries, day).map((e) => e.title)).toEqual(['Taipei hotel', 'Saigon hotel']);
+    expect(dayHotels([saigon], { ...day, date: '2030-05-03' })).toHaveLength(1);
+    const toronto = { lat: 43.65, lng: -79.38 };
+    const inTaipei = { lat: 25.06, lng: 121.52 };
+    for (const you of [toronto, inTaipei, null]) {
+      const rows = panelRows({ day, entries, originOf: (to) => originFor(to, you, pins, null).at, isToday: false, nowTime: '08:00', chips: [], today: '2030-04-01' });
+      const metres = (title: string) => rows.find((r) => r.entry.title === title)!.metres!;
+      expect(metres('Cathedral')).toBeLessThan(1500);
+      expect(metres('Temple')).toBeLessThan(5000);
+    }
+    const to = { lat: 10.78, lng: 106.699 };
+    expect(originFor(to, inTaipei, pins, null)).toEqual({ at: pins[1], fromHotel: true });
+    expect(originFor({ lat: 25.04, lng: 121.5 }, inTaipei, pins, null)).toEqual({ at: inTaipei, fromHotel: false });
+    expect(originFor(to, { lat: 10.77, lng: 106.7 }, pins, null).fromHotel).toBe(false);
+    expect(originFor(to, toronto, [], null)).toEqual({ at: toronto, fromHotel: false });
   });
 
   it("shows this morning's hotel until the first departure, then tonight's", () => {

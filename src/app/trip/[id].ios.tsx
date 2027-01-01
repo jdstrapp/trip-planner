@@ -72,10 +72,11 @@ import {
   CHIPS,
   countryOf,
   dayHotel,
+  dayHotels,
   neighbourId,
   dayOfTrip,
   distanceLabel,
-  distanceOrigin,
+  originFor,
   emptyMessage,
   hoursOf,
   isStarred,
@@ -181,18 +182,20 @@ export default function TripIos() {
   const language = localLanguage(country);
   // This morning's hotel until the day's first flight, train or ferry leaves (change request 53).
   const hotel = day ? dayHotel(live, day, today, now.time) : null;
-  const hotelPin = hotel ? pinOf(hotel) : null;
+  // Distances count from the day's hotel closest to each stop (change request 111).
+  const hotelPins = (day ? dayHotels(live, day) : []).map(pinOf).filter((p): p is LatLng => !!p);
   const dayPins = live
     .filter((e) => day && e.place_id === day.place_id)
     .map(pinOf)
     .filter((p): p is LatLng => !!p);
-  const origin = distanceOrigin(you, hotelPin, centreOf(dayPins));
+  const centre = centreOf(dayPins);
+  const originOf = (to: LatLng | null) => originFor(to, you, hotelPins, centre);
 
   const allRows = day
     ? panelRows({
         day,
         entries: live,
-        origin: origin.at,
+        originOf: (to) => originOf(to).at,
         isToday,
         nowTime: now.time,
         chips,
@@ -234,6 +237,7 @@ export default function TripIos() {
   const chosen = selected ? (live.find((e) => e.id === selected) ?? null) : null;
   const chosenStart = chosen ? localStart(chosen) : null;
   const chosenPin = chosen ? pinOf(chosen) : null;
+  const chosenFrom = originOf(chosenPin).at;
   const row: PanelRow | null =
     rows.find((r) => r.entry.id === selected) ??
     (chosen
@@ -243,9 +247,15 @@ export default function TripIos() {
           group: isStarred(chosen) ? 'starred' : 'other',
           time: chosenStart && chosenStart.date === day?.date ? chosenStart.time : null,
           fixed: timeFixed(chosen),
-          metres: origin.at && chosenPin ? metresBetween(origin.at, chosenPin) : null,
+          metres: chosenFrom && chosenPin ? metresBetween(chosenFrom, chosenPin) : null,
         }
       : null);
+  const rowOrigin = originOf(row ? pinOf(row.entry) : null);
+  const boxOrigin = originOf(box?.dest.lat != null && box.dest.lng != null ? { lat: box.dest.lat, lng: box.dest.lng } : null);
+  const anyFromHotel = rows.some((r) => {
+    const at = pinOf(r.entry);
+    return !!at && originOf(at).fromHotel;
+  });
   const mapMarks: MapMark[] =
     chosen && chosenPin && !marks.some((m) => m.id === chosen.id) ? [...marks, { id: chosen.id, at: chosenPin, label: chosen.title, kind: 'near' }] : marks;
 
@@ -588,14 +598,14 @@ export default function TripIos() {
             />
           ) : null}
           {dropped ? (
-            <DroppedView key={`${dropped.lat},${dropped.lng}`} at={dropped} origin={origin.at} units={settings.units} onDirections={showBox} saving={save.isPending} onSave={nameDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
+            <DroppedView key={`${dropped.lat},${dropped.lng}`} at={dropped} origin={originOf(dropped).at} units={settings.units} onDirections={showBox} saving={save.isPending} onSave={nameDropped} onAsk={() => setAsking({ about: '', at: dropped })} onJournal={() => setMoment({ at: dropped })} onClose={() => setDropped(null)} />
           ) : row ? (
             <View style={styles.fill} {...entrySwipe}>
               <EntryView
                 key={row.entry.id}
                 row={row}
-                origin={origin.at}
-                fromHotel={origin.fromHotel}
+                origin={rowOrigin.at}
+                fromHotel={rowOrigin.fromHotel}
                 isToday={isToday}
                 country={country}
                 language={language}
@@ -658,7 +668,7 @@ export default function TripIos() {
                   </Tap>
                 ))}
               </ScrollView>
-              {origin.fromHotel ? <Text style={styles.note}>You are away from {place?.name ?? 'this place'}: distances are from your hotel.</Text> : null}
+              {anyFromHotel ? <Text style={styles.note}>You are away from {place?.name ?? 'this place'}: distances are from your {hotelPins.length > 1 ? 'closest hotel that day' : 'hotel'}.</Text> : null}
               <View style={styles.fill} {...listSwipe}>
                 <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom + 20 }}>
                   {!q ? <AlertsCard tripId={id} onOpen={() => setScreen('alerts')} /> : null}
@@ -812,7 +822,7 @@ export default function TripIos() {
       <DirectionsBox
         target={view === 'map' ? box : null}
         minHeight={heights[1]}
-        origin={origin.at}
+        origin={boxOrigin.at}
         country={country}
         isToday={isToday}
         weekday={day ? weekdayOf(day.date) : 0}

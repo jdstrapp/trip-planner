@@ -111,6 +111,20 @@ export function distanceOrigin(you: LatLng | null, hotel: LatLng | null, placeCe
   return { at: you, fromHotel: false };
 }
 
+/** The point closest to another; null when there are none. */
+export function closestTo(to: LatLng, points: LatLng[]): LatLng | null {
+  return points.reduce<LatLng | null>((best, p) => (!best || metresBetween(p, to) < metresBetween(best, to) ? p : best), null);
+}
+
+/**
+ * Where the distance to one stop is measured from (change request 111): as above, with the day's
+ * hotel closest to that stop. On a travel day the stops of the new city count from the new hotel,
+ * also while you are still in the city you leave.
+ */
+export function originFor(to: LatLng | null, you: LatLng | null, hotels: LatLng[], placeCentre: LatLng | null): { at: LatLng | null; fromHotel: boolean } {
+  return distanceOrigin(you, (to && closestTo(to, hotels)) ?? hotels[0] ?? null, placeCentre);
+}
+
 /**
  * The pins the map frames: those within 25 km of tonight's hotel (else of the middle pin), so one
  * far-off pin (an airport, a wrong address) does not zoom the map out to a whole country.
@@ -209,6 +223,13 @@ export function dayHotel(entries: Entry[], day: TripDay, today: string, nowTime:
   return beforeLeaving ? morning : tonight;
 }
 
+/** The day's hotels: the one you wake up in and tonight's (one when they are the same). */
+export function dayHotels(entries: Entry[], day: TripDay): Entry[] {
+  const live = entries.filter((e) => !e.archived_at);
+  const both = [stayForNight(live, addDays(day.date, -1)), stayForNight(live, day.date)].filter((e): e is Entry => !!e);
+  return both.filter((e, i) => both.findIndex((x) => x.id === e.id) === i);
+}
+
 /**
  * The hotel rows (change request 69, replacing 53's single row): on a day with a flight, train or
  * ferry, this morning's hotel (check-out) before the journeys and tonight's after them; on today the
@@ -234,13 +255,14 @@ export const isStarred = (e: Entry) => e.stage !== 'idea';
  * nearest first, then the rest nearest first. "Next" is the first Planned timed entry on the day
  * that has not started (on today only; on another day, the day's first).
  */
-export function panelRows(opts: { day: TripDay; entries: Entry[]; origin: LatLng | null; isToday: boolean; nowTime: string; chips: readonly Chip[]; today?: string }): PanelRow[] {
-  const { day, origin, isToday, nowTime, chips } = opts;
+export function panelRows(opts: { day: TripDay; entries: Entry[]; originOf: (to: LatLng) => LatLng | null; isToday: boolean; nowTime: string; chips: readonly Chip[]; today?: string }): PanelRow[] {
+  const { day, originOf, isToday, nowTime, chips } = opts;
   const today = opts.today ?? (isToday ? day.date : '0000-00-00');
   const live = opts.entries.filter((e) => !e.archived_at && !e.parent_entry_id);
   const dist = (e: Entry) => {
     const p = pinOf(e);
-    return origin && p ? metresBetween(origin, p) : null;
+    const from = p && originOf(p);
+    return from && p ? metresBetween(from, p) : null;
   };
   const startOn = (e: Entry) => {
     const s = localStart(e);
