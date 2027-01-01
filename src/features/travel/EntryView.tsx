@@ -17,6 +17,7 @@ import { bufferMinutes, distanceLabel, leaveBy, MODE_ICON, rideApps, shortDurati
 import { usualMode, useTravelTimes } from './useTravelTimes';
 import { Head } from './MenuScreens';
 import { Tap } from './Tap';
+import { durationText } from '@/domain/route';
 import { useMoney } from '@/features/money/money';
 import { PhotoRow } from './PhotoRow';
 import type { EntryPhoto } from './photos';
@@ -47,6 +48,7 @@ export function EntryView({
   onStar,
   onPlan,
   onUnplan,
+  onEdit,
   onWhatsThis,
   onJournal,
   onFind,
@@ -72,6 +74,8 @@ export function EntryView({
   onPlan?: () => void;
   /** Remove the date; the star stays (change request 73). */
   onUnplan?: () => void;
+  /** Opens the Edit page (change request 110). */
+  onEdit?: () => void;
   /** Asks Claude about this place (V3.4). */
   onWhatsThis?: () => void;
   /** Adds a journal moment here (V3.4). */
@@ -178,10 +182,18 @@ export function EntryView({
         if (ev.nativeEvent.contentOffset.y < -70) onBack();
       }}
     >
-      <Tap accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onBack} style={styles.back}>
-        <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
-        <Text style={styles.backText}>List</Text>
-      </Tap>
+      <View style={styles.topLine}>
+        <Tap accessibilityRole="button" accessibilityLabel="Back to the list" onPress={onBack} style={styles.back}>
+          <SymbolView name="chevron.left" size={15} tintColor={t.blue} />
+          <Text style={styles.backText}>List</Text>
+        </Tap>
+        {onEdit ? (
+          <Tap accessibilityRole="button" accessibilityLabel={`Edit ${e.title}`} disabled={busy} onPress={onEdit} style={styles.back}>
+            <SymbolView name="pencil" size={16} tintColor={t.blue} />
+            <Text style={styles.backText}>Edit</Text>
+          </Tap>
+        ) : null}
+      </View>
       <View style={styles.titleRow}>
         <Text style={[styles.title, { flex: 1 }]}>{e.title}</Text>
         {onStar ? (
@@ -224,6 +236,7 @@ export function EntryView({
       {leave ? (
         <Text style={styles.leave}>
           Leave by {fmt(leave)} to {MODE_WORD[usual!.mode]}
+          {e.transport?.transport_mode === 'flight' ? `, to be at the airport ${durationText(bufferMinutes(e))} before` : ''}
         </Text>
       ) : null}
 
@@ -335,6 +348,7 @@ const styles = StyleSheet.create({
   meta: { color: t.sub, fontSize: 15, fontWeight: '600' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
   local: { color: t.ink, fontSize: 16 },
+  topLine: { flexDirection: 'row', justifyContent: 'space-between' },
   leave: { color: t.amber, fontSize: 16, fontWeight: '700' },
   modes: { flexDirection: 'row', gap: 6 },
   mode: {

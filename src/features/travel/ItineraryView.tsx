@@ -88,8 +88,14 @@ export function ItineraryView({
     const time = (hhmm: string) => `${r.fixed ? '' : '~'}${formatTime(hhmm, format)}`;
     const tr = e.transport;
     const lines: string[] = [];
-    if (r.kind === 'check-in') lines.push(`Check in${r.time ? ` ${time(r.time)}` : ''}`);
-    else if (r.kind === 'check-out') lines.push(`Check out${r.time ? ` ${time(r.time)}` : ''}`);
+    if (r.kind === 'check-in') {
+      lines.push(`${r.policy !== undefined && r.policy !== null ? 'Arrive' : 'Check in'}${r.time ? ` ${time(r.time)}` : ''}`);
+      if (r.policy) lines.push(`Check-in from ${formatTime(r.policy.slice(0, 5), format)}`);
+    }
+    else if (r.kind === 'check-out') {
+      lines.push(`${r.policy ? 'Leave' : 'Check out'}${r.time ? ` ${time(r.time)}` : ''}`);
+      if (r.policy) lines.push(`Check-out by ${formatTime(r.policy.slice(0, 5), format)}`);
+    }
     else if (r.kind === 'journey') {
       if (tr?.origin || tr?.destination) lines.push(`${tr?.origin ?? '?'} → ${tr?.destination ?? '?'}${tr?.provider_number ? ` · ${tr.provider_number}` : ''}`);
       if (r.time) lines.push(`Depart ${time(r.time)}${zoneNote(r.zone, date)}`);

@@ -20,7 +20,7 @@ import { formatDate, todayIn } from '@/domain/dates';
 import { weekdayOf } from '@/domain/hours';
 import { localLanguage } from '@/domain/localLanguage';
 import { timeFixed } from '@/domain/timing';
-import { durationText, metresBetween } from '@/domain/route';
+import { durationText, metresBetween, transportQuery } from '@/domain/route';
 import { deviceTimeZone, formatTime, utcToLocal } from '@/domain/time';
 import { draftToPayload, newDraft } from '@/features/entries/draft';
 import { mapTarget } from '@/features/entries/facts';
@@ -39,6 +39,8 @@ import { FarRecheck } from '@/features/maps/FarRecheck';
 import { useMarkBriefingSeen } from '@/features/widget/WidgetKeeper.ios';
 import { widgetMarks } from '@/domain/alertMarks';
 import { useBriefings } from '@/data/alerts';
+import { EditView } from '@/features/travel/EditView';
+import { entryRefs } from '@/features/maps/findAll';
 import { PlanView } from '@/features/travel/PlanView';
 import { useJournal } from '@/data/journal';
 import { stars, withQueued } from '@/domain/journal';
@@ -161,6 +163,7 @@ export default function TripIos() {
   const [asking, setAsking] = useState<{ about: string; at: LatLng | null; entryId?: string } | null>(null);
   const [moment, setMoment] = useState<MomentStart | null>(null);
   const [planFor, setPlanFor] = useState<Entry | null>(null);
+  const [editing, setEditing] = useState<Entry | null>(null);
   const [settings, setSettings] = useTravelSettings();
   const qc = useQueryClient();
   const view = settings.view;
@@ -311,8 +314,15 @@ export default function TripIos() {
   const findPin = async (e: Entry) => {
     if (offline) return Alert.alert('No connection', 'Finding a place needs a connection. Try again when you are online.');
     try {
-      const list = (await findPlaces(mapTarget(e, townOf(e)).query, e.place_id === day?.place_id ? centreOf(dayPins) : null)).slice(0, 4);
-      if (!list.length) return Alert.alert('Nothing found', `Google found no place for "${e.title}". Give it a fuller name or an address on the website.`);
+      // A flight, train or ferry is found by where it leaves from (change request 110).
+      const tr = e.transport;
+      const from = tr ? transportQuery(tr.origin, tr.transport_mode) : null;
+      const list = (
+        from
+          ? await findPlaces(from, null, tr!.transport_mode === 'flight' ? 'airport' : tr!.transport_mode === 'train' ? 'train_station' : null)
+          : await findPlaces(mapTarget(e, townOf(e)).query, e.place_id === day?.place_id ? centreOf(dayPins) : null)
+      ).slice(0, 4);
+      if (!list.length) return Alert.alert('Nothing found', `Google found no place for "${e.title}". Tap Edit to give it a fuller name or an address.`);
       const options = [...list.map((f) => (f.address.startsWith(f.name) ? f.address : `${f.name}, ${f.address}`)), 'Cancel'];
       ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: list.length, title: `Which place is "${e.title}"?` }, (i) => {
         if (i < list.length) change(pinPayload(e, context(), list[i]));
@@ -598,7 +608,8 @@ export default function TripIos() {
                 onUnplan={canPlan(row.entry) ? () => change(unplanPayload(row.entry, context())) : undefined}
                 onWhatsThis={() => setAsking({ about: row.entry.title, at: pinOf(row.entry), entryId: row.entry.id })}
                 onJournal={row.entry.stay || row.entry.transport ? undefined : () => setMoment({ entryId: row.entry.id, at: pinOf(row.entry) })}
-                onFind={row.entry.transport ? undefined : () => void findPin(row.entry)}
+                onEdit={() => setEditing(row.entry)}
+                onFind={row.entry.transport && !row.entry.transport.origin ? undefined : () => void findPin(row.entry)}
                 town={townOf(row.entry)}
                 moments={journalLines(row.entry.id)}
                 photos={ownPhotos(row.entry.id)}
@@ -827,6 +838,19 @@ export default function TripIos() {
         onUnplan={() => planFor && change(unplanPayload(planFor, context()), () => setPlanFor(null))}
         onClose={() => setPlanFor(null)}
       />
+      {editing ? (
+        <EditView
+          key={editing.id}
+          entry={editing}
+          ctx={context()}
+          refs={entryRefs(editing, live, days, places)}
+          today={(today >= (days[0]?.date ?? '') ? pickDay(days, today)?.date : days[0]?.date) ?? today}
+          offline={offline}
+          saving={save.isPending}
+          onSave={(r) => change(r, () => setEditing(null))}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
       <SettingsView
         visible={screen === 'settings'}
         settings={settings}

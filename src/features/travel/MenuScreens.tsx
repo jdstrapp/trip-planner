@@ -18,6 +18,7 @@ import { offlineSavedAt } from './offlineSync';
 import { APP_NAMES, type DirectionsApp, type TravelSettings } from './settings';
 import { t } from './theme';
 import { bookingList, dayOfTrip, weeksOf } from './travel';
+import { ActionRow, ChoiceRow, Group, Inside } from './SettingRows';
 import { Tap } from './Tap';
 import { useMoney } from '@/features/money/money';
 
@@ -300,25 +301,7 @@ export function TripDaysView({
   );
 }
 
-export function Choice<T extends string>({ value, options, onChange }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
-  return (
-    <View style={styles.row}>
-      {options.map((o) => (
-        <Tap
-          key={o.value}
-          accessibilityRole="button"
-          accessibilityState={{ selected: value === o.value }}
-          onPress={() => onChange(o.value)}
-          style={[styles.chip, value === o.value && styles.chipOn]}
-        >
-          <Text style={[styles.chipText, value === o.value && styles.chipTextOn]}>{o.label}</Text>
-        </Tap>
-      ))}
-    </View>
-  );
-}
-
-/** Menu > Settings: directions app, units, and the offline copy. */
+/** Menu > Settings (redesigned with change request 105): grouped rows, each with its current choice. */
 export function SettingsView({
   visible,
   settings,
@@ -339,31 +322,25 @@ export function SettingsView({
   useEffect(() => {
     if (visible) void offlineSavedAt().then(setSavedAt);
   }, [visible]);
-  const fmt = (iso: string) =>
-    new Date(iso).toLocaleString(undefined, {
-      month: 'short',
-      day: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-    });
+  const fmt = (iso: string) => {
+    const d = new Date(iso);
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    return d.toDateString() === new Date().toDateString() ? `today, ${time}` : `${d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}, ${time}`;
+  };
   return (
     <MenuPage visible={visible} title="Settings" onClose={onClose}>
       {extra}
-      <Card>
-        <Head icon="map">DIRECTIONS APP</Head>
-        <Choice<DirectionsApp>
+      <Group icon="map" title="MAPS AND DISTANCES" note={settings.directionsApp === 'waze' ? 'Waze has no walking or transit: it drives.' : null}>
+        <ChoiceRow<DirectionsApp>
+          icon="arrow.triangle.turn.up.right.diamond"
+          label="Directions app"
           value={settings.directionsApp}
           onChange={(v) => onChange({ directionsApp: v })}
-          options={(Object.keys(APP_NAMES) as DirectionsApp[]).map((k) => ({
-            value: k,
-            label: APP_NAMES[k],
-          }))}
+          options={(Object.keys(APP_NAMES) as DirectionsApp[]).map((k) => ({ value: k, label: APP_NAMES[k] }))}
         />
-        <Text style={styles.note}>Walk, Transit and Car open this app. Waze has no transit or walking: it drives.</Text>
-      </Card>
-      <Card>
-        <Head icon="ruler">DISTANCES</Head>
-        <Choice
+        <ChoiceRow
+          icon="ruler"
+          label="Distances"
           value={settings.units}
           onChange={(v) => onChange({ units: v })}
           options={[
@@ -371,10 +348,11 @@ export function SettingsView({
             { value: 'mi', label: 'Miles' },
           ]}
         />
-      </Card>
-      <Card>
-        <Head icon="photo">GOOGLE PHOTOS</Head>
-        <Choice
+      </Group>
+      <Group icon="photo" title="PHOTOS" note="Used where Wikimedia has no free photo. Each one is billed to the Google Maps account.">
+        <ChoiceRow
+          icon="photo.on.rectangle"
+          label="Google photos"
           value={settings.googlePhotos}
           onChange={(v) => onChange({ googlePhotos: v })}
           options={[
@@ -383,29 +361,21 @@ export function SettingsView({
             { value: 'off', label: 'Off' },
           ]}
         />
-        <Text style={styles.note}>
-          Free Wikimedia photos always show when online. Google photos fill in for places Wikimedia lacks, such as restaurants; each one is billed to the Google Maps account.
-        </Text>
-      </Card>
-      <Card>
-        <Head icon="arrow.down.circle">OFFLINE COPY</Head>
-        <Text style={styles.sub}>
-          {savedAt
-            ? `Saved on this phone ${fmt(savedAt)}. Your bookings, confirmation numbers and local addresses stay. Google's addresses, hours and pins stay until ${fmt(googleUntil(savedAt).toISOString())}, then return when the phone is online.`
-            : 'Not saved yet: open a trip while online.'}
-        </Text>
-        <Tap
-          accessibilityRole="button"
+      </Group>
+      <Group icon="arrow.down.circle" title="AVAILABLE OFFLINE" note={savedAt ? `Without a connection, Google's addresses, hours and pins last until ${fmt(googleUntil(savedAt).toISOString())}. Everything else stays.` : 'Open a trip while online to save it on this iPhone.'}>
+        <Inside icon="iphone" label="Trips on this iPhone" value={savedAt ? `Saved ${fmt(savedAt)}` : 'Not saved yet'} />
+        <ActionRow
+          icon="arrow.clockwise"
+          label="Update now"
           onPress={() => {
             onRefresh();
             setTimeout(() => void offlineSavedAt().then(setSavedAt), 3000);
           }}
-          style={[styles.chip, styles.chipOn, { alignSelf: 'flex-start' }]}
-        >
-          <Text style={[styles.chipText, styles.chipTextOn]}>Update now</Text>
-        </Tap>
-      </Card>
-      <AboutCard />
+        />
+      </Group>
+      <Group icon="info.circle" title="ABOUT">
+        <Inside icon="suitcase" label="Version" value={`${Application.nativeApplicationVersion ?? '?'} (${Application.nativeBuildVersion ?? '?'})`} />
+      </Group>
     </MenuPage>
   );
 }
@@ -474,19 +444,6 @@ export function GuideView({
         </Card>
       ))}
     </MenuPage>
-  );
-}
-
-/** At the end of Settings (change requests 46 and 101): the version and build number, read from the installed app. */
-function AboutCard() {
-  const version = Application.nativeApplicationVersion ?? '?';
-  const build = Application.nativeBuildVersion ?? '?';
-  return (
-    <Card>
-      <Head icon="info.circle">ABOUT</Head>
-      <Text style={styles.title} selectable>{`${Application.applicationName ?? 'Trip Planner'} ${version} (${build})`}</Text>
-      <Text style={styles.note}>The number in brackets is the build, as TestFlight shows it.</Text>
-    </Card>
   );
 }
 

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { Entry, TripDay } from '../src/data/models';
 import type { DraftContext } from '../src/features/entries/draft';
-import { canPlan, pinPayload, planPayload, starPayload, unplanPayload } from '../src/features/travel/edits';
+import { entryToDraft } from '../src/features/entries/draft';
+import { canPlan, editPayload, pinPayload, planPayload, starPayload, unplanPayload, withCheckOut, withDate, withDeparture, withStart } from '../src/features/travel/edits';
 
 // Made-up test trip (not the owner's real plans): Lisbon May 1–3, 2030; home is Toronto.
 const days: TripDay[] = ['2030-05-01', '2030-05-02', '2030-05-03'].map((date) => ({ id: `d-${date}`, trip_id: 't1', date, place_id: 'lis', night_covered: true }));
@@ -120,5 +121,59 @@ describe('putting an entry on the map (change request 86)', () => {
     const f = { address: '290 Bremner Blvd, Toronto', lat: 43.64, lng: -79.38, placeId: 'ChIJx' };
     expect(ok(pinPayload(entry({ pin_status: 'missing', stage: 'idea' }), ctx, f))).toMatchObject({ address: f.address, latitude: 43.64, longitude: -79.38, pin_status: 'verified', stage: 'idea', address_lookup: { google: f.address, place_id: 'ChIJx', flag: null } });
     expect(ok(pinPayload(entry({ pin_status: 'missing', address: 'by the station' }), ctx, f))).toMatchObject({ address: 'by the station', pin_status: 'verified' });
+  });
+});
+
+describe('the Edit page (change request 110)', () => {
+  const stayOf = (p: Partial<NonNullable<Entry['stay']>> = {}) => ({ check_in_day: '2030-05-01', check_in_time: '15:00', nights: 2, check_out_time: '11:00', accommodation_name: null, place_name: 'Lisbon', country: null, breakfast_included: false, ...p });
+  const edit = (e: Entry, change: (d: ReturnType<typeof entryToDraft>) => ReturnType<typeof entryToDraft>, now?: Date) => {
+    const before = entryToDraft(e, ctx);
+    return ok(editPayload(before, change(before), ctx, now));
+  };
+
+  it("saves your own leaving time beside the hotel's rule, in the place's time", () => {
+    const e = entry({ type: 'Stay', stay: stayOf() });
+    const p = edit(e, (d) => ({ ...d, stay: { ...d.stay!, planned_departure_time: '06:00' } }));
+    // Lisbon is UTC+1 in May.
+    expect([p.end_at, p.end_time_zone, p.stay!.check_out_time]).toEqual(['2030-05-03T05:00:00.000Z', 'Europe/Lisbon', '11:00']);
+  });
+
+  it('sets the nights from the check-out day, one at least', () => {
+    const d = entryToDraft(entry({ type: 'Stay', stay: stayOf() }), ctx);
+    expect(withCheckOut(d, '2030-05-04').stay!.nights).toBe('3');
+    expect(withCheckOut(d, '2030-05-01').stay!.nights).toBe('1');
+  });
+
+  it('does not move a cancellation deadline when the hotel gets a time zone', () => {
+    const deadline = { deadline_at: '2030-04-30T03:59:00.000Z', deadline_time_zone: 'America/Toronto', description: null, penalty_text: null };
+    const e = entry({ type: 'Stay', stay: stayOf(), start_at: '2030-05-01T14:00:00Z', start_time_zone: 'Europe/Lisbon', deadlines: [deadline] as Entry['deadlines'] });
+    expect(edit(e, (d) => ({ ...d, notes: 'Late arrival' })).deadlines).toEqual([deadline]);
+  });
+
+  it("moves a journey's arrival with its departure day, and keeps the time zones", () => {
+    const e = entry({
+      type: 'Getting around',
+      transport: { transport_mode: 'flight', origin: 'LIS', destination: 'YYZ', departure_at: '2030-05-02T22:00:00Z', departure_time_zone: 'Europe/Lisbon', arrival_at: '2030-05-03T06:00:00Z', arrival_time_zone: 'America/Toronto', provider_number: null, seats: null, route_reference: null },
+    });
+    const p = edit(e, (d) => withDeparture(d, '2030-05-03', ctx));
+    expect([p.transport!.departure_at, p.transport!.arrival_at]).toEqual(['2030-05-03T22:00:00.000Z', '2030-05-04T06:00:00.000Z']);
+  });
+
+  it("gives a first time the place's time zone, and a date makes it Planned", () => {
+    const p = edit(entry({ stage: 'idea' }), (d) => withStart(withDate(d, '2030-05-02'), '10:00'));
+    expect([p.start_at, p.start_time_zone, p.stage]).toEqual(['2030-05-02T09:00:00.000Z', 'Europe/Lisbon', 'planned']);
+  });
+
+  it('clears the times with the date, and completes a typed link', () => {
+    const e = entry({ start_at: '2030-05-02T09:00:00Z', start_time_zone: 'Europe/Lisbon', end_at: '2030-05-02T10:00:00Z', end_time_zone: 'Europe/Lisbon' });
+    const p = edit(e, (d) => ({ ...withDate(d, ''), website: 'example.com/menu' }));
+    expect([p.start_at, p.end_at, p.day_id, p.stage, p.website]).toEqual([null, null, null, 'shortlisted', 'https://example.com/menu']);
+  });
+
+  it('plans a Done entry again only when it moves ahead', () => {
+    const e = entry({ stage: 'done', day_id: 'd-2030-05-01' });
+    const now = new Date('2030-05-02T12:00:00Z');
+    expect(edit(e, (d) => ({ ...d, notes: 'x' }), now).stage).toBe('done');
+    expect(edit(e, (d) => withDate(d, '2030-05-03'), now).stage).toBe('planned');
   });
 });

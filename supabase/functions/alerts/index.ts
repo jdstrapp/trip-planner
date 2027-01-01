@@ -21,6 +21,7 @@ import { corsHeaders } from '../maps/logic.ts';
 import { sameSecret } from '../gcal/logic.ts';
 import {
   addDays,
+  airPeak,
   buildDaily,
   buildWeekly,
   dayPlan,
@@ -30,6 +31,7 @@ import {
   wallClock,
   watchingAlerts,
   type BEntry,
+  type Air,
   type BriefingBody,
   type BTrip,
   type ClaudeDaily,
@@ -215,6 +217,36 @@ function placesAround(l: Loaded, date: string, during: boolean): PlaceRow[] {
   return found.length ? found : l.places.slice(0, 1);
 }
 
+/** What the trip's last briefing said (Claude's lines only), for the next one not to repeat. */
+async function toldBefore(tripId: string): Promise<string[]> {
+  const { data } = await admin.from('briefings').select('body').eq('trip_id', tripId).eq('status', 'ready').not('model', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+  const sections = ((data as { body?: BriefingBody } | null)?.body?.sections ?? []).filter((s) => s.key !== 'weather');
+  return sections.flatMap((s) => s.items.filter((i) => i.ai).map((i) => `${s.title}: ${i.text.slice(0, 240)}`)).slice(0, 30);
+}
+
+/**
+ * The day's air quality in each place, from Open-Meteo (no key; CC BY 4.0). It gets only the place's
+ * position to about 10 km: a hotel's pin there, rounded. A place without one, or no answer, is left out.
+ */
+async function airFor(l: Loaded, places: PlaceRow[], date: string): Promise<Air[]> {
+  const found = await Promise.all(
+    places.map(async (p): Promise<Air | null> => {
+      const here = l.entries.filter((e) => !e.archived_at && (e as BEntry & { place_id?: string | null }).place_id === p.id && e.latitude != null && e.longitude != null && !e.transport);
+      const at = here.find((e) => e.stay) ?? here[0];
+      if (!at) return null;
+      try {
+        const data = await getJson(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${at.latitude!.toFixed(1)}&longitude=${at.longitude!.toFixed(1)}&hourly=us_aqi&timezone=auto&start_date=${date}&end_date=${date}`);
+        const aqi = airPeak(data, date);
+        return aqi == null ? null : { place: p.name, aqi };
+      } catch (e) {
+        console.error('air quality', p.name, e);
+        return null;
+      }
+    }),
+  );
+  return found.filter((a): a is Air => !!a);
+}
+
 async function writeBriefing(l: Loaded, due: DueBriefing, opts: { replace?: boolean } = {}): Promise<{ id: string; pushed: number } | null> {
   const { trip } = l;
   if (opts.replace) await admin.from('briefings').delete().eq('trip_id', trip.id).eq('kind', due.kind).eq('for_date', due.forDate);
@@ -229,6 +261,7 @@ async function writeBriefing(l: Loaded, due: DueBriefing, opts: { replace?: bool
     throw error;
   }
   const id = (row as { id: string }).id;
+  const told = await toldBefore(trip.id);
   let body: BriefingBody;
   let note: string | null = null;
   try {
@@ -247,6 +280,7 @@ async function writeBriefing(l: Loaded, due: DueBriefing, opts: { replace?: bool
               hotel: hotel ? hotel.stay!.accommodation_name || hotel.title : null,
               hotelPoint: hotel?.latitude != null && hotel.longitude != null ? { lat: hotel.latitude, lng: hotel.longitude } : null,
               plan: dayPlan(l.entries, due.forDate).map((p) => `${p.time ?? ''} ${p.text}`.trim()),
+              told,
             }),
             8,
           );
@@ -256,13 +290,13 @@ async function writeBriefing(l: Loaded, due: DueBriefing, opts: { replace?: bool
           console.error('briefing research failed', trip.id, e);
         }
       }
-      body = buildDaily({ forDate: due.forDate, place: places[0]?.name ?? null, entries: l.entries, homeZone: trip.home_time_zone, claude });
+      body = buildDaily({ air: await airFor(l, places, due.forDate), forDate: due.forDate, place: places[0]?.name ?? null, entries: l.entries, homeZone: trip.home_time_zone, claude });
     } else {
       let claude: ClaudeWeekly | null = null;
       if (anthropic) {
         try {
           const notes = await research(
-            weeklyResearchPrompt({ date: due.forDate, tripName: trip.name, start: trip.exact_start_date!, end: trip.exact_end_date!, places: l.places.map((p) => ({ name: p.name, country: p.country, first: p.first_day, last: p.last_day })) }),
+            weeklyResearchPrompt({ date: due.forDate, tripName: trip.name, start: trip.exact_start_date!, end: trip.exact_end_date!, places: l.places.map((p) => ({ name: p.name, country: p.country, first: p.first_day, last: p.last_day })), told }),
             10,
           );
           claude = await format<ClaudeWeekly>(WEEKLY_SCHEMA, weeklyFormatPrompt(notes));

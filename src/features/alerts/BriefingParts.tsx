@@ -3,7 +3,7 @@
 // both work. AI-written parts are marked; every item keeps its source links.
 import * as Clipboard from 'expo-clipboard';
 import { useState, type ReactNode } from 'react';
-import { Linking, Platform, Pressable, Share, StyleSheet, Switch, Text, View, type ColorValue } from 'react-native';
+import { Linking, Platform, Pressable, Share, StyleSheet, Text, View, type ColorValue } from 'react-native';
 
 import type { Briefing, TripAlert } from '@/data/alerts';
 import { briefingText, type BItem } from '@/domain/briefing';
@@ -37,16 +37,14 @@ function ItemRow({ item, p }: { item: BItem; p: Palette }) {
   );
 }
 
-/** The briefing's sections, Ask the hotel, and Copy and Share (deadlines and prices left out unless switched on). */
+/** The briefing's sections, Ask the hotel, and Copy and Share (everything shown, deadlines and payments too: change request 107). */
 export function BriefingBodyView({ briefing, p, icons }: { briefing: Briefing; p: Palette; /** The iPhone's symbols for the buttons. */ icons?: { copy: ReactNode; copied: ReactNode; share: ReactNode } }) {
-  const [includePrivate, setIncludePrivate] = useState(false);
   const [copied, setCopied] = useState(false);
   const body = briefing.body;
   if (briefing.status === 'writing') return <Text style={[styles.note, { color: p.mute }]}>Being written: news and weather take a minute or two.</Text>;
   if (briefing.status === 'failed') return <Text style={[styles.note, { color: p.mute }]}>{briefing.error ?? 'This briefing could not be written.'}</Text>;
   const sections = body.sections ?? [];
-  const text = () => briefingText(body, briefing.title, { includePrivate });
-  const hasPrivate = sections.some((s) => s.private);
+  const text = () => briefingText(body, briefing.title);
   const ai = sections.some((s) => s.items.some((i) => i.ai));
   return (
     <View style={styles.body}>
@@ -92,12 +90,6 @@ export function BriefingBodyView({ briefing, p, icons }: { briefing: Briefing; p
             {icons?.share}
             <Text style={[styles.btnText, { color: p.accent }]}>Share</Text>
           </Pressable>
-        ) : null}
-        {hasPrivate ? (
-          <View style={styles.switch}>
-            <Switch value={includePrivate} onValueChange={setIncludePrivate} accessibilityLabel="Include deadlines and payments when copying or sharing" />
-            <Text style={[styles.switchText, { color: p.sub }]}>Include deadlines and payments</Text>
-          </View>
         ) : null}
       </View>
     </View>
@@ -156,8 +148,6 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 },
   btn: { minHeight: 44, paddingHorizontal: 16, borderRadius: 12, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 7, justifyContent: 'center' },
   btnText: { fontSize: 15, fontWeight: '600' },
-  switch: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  switchText: { fontSize: 13 },
   alert: { borderRadius: 14, borderWidth: 1, padding: 12, gap: 6 },
   alertTitle: { fontSize: 16, fontWeight: '700', lineHeight: 22 },
 });

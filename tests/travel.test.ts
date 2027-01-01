@@ -127,7 +127,12 @@ describe('leave by', () => {
     expect(leaveBy('00:10', 20, 5)).toBeNull();
   });
   it('keeps more time in hand for flights and trains', () => {
-    expect(bufferMinutes(entry({ transport: { transport_mode: 'flight' } as Entry['transport'] }))).toBe(120);
+    expect(bufferMinutes(entry({ transport: { transport_mode: 'flight' } as Entry['transport'] }))).toBe(180);
+    const fly = (from: string, to: string, meta = {}) => bufferMinutes(entry({ custom_metadata: meta, transport: { transport_mode: 'flight', departure_time_zone: from, arrival_time_zone: to } as Entry['transport'] }));
+    expect(fly('Asia/Taipei', 'Asia/Ho_Chi_Minh')).toBe(180);
+    // Within one country, even across time zones.
+    expect(fly('America/Toronto', 'America/Vancouver')).toBe(120);
+    expect(fly('Asia/Taipei', 'Asia/Ho_Chi_Minh', { airport_minutes: 90 })).toBe(90);
     expect(bufferMinutes(entry({ transport: { transport_mode: 'train' } as Entry['transport'] }))).toBe(20);
     expect(bufferMinutes(entry({ type: 'Restaurants' }))).toBe(5);
   });

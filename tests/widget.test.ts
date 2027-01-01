@@ -37,6 +37,12 @@ describe('the Home Screen widget', () => {
     expect(shown(list, '2027-02-17T12:30:00Z')).toMatchObject({ name: 'Nothing more planned' });
   });
 
+  it('shows your own leaving time before the check-out rule (change request 110)', () => {
+    const early = { ...stay('Old Quarter', '2027-02-16', 2, '11:00:00'), end_at: '2027-02-17T23:00:00Z', end_time_zone: VN }; // 06:00
+    const list = widgetTimeline({ trip, entries: [early], now: new Date('2027-02-17T18:00:00Z'), format: '24h', units: 'km', zoneOn });
+    expect(list[0].props.hotelLabel).toBe('LEAVE 06:00');
+  });
+
   it('shows the hotel to leave until check-out, then the next one', () => {
     const list = at('2027-02-17T18:00:00Z'); // 01:00 on the 18th
     expect(list[0].props).toMatchObject({ hotelLabel: 'CHECK OUT BY 11:00', hotel: 'Old Quarter' });

@@ -6,6 +6,7 @@ import type { Entry, TripDay } from '@/data/models';
 import { addDays, daysBetween, formatDate } from './dates';
 import { durationText, metresBetween } from './route';
 import { formatTime, localToUtc, utcToLocal, type TimeFormat } from './time';
+import { stayTimesOf } from './calendar';
 import { bufferMinutes, isPlannedStage, localWhen, type WhenEntry } from './when';
 
 export type WidgetProps = {
@@ -130,7 +131,9 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
   const dateAt = (at: string) => days.filter((d) => midnight(d) <= at).pop() ?? first;
 
   // Without a check-out time saved, the hotel shows until noon and no time is given.
-  const outTime = (e: Entry) => (e.stay?.check_out_time ? e.stay.check_out_time.slice(0, 5) : null);
+  // Your own leaving time comes before the hotel's rule (change request 110).
+  const leaveTime = (e: Entry) => stayTimesOf(e)?.planned_departure_time ?? null;
+  const outTime = (e: Entry) => leaveTime(e) ?? (e.stay?.check_out_time ? e.stay.check_out_time.slice(0, 5) : null);
   const leaving = (d: string) => stays.find((e) => sleeps(e, addDays(d, -1)) && !sleeps(e, d)) ?? null;
   const outAt = (e: Entry, d: string) => localToUtc(d, outTime(e) ?? '12:00', e.start_time_zone ?? zoneOn(addDays(d, -1)));
 
@@ -178,7 +181,7 @@ export function widgetTimeline(opts: { trip: WidgetTrip; entries: Entry[]; now: 
       detail: until > 1 ? (base ? `First: ${base.title}` : '') : metres != null ? `${km(metres)} from your hotel` : route,
       url: link(until > 1 ? null : base),
       goUrl: until <= 1 && base && (a || base.address) ? link(base, true) : '',
-      hotelLabel: hotel ? (morning ? (outTime(morning) ? `CHECK OUT BY ${formatTime(outTime(morning)!, format).toUpperCase()}` : 'CHECK OUT TODAY') : 'TONIGHT') : '',
+      hotelLabel: hotel ? (morning ? (outTime(morning) ? `${leaveTime(morning) ? 'LEAVE' : 'CHECK OUT BY'} ${formatTime(outTime(morning)!, format).toUpperCase()}` : 'CHECK OUT TODAY') : 'TONIGHT') : '',
       hotel: hotel ? hotel.stay!.accommodation_name || hotel.title : '',
       hotelUrl: hotel ? link(hotel) : '',
       leave: leg && leaveAt ? `Leave by ${formatTime(utcToLocal(leaveAt, next!.when.zone).time, format)} · ${durationText(Math.ceil(leg.minutes))} ${MODE_WORDS[leg.mode]}` : '',

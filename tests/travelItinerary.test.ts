@@ -109,6 +109,13 @@ describe('iPhone Itinerary (V3.2)', () => {
     ]);
   });
 
+  it("shows your own leaving time, with the hotel's rule beside it (change request 110)", () => {
+    const early = { ...hotel, end_at: '2030-02-16T22:00:00Z', end_time_zone: 'Asia/Taipei' };
+    const out = itineraryDays(days, [early])[2].rows[0];
+    expect([out.kind, out.time, out.policy]).toEqual(['check-out', '06:00', '11:00']);
+    expect(itineraryDays(days, [hotel])[2].rows[0].policy).toBeNull();
+  });
+
   it('gives a journey both ends, and marks fixed, planned and booked', () => {
     const f = list[2].rows[0];
     expect(f.arrive).toEqual({ date: '2030-02-17', time: '11:05', zone: 'Asia/Ho_Chi_Minh' });

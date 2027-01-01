@@ -5,8 +5,9 @@
 // tests/travelEdits.test.ts. Saving needs a connection.
 import type { Entry } from '@/data/models';
 import { chosen } from '@/domain/addressCheck';
+import { addDays, daysBetween, isIsoDate } from '@/domain/dates';
 import { localToUtc, utcToLocal } from '@/domain/time';
-import { draftToPayload, entryToDraft, type DraftContext, type DraftResult } from '@/features/entries/draft';
+import { draftToPayload, entryToDraft, type DraftContext, type DraftResult, type EntryDraft } from '@/features/entries/draft';
 import { stageAfterDateChange, toggleStar, unscheduledDraft } from '@/features/entries/panel';
 
 /** Stays and journeys keep their own dates; Plan is for everything else. */
@@ -43,4 +44,49 @@ export function pinPayload(e: Entry, ctx: DraftContext, f: { address: string; la
 export function unplanPayload(e: Entry, ctx: DraftContext): DraftResult {
   const before = entryToDraft(e, ctx);
   return draftToPayload(unscheduledDraft(before), ctx, before);
+}
+
+// The Edit page (change request 110): one draft, saved in one go with the website's rules.
+
+/** A new date, keeping how long it lasts: a later end day moves with it. Without a date, no times. */
+export function withDate(d: EntryDraft, date: string): EntryDraft {
+  if (!date) return { ...d, date: '', start_time: '', end_date: '', end_time: '' };
+  const end_date = isIsoDate(d.date) && isIsoDate(d.end_date) ? addDays(d.end_date, daysBetween(d.date, date)) : d.end_date;
+  return { ...d, date, end_date };
+}
+
+/** A new start time; without one there is no end either. */
+export const withStart = (d: EntryDraft, start_time: string): EntryDraft => ({ ...d, start_time, ...(start_time ? {} : { end_time: '', end_date: '' }) });
+
+/**
+ * A journey's new departure day: the arrival moves with it. A leg without a time yet takes the time
+ * zone of the trip's place that day.
+ */
+export function withDeparture(d: EntryDraft, date: string, ctx: DraftContext): EntryDraft {
+  const t = d.transport!;
+  const arr = isIsoDate(t.dep_date) && isIsoDate(t.arr_date) ? addDays(t.arr_date, daysBetween(t.dep_date, date)) : t.arr_date;
+  return { ...d, transport: { ...t, dep_date: date, arr_date: arr, dep_zone: t.dep_time ? t.dep_zone : (ctx.zoneOn?.(date) ?? t.dep_zone) } };
+}
+
+/** A hotel's new check-out day: at least one night. */
+export function withCheckOut(d: EntryDraft, date: string): EntryDraft {
+  const st = d.stay!;
+  return { ...d, stay: { ...st, nights: String(Math.max(1, daysBetween(st.check_in_day, date))) } };
+}
+
+/** "example.com" typed on a phone is a link. */
+const link = (v: string) => (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v.trim()) ? `https://${v.trim()}` : v);
+
+/** Saves the page. The stage follows the date as elsewhere; a Done entry moved ahead is Planned again. */
+export function editPayload(before: EntryDraft, draft: EntryDraft, ctx: DraftContext, now = new Date()): DraftResult {
+  let d: EntryDraft = { ...draft, website: link(draft.website) };
+  const plain = !d.stay && !d.transport;
+  // A first time takes the time zone of the trip's place that day, as in Date and time.
+  if (plain && d.date && d.start_time && !before.start_time) d = { ...d, zone: ctx.zoneOn?.(d.date) ?? d.zone };
+  d = stageAfterDateChange(before, d);
+  if (plain && d.stage === 'done' && d.date && (d.date !== before.date || d.start_time !== before.start_time)) {
+    const ahead = d.start_time ? localToUtc(d.date, d.start_time, d.zone) > now.toISOString() : d.date > utcToLocal(now.toISOString(), d.zone).date;
+    if (ahead) d = { ...d, stage: 'planned' };
+  }
+  return draftToPayload(d, ctx, before);
 }

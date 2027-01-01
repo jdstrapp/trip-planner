@@ -12,6 +12,7 @@ import { BriefingBodyView, CATEGORY, SEVERITY, type Palette } from '@/features/a
 import { disableNearby, enableNearby, nearbyState, type NearbyState } from '@/features/alerts/nearby';
 import { enablePush, pushState, type PushState } from '@/features/alerts/push';
 import { DayLine } from './DayLine';
+import { ActionRow, Group, Inside, SwitchRow } from './SettingRows';
 import { Card, Head, MenuPage } from './MenuScreens';
 import { useSideSwipe } from './swipe';
 import { Tap } from './Tap';
@@ -91,7 +92,7 @@ function AlertBox({ alert: a, onDismiss }: { alert: TripAlert; onDismiss: (dismi
   );
 }
 
-const SPOKEN = { prev: 'Previous briefing', next: 'Next briefing', pick: 'Choose a briefing or an alert', swipe: 'Swipe left or right to change briefing' };
+const SPOKEN = { prev: 'Previous briefing', next: 'Next briefing', pick: 'Choose a briefing or an alert', swipe: 'Swipe left or right to change briefing', last: 'Latest briefing' };
 
 /**
  * Menu > Briefings and alerts (change request 102): one briefing at a time, with the current alerts
@@ -186,9 +187,9 @@ export function AlertsView({ visible, tripId, onClose }: { visible: boolean; tri
         onPrev={older}
         onNext={newer}
         onPick={() => setPicking(true)}
+        onLast={at > 0 ? () => (setAlertId(null), setChosen(null)) : undefined}
         spoken={SPOKEN}
       />
-      {at > 0 ? <Btn primary icon="arrow.forward.to.line" label="Latest briefing" onPress={() => (setAlertId(null), setChosen(null))} /> : null}
       <View style={{ gap: 12 }} {...swipe}>
         {live.map((a) => (
           <AlertBox key={a.id} alert={a} onDismiss={(d) => onDismiss('trip_alerts', a.id, d)} />
@@ -241,17 +242,17 @@ export function AlertsView({ visible, tripId, onClose }: { visible: boolean; tri
   );
 }
 
-const PUSH_TEXT: Record<PushState, string> = {
-  on: 'On: briefings and urgent alerts arrive on this phone.',
-  off: 'Off. Turn on to get briefings and urgent alerts.',
-  denied: 'Turned off in the iPhone Settings app: Settings > Trip Planner > Notifications.',
-  unavailable: 'Not available on this device.',
+const PUSH_TEXT: Record<PushState, string | null> = {
+  on: null,
+  off: 'Briefings and urgent alerts on this iPhone.',
+  denied: "Turned off in the iPhone's Settings > Trip Planner > Notifications.",
+  unavailable: 'Notifications are not available on this device.',
 };
 const NEARBY_TEXT: Record<NearbyState, string> = {
-  on: 'On: a note when you are near a place on your list that is open now, once a day per place. Your location stays on this phone.',
-  off: 'Off. Needs location set to Always; your location stays on this phone.',
-  denied: 'Location is off for Trip Planner: Settings > Trip Planner > Location > Always.',
-  unavailable: 'Not available on this device.',
+  on: 'Once a day per place on your list that is near you and open. Your location stays on this iPhone.',
+  off: 'Nearby alerts need location set to Always. Your location stays on this iPhone.',
+  denied: "For nearby alerts: the iPhone's Settings > Trip Planner > Location > Always.",
+  unavailable: 'Nearby alerts are not available on this device.',
 };
 
 /** Settings > Notifications: push on, a test, and nearby alerts on or off. */
@@ -274,45 +275,42 @@ export function NotificationsCard({ visible }: { visible: boolean }) {
       setBusy(false);
     }
   };
+  const off = (x: PushState | NearbyState | null) => x === 'denied' || x === 'unavailable';
   return (
-    <Card>
-      <Head icon="bell">NOTIFICATIONS</Head>
-      <Text style={styles.sub}>{push ? PUSH_TEXT[push] : ' '}</Text>
-      <View style={styles.row}>
-        {push === 'off' ? <Btn primary icon="bell.badge" label="Turn on" disabled={busy} onPress={() => void run(async () => setPush(await enablePush()))} /> : null}
-        {push === 'on' ? (
-          <Btn
-            icon="paperplane"
-            label="Send a test"
-            disabled={busy}
-            onPress={() =>
-              void run(async () => {
-                const r = await sendTestPush();
-                Alert.alert('Test sent', r.sent ? 'It should arrive in a few seconds.' : 'No phone is registered yet. Close and reopen the app, then try again.');
-              })
-            }
-          />
-        ) : null}
-      </View>
-      <Head icon="location">NEARBY ALERTS</Head>
-      <Text style={styles.sub}>{near ? NEARBY_TEXT[near] : ' '}</Text>
-      <View style={styles.row}>
-        {near === 'off' ? <Btn primary icon="location" label="Turn on" disabled={busy} onPress={() => void run(async () => setNear(await enableNearby()))} /> : null}
-        {near === 'on' ? (
-          <Btn
-            icon="bell.slash"
-            label="Turn off"
-            disabled={busy}
-            onPress={() =>
-              void run(async () => {
-                await disableNearby();
-                setNear('off');
-              })
-            }
-          />
-        ) : null}
-      </View>
-    </Card>
+    <Group icon="bell" title="NOTIFICATIONS" note={[push && PUSH_TEXT[push], near && NEARBY_TEXT[near]].filter(Boolean).join('\n')}>
+      {push === 'on' ? (
+        <Inside icon="bell.badge" label="Briefings and alerts" value="On" />
+      ) : (
+        <SwitchRow icon="bell.badge" label="Briefings and alerts" value={false} disabled={busy || !push || off(push)} onChange={(v) => v && void run(async () => setPush(await enablePush()))} />
+      )}
+      <SwitchRow
+        icon="location"
+        label="Nearby places"
+        value={near === 'on'}
+        disabled={busy || !near || off(near)}
+        onChange={(v) =>
+          void run(async () => {
+            if (v) return setNear(await enableNearby());
+            await disableNearby();
+            setNear('off');
+          })
+        }
+      />
+      {off(push) || off(near) ? <ActionRow icon="gear" label="Open iPhone Settings" onPress={() => void Linking.openSettings()} /> : null}
+      {push === 'on' ? (
+        <ActionRow
+          icon="paperplane"
+          label="Send a test"
+          disabled={busy}
+          onPress={() =>
+            void run(async () => {
+              const r = await sendTestPush();
+              Alert.alert('Test sent', r.sent ? 'It should arrive in a few seconds.' : 'No phone is registered yet. Close and reopen the app, then try again.');
+            })
+          }
+        />
+      ) : null}
+    </Group>
   );
 }
 

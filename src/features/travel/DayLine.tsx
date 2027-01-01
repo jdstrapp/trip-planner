@@ -15,6 +15,7 @@ export function DayLine({
   onPrev,
   onNext,
   onPick,
+  onLast,
   spoken = { prev: 'Previous day', next: 'Next day', pick: 'Choose the day', swipe: 'Swipe left or right to change day' },
 }: {
   title: string;
@@ -24,8 +25,10 @@ export function DayLine({
   onPrev: () => void;
   onNext: () => void;
   onPick: () => void;
+  /** » beside ›: straight to the newest (change request 106). Shown only when given. */
+  onLast?: () => void;
   /** VoiceOver's words, when the line is not about a day of the trip. */
-  spoken?: { prev: string; next: string; pick: string; swipe: string };
+  spoken?: { prev: string; next: string; pick: string; swipe: string; last?: string };
 }) {
   const swipe = useMemo(
     () =>
@@ -61,6 +64,11 @@ export function DayLine({
       <Tap accessibilityRole="button" accessibilityLabel={spoken.next} disabled={!hasNext} onPress={onNext} hitSlop={8} style={styles.arrow}>
         <SymbolView name="chevron.right" size={20} weight="semibold" tintColor={hasNext ? t.blue : t.line} />
       </Tap>
+      {onLast ? (
+        <Tap accessibilityRole="button" accessibilityLabel={spoken.last ?? 'Latest'} onPress={onLast} hitSlop={8} style={styles.arrow}>
+          <SymbolView name="chevron.right.2" size={20} weight="semibold" tintColor={t.blue} />
+        </Tap>
+      ) : null}
     </View>
   );
 }

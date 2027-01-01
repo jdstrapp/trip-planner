@@ -27,6 +27,9 @@ export type BEntry = {
   booking_status: string;
   start_at: string | null;
   start_time_zone: string | null;
+  /** A stay: when the owner plans to leave, on the check-out day. */
+  end_at?: string | null;
+  end_time_zone?: string | null;
   archived_at: string | null;
   parent_entry_id: string | null;
   breakfast_of?: string | null;
@@ -151,8 +154,11 @@ export function dayPlan(entries: BEntry[], date: string): PlanLine[] {
     if (!planned(e) || e.breakfast_of) continue;
     if (e.stay) {
       const name = e.stay.accommodation_name || e.title;
-      if (checkOutDay(e.stay) === date) out.push({ time: e.stay.check_out_time, text: `Check out: ${name}`, fixed: true, entryId: e.id });
-      if (e.stay.check_in_day === date) out.push({ time: e.stay.check_in_time, text: `Check in: ${name}`, fixed: true, entryId: e.id });
+      // The owner's own leaving and arriving times come before the hotel's rules (change request 110).
+      const leave = e.end_at && (e.end_time_zone ?? e.start_time_zone) ? local(e.end_at, (e.end_time_zone ?? e.start_time_zone)!) : null;
+      const arrive = e.start_at && e.start_time_zone ? local(e.start_at, e.start_time_zone) : null;
+      if (checkOutDay(e.stay) === date) out.push({ time: leave?.date === date ? leave.time : e.stay.check_out_time, text: `${leave?.date === date ? 'Leave' : 'Check out'}: ${name}`, fixed: true, entryId: e.id });
+      if (e.stay.check_in_day === date) out.push({ time: arrive?.date === date ? arrive.time : e.stay.check_in_time, text: `Check in: ${name}`, fixed: true, entryId: e.id });
       continue;
     }
     const t = e.transport;
@@ -299,14 +305,14 @@ export function nearestImpact(points: { lat: number; lng: number; title: string 
 // ---------------------------------------------------------------------------------------------
 
 export type BItem = { text: string; sources?: Source[]; label?: string | null; ai: boolean; time?: string | null; fixed?: boolean };
-export type BSection = { key: string; title: string; items: BItem[]; private?: boolean };
+export type BSection = { key: string; title: string; items: BItem[] };
 export type AskHotel = { en: string; local: string; language: string };
 export type BriefingBody = { kind: BriefingKind; forDate: string; place: string | null; sections: BSection[]; askHotel: AskHotel | null };
 
 /** What Claude returns for one news, weather or advice line (its wording only). */
 export type ClaudeItem = { text: string; sources: Source[]; lat?: number | null; lng?: number | null };
-export type ClaudeDaily = { attention: ClaudeItem[]; weather: ClaudeItem[]; news: ClaudeItem[]; else: ClaudeItem[]; askHotel: AskHotel | null };
-export type ClaudeWeekly = { places: ClaudeItem[]; season: ClaudeItem[]; events: ClaudeItem[]; advice: ClaudeItem[]; else: ClaudeItem[] };
+export type ClaudeDaily = { attention: ClaudeItem[]; weather: ClaudeItem[]; news: ClaudeItem[]; else: ClaudeItem[]; standing?: ClaudeItem[]; askHotel: AskHotel | null };
+export type ClaudeWeekly = { places: ClaudeItem[]; season: ClaudeItem[]; events: ClaudeItem[]; advice: ClaudeItem[]; else: ClaudeItem[]; standing?: ClaudeItem[] };
 
 const cleanSources = (s: unknown): Source[] =>
   Array.isArray(s) ? s.filter((x): x is Source => !!x && typeof x.name === 'string' && typeof x.url === 'string' && /^https:\/\//.test(x.url)).slice(0, 6) : [];
@@ -341,7 +347,7 @@ export function sortAttention(items: ClaudeItem[], points: { lat: number; lng: n
 }
 
 /** A section with nothing to say is left out entirely (owner, Dec 14, 2026). */
-const section = (key: string, title: string, items: BItem[], priv = false): BSection[] => (items.length ? [{ key, title, items, ...(priv ? { private: true } : {}) }] : []);
+const section = (key: string, title: string, items: BItem[]): BSection[] => (items.length ? [{ key, title, items }] : []);
 
 const newsItems = (list: ClaudeItem[] | undefined, max: number) =>
   (list ?? [])
@@ -352,12 +358,66 @@ const newsItems = (list: ClaudeItem[] | undefined, max: number) =>
       return aiItem(c, b.official ? null : b.count >= 2 ? b.label : b.count === 1 ? 'Reported by one source' : null);
     });
 
-export function buildDaily(args: { forDate: string; place: string | null; entries: BEntry[]; homeZone: string; claude: ClaudeDaily | null }): BriefingBody {
+const STANDING = /\b(e-?visas?|visas?|passports?|entry requirements?|arrival (card|form)s?|vaccinations?|travel insurance)\b/i;
+const CHANGED = /^(changed|new)\b/i;
+
+/**
+ * What a traveller needs to know once (visas, entry rules, the standing travel advice) goes to the
+ * bottom (change request 108), wherever Claude put it. Only a change stays where it is.
+ */
+export function splitStanding<K extends string>(lists: Record<K, ClaudeItem[] | undefined>, standing: ClaudeItem[] | undefined): { lists: Record<K, ClaudeItem[]>; standing: ClaudeItem[] } {
+  const low = [...(standing ?? [])];
+  const out = {} as Record<K, ClaudeItem[]>;
+  for (const k of Object.keys(lists) as K[]) {
+    out[k] = (lists[k] ?? []).filter((c) => {
+      const text = c?.text?.trim() ?? '';
+      if (!STANDING.test(text) || CHANGED.test(text)) return true;
+      low.push(c);
+      return false;
+    });
+  }
+  const seen = new Set<string>();
+  return { lists: out, standing: low.filter((c) => c?.text?.trim() && !seen.has(c.text.trim().toLowerCase()) && !!seen.add(c.text.trim().toLowerCase())) };
+}
+
+// Air quality (change request 109): the day's forecast index, worded by code. The US index, whose
+// levels and advice are the ones most apps show.
+export type Air = { place: string; aqi: number };
+export const AIR_SOURCE: Source = { name: 'Open-Meteo (CAMS)', url: 'https://open-meteo.com/en/docs/air-quality-api' };
+
+export function airLevel(aqi: number): { word: string; advice: string | null } {
+  if (aqi <= 50) return { word: 'good', advice: null };
+  if (aqi <= 100) return { word: 'moderate', advice: null };
+  if (aqi <= 150) return { word: 'unhealthy for sensitive people', advice: 'Take it easier outdoors if you have asthma, or lung or heart trouble.' };
+  if (aqi <= 200) return { word: 'unhealthy', advice: 'Cut down on long or hard effort outdoors; a well-fitting N95 or KF94 mask helps.' };
+  if (aqi <= 300) return { word: 'very unhealthy', advice: 'Stay indoors where you can, and wear an N95 or KF94 mask outside.' };
+  return { word: 'hazardous', advice: 'Stay indoors with the windows closed, and wear an N95 or KF94 mask if you must go out.' };
+}
+
+export const airLine = (a: Air): string => {
+  const l = airLevel(a.aqi);
+  return [`${a.place}, air quality: up to ${Math.round(a.aqi)} today (US index), ${l.word}.`, l.advice].filter(Boolean).join(' ');
+};
+
+/** The highest hourly index between 07:00 and 22:00 of a date, from Open-Meteo's answer. */
+export function airPeak(data: unknown, date: string): number | null {
+  const h = (data as { hourly?: { time?: unknown; us_aqi?: unknown } } | null)?.hourly;
+  if (!Array.isArray(h?.time) || !Array.isArray(h.us_aqi)) return null;
+  const values = h.us_aqi as unknown[];
+  const day = (h.time as unknown[]).flatMap((t, i) => (typeof t === 'string' && t.slice(0, 10) === date && t.slice(11, 13) >= '07' && t.slice(11, 13) <= '22' && typeof values[i] === 'number' ? [values[i] as number] : []));
+  return day.length ? Math.max(...day) : null;
+}
+
+export function buildDaily(args: { air?: Air[]; forDate: string; place: string | null; entries: BEntry[]; homeZone: string; claude: ClaudeDaily | null }): BriefingBody {
   const { forDate, entries, claude } = args;
   const plan = dayPlan(entries, forDate).map<BItem>((p) => ({ text: p.text, time: p.time, fixed: p.fixed, ai: false }));
   const due = deadlinesWithin(entries, forDate, 7, args.homeZone).map<BItem>((d) => ({ text: `${shortDate(d.date)}: ${d.text}`, ai: false }));
-  const sorted = sortAttention(claude?.attention ?? [], impactPoints(entries, forDate));
-  const weather = (claude?.weather ?? []).filter((c) => c?.text?.trim()).map((c) => aiItem(c, null));
+  const { lists, standing } = splitStanding({ attention: claude?.attention, news: claude?.news, else: claude?.else }, claude?.standing);
+  const sorted = sortAttention(lists.attention, impactPoints(entries, forDate));
+  const weather = [
+    ...(claude?.weather ?? []).filter((c) => c?.text?.trim()).map((c) => aiItem(c, null)),
+    ...(args.air ?? []).map<BItem>((a) => ({ text: airLine(a), sources: [AIR_SOURCE], ai: false })),
+  ];
   return {
     kind: 'daily',
     forDate,
@@ -365,10 +425,11 @@ export function buildDaily(args: { forDate: string; place: string | null; entrie
     sections: [
       ...section('attention', 'Needs attention', sorted.attention),
       ...section('plan', "Today's plan", plan),
-      ...section('weather', 'Weather', weather),
-      ...section('deadlines', 'Deadlines and payments', due, true),
-      ...section('news', 'Local news', newsItems(claude?.news, 3)),
-      ...section('else', 'Anything else to know', [...newsItems(claude?.else, 5), ...sorted.demoted]),
+      ...section('weather', args.air?.length ? 'Weather and air quality' : 'Weather', weather),
+      ...section('deadlines', 'Deadlines and payments', due),
+      ...section('news', 'Local news', newsItems(lists.news, 3)),
+      ...section('else', 'Anything else to know', [...newsItems(lists.else, 5), ...sorted.demoted]),
+      ...section('standing', 'Standing reminders', newsItems(standing, 6)),
     ],
     askHotel: sorted.attention.some((i) => i.label?.startsWith('One source')) && claude?.askHotel?.en && claude.askHotel.local ? claude.askHotel : null,
   };
@@ -377,19 +438,21 @@ export function buildDaily(args: { forDate: string; place: string | null; entrie
 export function buildWeekly(args: { forDate: string; trip: BTrip; entries: BEntry[]; claude: ClaudeWeekly | null }): BriefingBody {
   const { forDate, trip, entries, claude } = args;
   const due = deadlinesWithin(entries, forDate, 28, trip.home_time_zone).map<BItem>((d) => ({ text: `${shortDate(d.date)}: ${d.text}`, ai: false }));
+  const { lists, standing } = splitStanding({ places: claude?.places, events: claude?.events, advice: claude?.advice, else: claude?.else }, claude?.standing);
   const gaps = planningGaps(trip, entries).map<BItem>((text) => ({ text, ai: false }));
   return {
     kind: 'weekly',
     forDate,
     place: null,
     sections: [
-      ...section('places', 'Places on the trip', newsItems(claude?.places, 8)),
-      ...section('season', 'Weather and season', newsItems(claude?.season, 4)),
-      ...section('events', 'Holidays, festivals and events', newsItems(claude?.events, 6)),
-      ...section('advice', 'Official advice', newsItems(claude?.advice, 4)),
-      ...section('deadlines', 'Deadlines and payments', due, true),
+      ...section('places', 'Places on the trip', newsItems(lists.places, 8)),
+      ...section('season', 'Weather, air and season', newsItems(claude?.season, 4)),
+      ...section('events', 'Holidays, festivals and events', newsItems(lists.events, 6)),
+      ...section('advice', 'Official advice', newsItems(lists.advice, 4)),
+      ...section('deadlines', 'Deadlines and payments', due),
       ...section('gaps', 'Planning gaps', gaps),
-      ...section('else', 'Anything else to know', newsItems(claude?.else, 4)),
+      ...section('else', 'Anything else to know', newsItems(lists.else, 4)),
+      ...section('standing', 'Standing reminders', newsItems(standing, 6)),
     ],
     askHotel: null,
   };
@@ -404,14 +467,10 @@ export function headline(body: BriefingBody, tripName: string): { title: string;
   return { title, body: text.length > 170 ? `${text.slice(0, 167)}…` : text };
 }
 
-/**
- * Plain text for Copy and Share. Deadlines and payments, booking references and prices are left
- * out unless asked for (owner, Dec 14, 2026).
- */
-export function briefingText(body: BriefingBody, heading: string, opts: { includePrivate?: boolean } = {}): string {
+/** Plain text for Copy and Share: everything the briefing shows, deadlines and payments too (owner, Jan 1, 2027). */
+export function briefingText(body: BriefingBody, heading: string): string {
   const lines = [heading, ''];
   for (const s of body.sections) {
-    if (s.private && !opts.includePrivate) continue;
     lines.push(s.title.toUpperCase());
     for (const i of s.items) {
       const time = i.time ? `${i.fixed === false ? '~' : ''}${i.time} ` : '';

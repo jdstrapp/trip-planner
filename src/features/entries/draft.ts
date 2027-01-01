@@ -61,7 +61,8 @@ export type PaymentDraft = {
   /** What the card charged in the home currency (optional). */
   home_amount: string;
 };
-export type DeadlineDraft = { date: string; time: string; description: string; penalty_text: string };
+/** zone: the one it was saved in, kept so that a new time zone on the entry does not move the deadline. */
+export type DeadlineDraft = { date: string; time: string; description: string; penalty_text: string; zone?: string };
 
 export type EntryDraft = {
   id?: string;
@@ -301,7 +302,7 @@ export function entryToDraft(e: Entry, ctx: DraftContext): EntryDraft {
     })),
     deadlines: e.deadlines.map((d) => {
       const l = utcToLocal(d.deadline_at, d.deadline_time_zone);
-      return { date: l.date, time: l.time, description: s(d.description), penalty_text: s(d.penalty_text) };
+      return { date: l.date, time: l.time, description: s(d.description), penalty_text: s(d.penalty_text), zone: d.deadline_time_zone };
     }),
   };
 }
@@ -497,9 +498,10 @@ export function draftToPayload(d: EntryDraft, ctx: DraftContext, original?: Entr
     if (!isIsoDate(x.date)) errors[`deadlines.${i}.date`] = 'Enter the date as YYYY-MM-DD.';
     if (time === null) errors[`deadlines.${i}.time`] = 'Enter a time such as 23:59.';
     const ok = isIsoDate(x.date) && time !== null;
+    const zone = [x.zone, d.zone].find((z) => z && isValidTimeZone(z)) ?? ctx.defaultZone;
     return {
-      deadline_at: ok ? localToUtc(x.date, time || '23:59', d.zone && isValidTimeZone(d.zone) ? d.zone : ctx.defaultZone) : '',
-      deadline_time_zone: d.zone && isValidTimeZone(d.zone) ? d.zone : ctx.defaultZone,
+      deadline_at: ok ? localToUtc(x.date, time || '23:59', zone) : '',
+      deadline_time_zone: zone,
       description: nn(x.description),
       penalty_text: nn(x.penalty_text),
     };

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  airLine,
+  airPeak,
   backing,
   briefingText,
   buildDaily,
@@ -11,6 +13,7 @@ import {
   headline,
   planningGaps,
   sortAttention,
+  splitStanding,
   wakeZone,
   watchingAlerts,
   type BEntry,
@@ -174,8 +177,8 @@ describe('the briefing', () => {
     expect(body.askHotel).toBeNull();
     const text = briefingText(body, 'Daily briefing: Hanoi');
     expect(text).toContain('TODAY\'S PLAN');
-    expect(text).not.toContain('DEADLINES');
-    expect(briefingText(body, 'x', { includePrivate: true })).toContain('Payment due 50 USD: Tour');
+    // Always shared, deadlines and payments too (change request 107).
+    expect(text).toContain('Payment due 50 USD: Tour');
     expect(headline(body, 'Vietnam')).toEqual({ title: 'Daily briefing: Hanoi', body: '2 things planned today' });
   });
 
@@ -184,5 +187,37 @@ describe('the briefing', () => {
     expect(body.sections.map((s) => s.key)).toEqual([]);
     const withNews = buildWeekly({ forDate: '2026-12-20', trip, entries: [], claude: { places: [{ text: 'Tet falls on Feb 6.', sources: [{ name: 'A', url: 'https://a.vn/x' }] }], season: [], events: [], advice: [], else: [] } });
     expect(withNews.sections[0]).toMatchObject({ key: 'places', items: [{ text: 'Tet falls on Feb 6.', label: 'Reported by one source', ai: true }] });
+  });
+});
+
+describe('standing reminders (change request 108)', () => {
+  const c = (text: string) => ({ text, sources: [{ name: 'A', url: 'https://a.ca/x' }] });
+  it('moves visas to the bottom wherever Claude put them, once, unless they changed', () => {
+    const r = splitStanding({ news: [c('Canadians need an e-visa for Vietnam.'), c('Metro line 1 opens.')], else: [c('Changed: the e-visa now lasts 90 days.'), c('Visa card offers at the airport.')] }, [c('Canadians need an e-visa for Vietnam.')]);
+    expect(r.lists.news.map((x) => x.text)).toEqual(['Metro line 1 opens.']);
+    expect(r.lists.else.map((x) => x.text)).toContain('Changed: the e-visa now lasts 90 days.');
+    expect(r.standing.filter((x) => x.text.startsWith('Canadians')).length).toBe(1);
+  });
+  it('puts them last in the briefing', () => {
+    const body = buildWeekly({ forDate: '2026-12-20', trip, entries: [], claude: { places: [c('Tet falls on Feb 6.')], season: [], events: [], advice: [c('Passport must be valid six months.')], else: [], standing: [] } });
+    expect(body.sections.at(-1)).toMatchObject({ key: 'standing', title: 'Standing reminders' });
+    expect(body.sections.some((s) => s.key === 'advice')).toBe(false);
+  });
+});
+
+describe('air quality (change request 109)', () => {
+  const data = { hourly: { time: ['2027-02-16T03:00', '2027-02-16T09:00', '2027-02-16T18:00', '2027-02-17T09:00'], us_aqi: [300, 141, 168, 400] } };
+  it('takes the highest index of the waking day', () => {
+    expect(airPeak(data, '2027-02-16')).toBe(168);
+    expect(airPeak(data, '2027-02-18')).toBeNull();
+    expect(airPeak({ error: true }, '2027-02-16')).toBeNull();
+  });
+  it('says what it means, with advice only when poor', () => {
+    expect(airLine({ place: 'Hanoi', aqi: 168 })).toMatch(/^Hanoi, air quality: up to 168 today \(US index\), unhealthy\. .*mask/);
+    expect(airLine({ place: 'Hue', aqi: 42 })).toBe('Hue, air quality: up to 42 today (US index), good.');
+  });
+  it('stands with the weather, from the app and not Claude', () => {
+    const body = buildDaily({ forDate: '2027-02-16', place: 'Hanoi', entries: [], homeZone: 'America/Toronto', claude: null, air: [{ place: 'Hanoi', aqi: 60 }] });
+    expect(body.sections[0]).toMatchObject({ key: 'weather', title: 'Weather and air quality', items: [{ ai: false }] });
   });
 });

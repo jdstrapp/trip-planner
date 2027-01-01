@@ -3,6 +3,7 @@
 // Plain code, tested in tests/itinerary.test.ts.
 import type { Entry, TripDay } from '@/data/models';
 import { checkOutDay, isPlanned } from '@/domain/alerts';
+import { stayTimesOf } from '@/domain/calendar';
 import { entriesOnDay } from '@/domain/places';
 import { timeFixed } from '@/domain/timing';
 import { utcToLocal } from '@/domain/time';
@@ -20,6 +21,8 @@ export type ItineraryRow = {
   arrive: { time: string; zone: string; date: string } | null;
   fixed: boolean;
   booked: boolean;
+  /** A stay: the hotel's own check-in or check-out time, when the row shows yours (change request 110). */
+  policy?: string | null;
 };
 
 export type ItineraryDay = { day: TripDay; rows: ItineraryRow[] };
@@ -33,6 +36,7 @@ export function itineraryDays(days: TripDay[], entries: Entry[]): ItineraryDay[]
     for (const e of stays) {
       const s = e.stay!;
       const out = checkOutDay(e);
+      const own = stayTimesOf(e);
       const base = {
         entry: e,
         zone: e.start_time_zone ?? null,
@@ -45,14 +49,16 @@ export function itineraryDays(days: TripDay[], entries: Entry[]): ItineraryDay[]
           ...base,
           key: `${e.id}-in`,
           kind: 'check-in',
-          time: s.check_in_time,
+          time: own?.planned_arrival_time ?? s.check_in_time,
+          policy: own?.planned_arrival_time ? s.check_in_time : null,
         });
       if (out === day.date)
         rows.push({
           ...base,
           key: `${e.id}-out`,
           kind: 'check-out',
-          time: s.check_out_time,
+          time: own?.planned_departure_time ?? s.check_out_time,
+          policy: own?.planned_departure_time ? s.check_out_time : null,
         });
     }
     for (const e of entriesOnDay(day, live)) {
