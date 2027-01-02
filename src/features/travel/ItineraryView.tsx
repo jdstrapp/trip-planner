@@ -8,6 +8,7 @@ import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 
 import type { Entry } from '@/data/models';
 import { formatDate } from '@/domain/dates';
+import { plainAddress } from '@/domain/plainAddress';
 import { deviceTimeZone, formatTime, type TimeFormat } from '@/domain/time';
 import { offsetText } from '@/domain/zones';
 import type { ItineraryDay, ItineraryRow } from './itinerary';
@@ -102,7 +103,8 @@ export function ItineraryView({
       if (r.arrive)
         lines.push(`Arrive ${formatTime(r.arrive.time, format)}${zoneNote(r.arrive.zone, r.arrive.date)}${r.arrive.date !== date ? ` (${formatDate(r.arrive.date)})` : ''}`);
     } else if (r.time) lines.push(`${time(r.time)}${zoneNote(r.zone, date)}`);
-    const english = e.address_lookup?.google || e.address;
+    // One line, in plain letters (owner, Jan 2, 2027); the local name and address stay in the details.
+    const address = plainAddress(e.address_lookup?.google || e.address);
     return (
       <Pressable
         accessibilityRole="button"
@@ -134,14 +136,9 @@ export function ItineraryView({
               <Text style={styles.time}>{l}</Text>
             </View>
           ))}
-          {e.local_address || e.local_name ? (
+          {address && r.kind !== 'journey' ? (
             <Text style={styles.address} numberOfLines={2}>
-              {[e.local_name, e.local_address].filter(Boolean).join(' · ')}
-            </Text>
-          ) : null}
-          {english && r.kind !== 'journey' ? (
-            <Text style={styles.english} numberOfLines={2}>
-              {english}
+              {address}
             </Text>
           ) : null}
         </View>
@@ -219,7 +216,6 @@ const styles = StyleSheet.create({
   timeLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   time: { color: t.ink, fontSize: 15, fontWeight: '600' },
   address: { color: t.sub, fontSize: 15 },
-  english: { color: t.mute, fontSize: 13 },
   empty: {
     color: t.mute,
     fontSize: 15,
